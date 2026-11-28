@@ -87,6 +87,9 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
   unconfigured console without overwriting a saved language from browser headers.
 - Preserve original editor data and email content, all five language choices
   and existing English fallback; add a visible downstream source-code link.
+- Retain English fallback on the exact public API-key send routes when no
+  explicit language is set; verify legacy response bytes with real language
+  packs and the original v4.9 function, while keeping the console default zh.
 - Rebuild checked-in production assets and provide a strictly local synthetic
   preview, real browser before/after screenshots and language regression tests.
 - Document inherited TypeScript/lint failures and the original 1100px minimum

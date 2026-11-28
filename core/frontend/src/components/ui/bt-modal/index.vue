@@ -13,8 +13,14 @@
 		:style="{ width: formatLength(width) }"
 		@after-leave="onAfterLeave">
 		<template #close>
-			<n-button text :aria-label="$t('common.actions.close')" @click="closeModal">
-				<i class="i-ri:close-line text-20px" aria-hidden="true"></i>
+			<n-button
+				text
+				style="width: 28px; height: 28px"
+				:aria-label="$t('common.actions.close')"
+				@click="closeModal">
+				<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+					<path d="M5 5L15 15M15 5L5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+				</svg>
 			</n-button>
 		</template>
 		<template #header>{{ title }}</template>

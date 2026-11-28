@@ -814,9 +814,11 @@ func GetLanguageFromCtx(ctx context.Context) string {
 		return dbLang
 	}
 
-	// Downstream U0: an unconfigured console starts in Chinese. Browser headers
-	// must not silently persist a global preference; explicit URL/session/cache
-	// and existing database choices above retain their original precedence.
+	// Explicit URL/session/cache/database choices retain their precedence.
+	// Headers must not silently persist a global language preference.
+	if r != nil {
+		return defaultContextLanguage(r.Method, r.URL.Path)
+	}
 	return "zh"
 }
 

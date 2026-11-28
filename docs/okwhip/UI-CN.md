@@ -10,6 +10,9 @@ AI research, multilingual email variants and MCP takeover are later tasks.
 - A console without a saved language starts in Chinese. An explicit existing
   language choice is preserved. Browser Accept-Language no longer writes a
   global database preference during a read.
+- API-key single/batch send, and BM1-enabled `send_many`, retain the historical
+  English fallback when no explicit language is saved/specified. Console/JWT
+  requests default to Chinese. This preserves the existing external API bytes.
 - Frontend startup remembers a supported local choice; failed/blocked browser
   storage falls back safely. All original five language choices remain. German
   and Turkish retain the original English frontend fallback.
@@ -20,6 +23,8 @@ AI research, multilingual email variants and MCP takeover are later tasks.
   existing Chinese support; no dependency is added.
 - Keep the original 200px sidebar (64px collapsed), 48px header and navigation.
   A header source-code link exposes this downstream fork for network users.
+- Give the shared modal close control an explicit 28px hit area and inline SVG,
+  so it remains visible and clickable when an icon-font utility has no size.
 - Rebuild the checked-in production assets in `core/public/dist`; the original
   image therefore includes the translated console rather than old assets.
 
