@@ -95,8 +95,8 @@ SMTP and the mail-stack entrypoint are never started. Internal resolver/dialer
 test seams cannot be selected through production environment variables.
 
 See [capture hooks](BM2-CAPTURE.md), [storage](BM2-STORAGE.md),
-[delivery](BM2-DELIVERY.md) and [approved plan](BM2-PLAN.md). Integrated validation
-is recorded separately after the final source is frozen.
+[delivery](BM2-DELIVERY.md), [approved plan](BM2-PLAN.md) and
+[integrated validation](BM2-VALIDATION.md).
 
 Completeness applies to observations durably captured from activation forward.
 It cannot reconstruct arbitrary rotated/offline raw logs, states overwritten
