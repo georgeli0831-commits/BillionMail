@@ -49,8 +49,22 @@ The focused command below passes with `-race` (three parent entry tests,
 6.040s); its template fixture also retains invalid test-recipient refusal.
 `go build ./...`, `go vet ./internal/service/batch_mail
 ./internal/controller/batch_mail ./api/batch_mail/v1` and `git diff --check`
-exit zero. Full main-line integration, image verification and independent
-review remain the integrating agent's work.
+exit zero. Independent final review also passed all three entries with race
+detection (6.058s), including eight group scenarios and real en/zh errors.
+
+After alignment with merged U2 main `aded0855`, full seven-fixture Go regression
+passes: **317 pass events including subtests / 20 packages / zero failures**;
+build and vet pass. Eleven outer subprocess entry fixtures intentionally skip
+because their parent tests execute the isolated cases; the separate manual
+browser fixture also skips in this automated run. The new group's eight cases
+run inside its subprocess, not as eight extra JSON pass events.
+[Machine summary](../qa/u1-invalid-group/go-checks-summary.json).
+
+The original frontend builds successfully and all 248 output files match the
+inherited production assets byte for byte. No frontend source, dependency,
+module or authoring mode changes. The existing generic success toast displays
+the returned count message. Image verification is recorded in the delivery
+receipt after the frozen source commit; no mail entrypoint is started.
 
 Run from `core`, through the shared fixture lease:
 

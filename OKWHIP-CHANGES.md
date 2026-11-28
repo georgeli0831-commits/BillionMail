@@ -137,3 +137,15 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
   verification. The test-only `go-msgauth` dependency is not production signing.
   No deployment, real email, WhatsApp connection or two-client MCP takeover is
   claimed. See `docs/okwhip/U2.md` and `docs/okwhip/U2-RUNBOOK.md`.
+
+## 2026-11-29 — U1 invalid group-address follow-up
+
+- Skip unsupported addresses selected from an existing campaign group or tag
+  filter instead of rejecting the whole mixed group. Return `skipped_count`
+  only with U1 enabled and include a localized positive-count success message.
+- Preserve recipient bytes, transactional suppression checks, all-invalid
+  rollback and explicit API/test-send input refusal. Keep U1-off response bytes,
+  including the existing English fallback for its all-invalid error.
+- Add real PG/HTTP and language-pack regressions, and document U2's existing
+  reverse-proxy quota and repeated-request inference limitations. See
+  `docs/okwhip/U1-INVALID-GROUP.md`. No deployment or real mail is performed.

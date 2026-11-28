@@ -77,6 +77,11 @@ container or run package-parallel PG fixture commands.
   and normalized email to 5/day. Arbitrary forwarded-IP headers do not bypass
   this. An already active suppression can be repeated; valid-token requests are
   exempt from the small manual quotas. Do not disable the limits to test a token.
+  Behind a reverse proxy/CDN, many people can share that peer IP and therefore
+  the same 10/minute allowance. This implementation does not trust forwarded
+  headers. Reassess the limit before deploying behind a proxy. Any later real-IP
+  support must trust only an explicitly configured hop and be separately tested;
+  merely adding an arbitrary forwarded header is not a supported configuration.
 - **Queue storage error before SMTP:** restore storage and retry pending work.
   Invalid immutable recipient/group/template/task metadata is terminal and needs
   correction rather than repeated dispatch. If SMTP already received DATA and a
@@ -87,6 +92,12 @@ Handled typed storage faults emit safe operational warnings and 503 access
 records; they intentionally need not emit a framework error file. An empty error
 file is normal for that path. Check every actual log sink, and do not paste real
 bearer links or raw database errors into tickets or logs.
+
+Known low-risk distinction: an already suppressed address succeeds idempotently,
+while a new address can receive 429 after repeated quota-exhausting attempts.
+An observer making repeated requests may infer suppression state from that
+difference. Generic response text alone does not remove this rate-limit side
+channel; this documented behavior is retained for reliable repeat opt-outs.
 
 ## Disable issuance without breaking issued links
 
