@@ -37,7 +37,7 @@ func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (r
 
 	addType := 0
 	// create task and import recipients
-	res.Data.Id, err = batch_mail.CreateTaskWithRecipients(ctx, req, addType)
+	result, err := batch_mail.CreateTaskWithRecipients(ctx, req, addType)
 	if err != nil {
 		if suppression.Enabled() {
 			var lookup *suppression.LookupError
@@ -53,6 +53,10 @@ func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (r
 		}
 		return
 	}
+	res.Data.Id = result.ID
+	if suppression.Enabled() {
+		res.Data.SkippedCount = &result.SkippedInvalidCount
+	}
 
 	_ = public.WriteLog(ctx, public.LogParams{
 		Type: consts.LOGTYPE.Task,
@@ -60,7 +64,11 @@ func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (r
 		Data: req,
 	})
 
-	res.SetSuccess(public.LangCtx(ctx, "Task created successfully"))
+	if suppression.Enabled() && result.SkippedInvalidCount > 0 {
+		res.SetSuccess(public.LangCtx(ctx, "Task created successfully. Skipped {} invalid email addresses.", result.SkippedInvalidCount))
+	} else {
+		res.SetSuccess(public.LangCtx(ctx, "Task created successfully"))
+	}
 	return
 }
 
