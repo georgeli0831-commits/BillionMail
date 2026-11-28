@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/public"
@@ -25,6 +26,10 @@ func (c *ControllerV1) GetVersion(ctx context.Context, req *v1.GetVersionReq) (r
 	}
 
 	res.SetSuccess(public.LangCtx(ctx, "Success"))
+	if agent.Enabled() {
+		enabled := true
+		res.Data.OkwhipMCPEnabled = &enabled
+	}
 
 	return
 }

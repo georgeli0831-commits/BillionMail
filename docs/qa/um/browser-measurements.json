@@ -1,0 +1,23 @@
+{
+  "console": [
+    {
+      "body": 1280,
+      "document": 1280,
+      "width": 1280
+    },
+    {
+      "body": 1100,
+      "document": 1100,
+      "width": 768
+    },
+    {
+      "body": 1100,
+      "document": 1100,
+      "width": 375
+    }
+  ],
+  "unconfirmed_issue_enabled": false,
+  "unconfirmed_revoke_enabled": false,
+  "secret_after_close": 0,
+  "cancel_kept_active": true
+}

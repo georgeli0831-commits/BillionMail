@@ -8,6 +8,8 @@ import (
 	docker "billionmail-core/internal/service/dockerapi"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/middlewares"
+	"billionmail-core/internal/service/okwhip/agent"
+	"billionmail-core/internal/service/okwhip/agenthttp"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/okwhip/suppression"
@@ -56,6 +58,14 @@ var (
 			if err := unsubscribe.ValidateConfig(); err != nil {
 				return err
 			}
+			if err := agent.ValidateConfig(); err != nil {
+				return err
+			}
+			if agent.Enabled() {
+				if _, err := agenthttp.AddressFromEnv(); err != nil {
+					return err
+				}
+			}
 			webhookConfig, err := webhook.LoadConfig(ctx)
 			if err != nil {
 				return err
@@ -85,6 +95,16 @@ var (
 				if webhookRuntime.Stop(shutdownCtx) != nil {
 					g.Log().Error(ctx, "BM2: worker shutdown timed out")
 				}
+			}()
+
+			agentRuntime, err := agenthttp.Start(ctx, g.DB())
+			if err != nil {
+				return err
+			}
+			defer func() {
+				stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = agentRuntime.Stop(stop)
 			}()
 
 			// Init Redis

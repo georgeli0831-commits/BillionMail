@@ -3,6 +3,7 @@ package okwhip_suppression
 import (
 	v1 "billionmail-core/api/okwhip_suppression/v1"
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/console"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"encoding/json"
@@ -71,33 +72,31 @@ func (c *ControllerV1) List(ctx context.Context, req *v1.ListReq) (*v1.Response,
 	if _, ok := authorize(ctx); !ok {
 		return nil, nil
 	}
-	page, err := suppression.NewStore(g.DB()).List(ctx, req.Query, req.Limit, req.Offset)
+	page, err := console.New(g.DB()).ListSuppressions(ctx, console.UIPrincipal(ctx), req.Query, req.Limit, req.Offset)
 	return response(page, err), nil
 }
 
 func (c *ControllerV1) Add(ctx context.Context, req *v1.AddReq) (*v1.Response, error) {
-	actor, ok := authorize(ctx)
+	_, ok := authorize(ctx)
 	if !ok {
 		return nil, nil
 	}
 	if err := decode(ctx, req, 4096); err != nil {
 		return response(nil, err), nil
 	}
-	actor.IdempotencyKey = req.IdempotencyKey
-	entry, err := suppression.NewStore(g.DB()).Add(ctx, req.Input, actor)
+	entry, err := console.New(g.DB()).AddSuppression(ctx, console.UIPrincipal(ctx), req.Input, req.IdempotencyKey, nil)
 	return response(entry, err), nil
 }
 
 func (c *ControllerV1) Remove(ctx context.Context, req *v1.RemoveReq) (*v1.Response, error) {
-	actor, ok := authorize(ctx)
+	_, ok := authorize(ctx)
 	if !ok {
 		return nil, nil
 	}
 	if err := decode(ctx, req, 4096); err != nil {
 		return response(nil, err), nil
 	}
-	actor.IdempotencyKey = req.IdempotencyKey
-	result, err := suppression.NewStore(g.DB()).Remove(ctx, req.ID, req.Confirm, actor)
+	result, err := console.New(g.DB()).RemoveSuppression(ctx, console.UIPrincipal(ctx), req.ID, req.Confirm, req.IdempotencyKey)
 	return response(result, err), nil
 }
 
@@ -108,26 +107,21 @@ func (c *ControllerV1) Check(ctx context.Context, req *v1.CheckReq) (*v1.Respons
 	if err := decode(ctx, req, 4096); err != nil {
 		return response(nil, err), nil
 	}
-	if _, err := suppression.Normalize("email", req.Recipient); err != nil {
-		return response(nil, err), nil
-	}
-	err := suppression.Check(ctx, g.DB(), req.Recipient)
-	var refusal *suppression.ErrSuppressed
-	if errors.As(err, &refusal) {
-		return response(g.Map{"suppressed": true, "entry": refusal.Entry}, nil), nil
+	result, err := console.New(g.DB()).CheckSuppression(ctx, console.UIPrincipal(ctx), req.Recipient)
+	if result.Suppressed {
+		return response(g.Map{"suppressed": true, "entry": result.Entry}, nil), nil
 	}
 	return response(g.Map{"suppressed": false}, err), nil
 }
 
 func (c *ControllerV1) ImportD1(ctx context.Context, req *v1.ImportReq) (*v1.Response, error) {
-	actor, ok := authorize(ctx)
+	_, ok := authorize(ctx)
 	if !ok {
 		return nil, nil
 	}
 	if err := decode(ctx, req, 8*1024*1024); err != nil {
 		return response(nil, err), nil
 	}
-	actor.IdempotencyKey = req.IdempotencyKey
-	result, err := suppression.NewStore(g.DB()).ImportD1(ctx, req.Entries, actor)
+	result, err := console.New(g.DB()).ImportSuppressions(ctx, console.UIPrincipal(ctx), req.Entries, req.IdempotencyKey)
 	return response(result, err), nil
 }

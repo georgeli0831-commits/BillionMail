@@ -1,0 +1,17 @@
+{
+  "desktop_clients_verified": false,
+  "other_call_count": 0,
+  "status": "stopped",
+  "successful_call_count": 0,
+  "suppression_rule_count": 0,
+  "synthetic_only": true,
+  "token_count": 0,
+  "updated_at": "2026-11-28T20:15:09Z",
+  "manual_entry_smoke": true,
+  "real_owner_ui_empty_list": true,
+  "logout_login_verified": true,
+  "mcp_tokens_issued_by_assistant": false,
+  "actual_desktop_configuration_changed": false,
+  "local_listeners_stopped": true,
+  "private_manifests_removed": true
+}

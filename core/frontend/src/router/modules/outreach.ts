@@ -25,6 +25,12 @@ const route: RouteRecordRaw = {
 					meta: { title: 'Do not contact', titleKey: 'outreach.suppressions.title' },
 					component: () => import('@/views/outreach/suppressions/index.vue'),
 				},
+				{
+					path: 'mcp',
+					name: 'OutreachMcp',
+					meta: { title: 'MCP connection', titleKey: 'outreach.mcp.title', requiresMCP: true },
+					component: () => import('@/views/outreach/mcp/index.vue'),
+				},
 			],
 		},
 	],

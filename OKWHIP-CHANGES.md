@@ -149,3 +149,29 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
 - Add real PG/HTTP and language-pack regressions, and document U2's existing
   reverse-proxy quota and repeated-request inference limitations. See
   `docs/okwhip/U1-INVALID-GROUP.md`. No deployment or real mail is performed.
+
+## 2026-11-29 — UM scoped local MCP foundation
+
+- Add default-off, per-client agent credentials, current-role/action checks,
+  durable rate limits and audited calls. UI and MCP share Go application services
+  and the same suppression transaction; MCP cannot send, remove or import.
+- Keep the Go agent listener on a separate loopback interface. Add owner-only
+  token management and a Chinese connection page inside the original console.
+  Tokens are hash-only and shown once; actual client configuration is owner-led.
+- Add a separate Node 24 transport package using official MCP SDK `1.32.2` and
+  `zod 4.6.7`, both MIT licensed, with a package lock and `npm ci`. It forwards Go
+  schemas and tokens without implementing business rules. The original core
+  Go/toolchain and Dockerfile remain unchanged; Node is a separate local runtime.
+- Add genuine PG/HTTP/SDK engineering verification and explicit desktop
+  acceptance procedures. Engineering clients do not prove actual desktop access;
+  strategy, candidate, image/draft and language tools follow in U3/U7.
+
+## 2026-11-29 — Intentional statistics error correction
+
+Five original task/API aggregate queries discarded database errors and could
+report a fabricated zero. They now return the existing UI error response format
+and an explicit MCP failure, regardless of feature flags. Successfully queried
+zero values remain valid. Normal controller HTTP responses are byte-identical
+in 36 comparisons against the original controller implementation; all ten query
+boundaries have fault regressions. This narrow correction was approved with
+Claude review message 139. See `docs/okwhip/UM-SERVICES.md`.

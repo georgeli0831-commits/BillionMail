@@ -1,0 +1,130 @@
+package agenthttp
+
+import (
+	v1 "billionmail-core/api/batch_mail/v1"
+	"billionmail-core/internal/service/okwhip/agent"
+	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/console"
+	"billionmail-core/internal/service/okwhip/suppression"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/gogf/gf/v2/database/gdb"
+)
+
+func hash(value interface{}) string {
+	raw, _ := json.Marshal(value)
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:])
+}
+
+func execute(ctx context.Context, db gdb.DB, identity agent.Identity, tool string, raw json.RawMessage) (interface{}, error) {
+	var arguments interface{}
+	if json.Unmarshal(raw, &arguments) != nil {
+		arguments = string(raw)
+	}
+	store := agent.NewStore(db)
+	call, err := store.ReserveCall(ctx, identity, tool, hash(arguments))
+	if err != nil {
+		return nil, err
+	}
+	result, write, err := run(ctx, db, identity.Principal, call, tool, raw)
+	if err != nil {
+		failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = store.FailCall(failureCtx, call, code(err))
+		return nil, err
+	}
+	if !write {
+		if err = store.CompleteRead(ctx, call, "sha256:"+hash(result)); err != nil {
+			failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			_ = store.FailCall(failureCtx, call, code(err))
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	service := console.New(db)
+	switch authz.Action(tool) {
+	case authz.SuppressionCheck:
+		var args checkArgs
+		if err := strict(raw, &args); err != nil {
+			return nil, false, err
+		}
+		if len(args.Recipient) == 0 || len(args.Recipient) > 320 {
+			return nil, false, agent.ErrInvalid
+		}
+		result, err := service.CheckSuppression(ctx, principal, args.Recipient)
+		return result, false, err
+	case authz.SuppressionAdd:
+		var args addArgs
+		if err := strict(raw, &args); err != nil {
+			return nil, false, err
+		}
+		result, err := service.AddSuppression(ctx, principal, suppression.Input{Kind: args.Kind, Value: args.Value, Reason: args.Reason}, args.IdempotencyKey, func(ctx context.Context, tx gdb.TX, result suppression.Result) error {
+			if len(result.Entries) != 1 || result.Entries[0].ID <= 0 {
+				return agent.ErrUnavailable
+			}
+			return agent.FinishTx(ctx, tx, call, fmt.Sprintf("suppression:%d", result.Entries[0].ID))
+		})
+		return result, true, err
+	case authz.TaskOverview, authz.APIOverviewStats:
+		var args timeArgs
+		if err := strict(raw, &args); err != nil {
+			return nil, false, err
+		}
+		start, end, err := boundTimes(args.StartTime, args.EndTime)
+		if err != nil {
+			return nil, false, err
+		}
+		if tool == string(authz.TaskOverview) {
+			result, err := service.TaskOverview(ctx, principal, &v1.TaskOverviewReq{StartTime: int(start), EndTime: int(end)})
+			if err != nil {
+				return nil, false, err
+			}
+			if result == nil || !result.Success {
+				return nil, false, agent.ErrUnavailable
+			}
+			return result.Data, false, nil
+		}
+		result, err := service.APIOverviewStats(ctx, principal, &v1.ApiOverviewStatsReq{StartTime: int(start), EndTime: int(end)})
+		if err != nil {
+			return nil, false, err
+		}
+		if result == nil || !result.Success {
+			return nil, false, agent.ErrUnavailable
+		}
+		return result.Data, false, nil
+	case authz.TaskSendCountSummary:
+		var args countArgs
+		if err := strict(raw, &args); err != nil {
+			return nil, false, err
+		}
+		if args.TaskID < 1 || args.TaskID > 2147483647 {
+			return nil, false, agent.ErrInvalid
+		}
+		start, end, err := boundTimes(args.StartTime, args.EndTime)
+		if err != nil {
+			return nil, false, err
+		}
+		result, err := service.TaskSendCountSummary(ctx, principal, &v1.GetTaskSendCountReq{TaskId: args.TaskID, StartTime: start, EndTime: end})
+		return result, false, err
+	}
+	return nil, false, agent.ErrForbidden
+}
+
+func code(err error) string {
+	var invalid *suppression.ValidationError
+	if errors.As(err, &invalid) || suppression.IsRecipientError(err) {
+		return "INVALID_ARGUMENT"
+	}
+	return agent.Code(err)
+}

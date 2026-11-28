@@ -23,6 +23,7 @@ class PreviewServer(ThreadingHTTPServer):
     language = 'zh'
     u1_preview = None
     u2_preview = False
+    um_preview = None
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
@@ -66,6 +67,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 
     def api(self, params):
         path = urlsplit(self.path).path
+        if self.server.um_preview is not None:
+            result = self.server.um_preview.api(self.command, path, params,
+                                                self.headers.get('Authorization'))
+            if result is not None:
+                self.reply(*result)
+                return
         if self.server.u2_preview:
             from u2_fixture import u2_read
             data = u2_read(self.command, path, params)
@@ -175,6 +182,10 @@ def main():
                         help='启用仅存于内存、仅接受 example.invalid 的合成禁止联系演示')
     parser.add_argument('--u2', action='store_true',
                         help='启用只读的正文退订提示合成预览')
+    parser.add_argument('--um', action='store_true',
+                        help='启用仅存于内存的 MCP 业主页面合成预览，不产生可认证密钥')
+    parser.add_argument('--um-state', default='ready',
+                        choices=['ready', 'disabled', 'forbidden', 'unavailable'])
     args = parser.parse_args()
     root = args.dist.resolve()
     root.relative_to(FRONTEND)
@@ -183,7 +194,10 @@ def main():
     handler = functools.partial(PreviewHandler, directory=str(root))
     with PreviewServer(('127.0.0.1', args.port), handler) as server:
         server.u2_preview = args.u2
-        if args.u1:
+        if args.um:
+            from um_fixture import McpPreview
+            server.um_preview = McpPreview(args.um_state)
+        if args.u1 or args.um:
             from u1_fixture import SuppressionPreview
             server.u1_preview = SuppressionPreview()
         print(f'仅本机合成预览：http://127.0.0.1:{args.port}；无真实邮件/AI/客户数据', flush=True)

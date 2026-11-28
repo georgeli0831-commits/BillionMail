@@ -16,6 +16,9 @@ func (s *Store) mutate(ctx context.Context, action string, input interface{}, ac
 	if actor.ID <= 0 || len(actor.IdempotencyKey) < 8 || len(actor.IdempotencyKey) > 128 || strings.TrimSpace(actor.IdempotencyKey) != actor.IdempotencyKey {
 		return Result{}, &ValidationError{"valid actor and idempotency_key (8–128 bytes) are required"}
 	}
+	if actor.Label != "" && !validAgentLabel(actor.Label) {
+		return Result{}, &ValidationError{"invalid trusted actor label"}
+	}
 	if s == nil || s.DB == nil {
 		return Result{}, errors.New("missing suppression database")
 	}
@@ -43,7 +46,10 @@ func (s *Store) mutate(ctx context.Context, action string, input interface{}, ac
 			if previous["input_hash"].String() != inputHash {
 				return &ValidationError{"idempotency_key was already used for different input"}
 			}
-			return json.Unmarshal(previous["result"].Bytes(), &result)
+			if err := json.Unmarshal(previous["result"].Bytes(), &result); err != nil {
+				return err
+			}
+			return afterMutation(ctx, tx, actor, result)
 		}
 		if action == "import_d1" {
 			prior, err := tx.GetOne(`SELECT id FROM okwhip_suppression_audit WHERE action='import_d1'`)
@@ -65,11 +71,37 @@ func (s *Store) mutate(ctx context.Context, action string, input interface{}, ac
 		now := time.Now().Unix()
 		_, err = tx.Exec(`INSERT INTO okwhip_suppression_audit(action,actor_id,idempotency_key,input_hash,result,created_at,updated_at)
  VALUES (?,?,?,?,CAST(? AS JSONB),?,?)`, action, actor.ID, actor.IdempotencyKey, inputHash, string(payload), now, now)
-		return err
+		if err != nil {
+			return err
+		}
+		return afterMutation(ctx, tx, actor, result)
 	})
 	// A failed/uncertain commit must never be represented as a successful mutation.
 	if err != nil {
 		return Result{}, err
 	}
 	return result, nil
+}
+
+func afterMutation(ctx context.Context, tx gdb.TX, actor Actor, result Result) error {
+	if actor.AfterTx != nil {
+		return actor.AfterTx(ctx, tx, result)
+	}
+	return nil
+}
+
+func validAgentLabel(label string) bool {
+	if !strings.HasPrefix(label, "agent:") {
+		return false
+	}
+	client := strings.TrimPrefix(label, "agent:")
+	if len(client) == 0 || len(client) > 32 || client[0] < 'a' || client[0] > 'z' {
+		return false
+	}
+	for _, char := range client {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '_' && char != '-' {
+			return false
+		}
+	}
+	return true
 }

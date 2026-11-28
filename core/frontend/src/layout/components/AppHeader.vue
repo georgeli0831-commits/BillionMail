@@ -53,6 +53,7 @@ import { getVersionInfo } from '@/api/modules/settings'
 import { isObject } from '@/utils'
 import useSuppressionStore from '@/store/modules/suppression'
 import useUnsubscribeStore from '@/store/modules/unsubscribe'
+import useMcpStore from '@/store/modules/mcp'
 
 defineProps({
 	top: {
@@ -68,6 +69,7 @@ const version = ref('--')
 const userStore = useUserStore()
 const suppressionStore = useSuppressionStore()
 const unsubscribeStore = useUnsubscribeStore()
+const mcpStore = useMcpStore()
 
 const globalStore = useGlobalStore()
 const { isCollapse, langList } = storeToRefs(globalStore)
@@ -127,12 +129,14 @@ const getVersion = async () => {
 		const res = await getVersionInfo()
 		suppressionStore.setVersion(res)
 		unsubscribeStore.setVersion(res)
+		mcpStore.setVersion(res)
 		if (isObject<{ version: string }>(res)) {
 			version.value = `v${res.version}`
 		}
 	} catch {
 		suppressionStore.unavailable()
 		unsubscribeStore.unavailable()
+		mcpStore.unavailable()
 	}
 }
 
