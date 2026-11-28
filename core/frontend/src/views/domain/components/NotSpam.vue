@@ -27,7 +27,8 @@
 </template>
 
 <script lang="ts" setup>
-import { useTimeAgo } from '@vueuse/core'
+import { useNow } from '@vueuse/core'
+import { formatTimeAgo } from '@/utils/time'
 import { DomainBlackCheckResult } from '../interface'
 import { checkDomainBlacklist } from '@/api/modules/domain'
 
@@ -47,9 +48,10 @@ const emit = defineEmits<{
 	showCheckLogs: []
 }>()
 
+const now = useNow({ interval: 30000 })
 const time = computed(() => {
 	if (!checkResult.time) return '--'
-	return useTimeAgo(checkResult.time * 1000)
+	return formatTimeAgo(checkResult.time * 1000, now.value)
 })
 
 const onShowCheck = () => {

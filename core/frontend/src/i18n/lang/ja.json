@@ -40,7 +40,12 @@
 			"preview": "プレビュー",
 			"modify": "修正",
 			"config": "設定",
-			"help": "ヘルプ"
+			"help": "ヘルプ",
+			"show": "表示",
+			"hide": "非表示",
+			"close": "閉じる",
+			"loading": "読み込み中です。しばらくお待ちください...",
+			"sourceCode": "ソースコード"
 		},
 		"useCopy": {
 			"noText": "コピーするテキストがありません",
@@ -51,7 +56,9 @@
 	"components": {
 		"tableHelp": {
 			"text1": "質問や提案は {issues} に投稿し、プロジェクトを応援するために Github で {star} を付けてください。",
-			"text2": "皆様の積極的な参加を高く評価しています。ありがとうございます。"
+			"text2": "皆様の積極的な参加を高く評価しています。ありがとうございます。",
+			"issues": "問題を報告",
+			"star": "プロジェクトを応援"
 		},
 		"upload": {
 			"error": {
@@ -62,6 +69,9 @@
 				"dragText": "クリックまたはファイルをドラッグしてこのエリアに追加",
 				"supportedFiles": "{suffix} 形式のファイルのみ対応"
 			}
+		},
+		"tablePage": {
+			"total": "全 {count} 件"
 		}
 	},
 	"layout": {
@@ -253,7 +263,9 @@
 			"status": {
 				"pending": "保留中",
 				"processing": "処理中",
-				"done": "完了"
+				"done": "完了",
+				"title": "失敗したタスク",
+				"count": "件数"
 			},
 			"search": {
 				"subjectPlaceholder": "件名で検索"
@@ -365,7 +377,8 @@
 			},
 			"edit": {
 				"confirm": "確認",
-				"cancel": "キャンセル"
+				"cancel": "キャンセル",
+				"title": "テンプレートを編集"
 			},
 			"search": {
 				"namePlaceholder": "テンプレート名で検索"
@@ -409,7 +422,8 @@
 			"notices": {
 				"domainListEmpty": "BillionMailでメール送信用の最初のドメインを作成してください",
 				"aiConfigurationInvalid": "現在AIモデルが設定されていないため、AIモデルを使用してメールテンプレートを作成できません",
-				"invalidBrandDomain": "まずドメインのブランド情報を作成してください"
+				"invalidBrandDomain": "まずドメインのブランド情報を作成してください",
+				"initializationFailed": "AI設定を初期化できませんでした。しばらくしてから再試行してください。"
 			},
 			"buttons": {
 				"createNow": "今すぐ作成",
@@ -688,7 +702,9 @@
 					"noOperation": "操作なし",
 					"addToExceptionTable": "例外防止テーブルに追加",
 					"deleteFromGroup": "グループから異常メールボックスを削除"
-				}
+				},
+				"method": "処理方法",
+				"button": "スキャン"
 			},
 			"scanLogs": {
 				"title": "スキャンログ",
@@ -754,7 +770,6 @@
 			}
 		}
 	},
-
 	"domain": {
 		"title": "MailDomain",
 		"addDomain": "ドメインを追加",
@@ -771,7 +786,9 @@
 				"domainInputRequired": "まずドメインを入力してください",
 				"dedicatedIpRequired": "まず専用IPを入力してください"
 			},
-			"actions": "操作"
+			"actions": "操作",
+			"notInSpamList": "迷惑メールのブロックリストに未登録",
+			"currentUsage": "現在の使用量"
 		},
 		"status": {
 			"default": "デフォルト"
@@ -812,7 +829,8 @@
 				"aRecordFailed": "A レコードの解決に失敗しました。A レコードが正しくサーバーIPに向いているか確認してください",
 				"dnsSetup": "DNS プロバイダーのコンソールで A レコードを追加する必要があります",
 				"cloudflare": "CloudFlare を使用している場合、レコード追加時に [DNS only] を選択してください"
-			}
+			},
+			"hostname": "ホスト名"
 		},
 		"dns": {
 			"title": "DNS レコード",
@@ -1068,7 +1086,10 @@
 			"status": "ステータス",
 			"domain": "ドメイン",
 			"prefix": "メールプレフィックス",
-			"count": "メール数"
+			"count": "メール数",
+			"displayName": "表示名",
+			"quotaLimit": "容量上限",
+			"exportFormat": "エクスポート形式"
 		},
 		"validation": {
 			"emailRequired": "メールアドレスを入力してください",
@@ -1077,7 +1098,8 @@
 			"domainRequired": "ドメインを選択してください",
 			"prefixRequired": "メールプレフィックスを入力してください",
 			"countRequired": "メール数を入力してください",
-			"fileRequired": "アップロードファイルを選択してください"
+			"fileRequired": "アップロードファイルを選択してください",
+			"nameRequired": "表示名を入力してください"
 		},
 		"delete": {
 			"title": "メールボックス削除",
@@ -1144,7 +1166,8 @@
 				"portRequired": "SMTP ポートを入力してください",
 				"usernameRequired": "ユーザー名を入力してください",
 				"passwordRequired": "パスワードを入力してください"
-			}
+			},
+			"heloName": "HELOホスト名"
 		},
 		"status": {
 			"online": "オンライン",
@@ -1286,7 +1309,14 @@
 				"updateSSL": "Update SSL Certificate",
 				"certValidStatus": "Certificate Valid",
 				"certExpiredStatus": "Certificate Expired",
-				"certExpireTime": "Certificate expires: {time}"
+				"certExpireTime": "Certificate expires: {time}",
+				"applyCertificate": "証明書を申請",
+				"applyTitle": "SSL証明書を申請",
+				"applyDescription": "管理画面のホスト名で証明書を申請",
+				"applyRequirements": "ホスト名に次の有効なAレコードが設定されていることを確認してください：",
+				"applyRecordType": "レコードタイプ",
+				"applyHost": "ホスト",
+				"applyValue": "値"
 			},
 			"system": {
 				"title": "System Configuration",
@@ -1405,7 +1435,19 @@
 			"saveAPI": "Save API",
 			"model": "Model",
 			"byDefault": "By default, all models are retrieved from /models",
-			"addModel": "Add Model"
+			"addModel": "Add Model",
+			"title": "AIモデル",
+			"addProvider": "プロバイダーを追加",
+			"requiredField": "{field}を入力してください",
+			"notice": "確認",
+			"removeProvider": "プロバイダー「{name}」を削除しますか？",
+			"removeModel": "モデル「{name}」を削除しますか？",
+			"capabilities": {
+				"llm": "テキスト生成",
+				"vision": "画像理解",
+				"tools": "ツール呼び出し",
+				"textToImage": "画像生成"
+			}
 		}
 	},
 	"api": {
@@ -1473,6 +1515,10 @@
 			"updating": "Updating, please wait...",
 			"deleting": "Deleting, please wait...",
 			"testing": "Testing, please wait..."
+		},
+		"test": {
+			"title": "APIをテスト",
+			"command": "コマンド"
 		}
 	},
 	"logs": {
@@ -1490,6 +1536,71 @@
 		},
 		"search": {
 			"placeholder": "詳細/IPを入力して検索"
+		}
+	},
+	"emailEditor": {
+		"labels": {
+			"action": "操作",
+			"allSides": "全方向",
+			"alternateText": "代替テキスト",
+			"autoOn": "自動幅",
+			"backgroundColor": "背景色",
+			"bold": "太字",
+			"border": "枠線",
+			"bottom": "下",
+			"bottomLeft": "左下",
+			"bottomRight": "右下",
+			"buttonOptions": "ボタン設定",
+			"center": "中央",
+			"columnProperties": "列のプロパティ",
+			"columns": "カラム",
+			"container": "コンテナ",
+			"content": "コンテンツ",
+			"contentBackgroundColor": "コンテンツの背景色",
+			"dashed": "破線",
+			"dotted": "点線",
+			"dragAndDropContentsToThisColumn": "この列にコンテンツをドラッグ＆ドロップ",
+			"fontSize": "文字サイズ",
+			"fontWeight": "文字の太さ",
+			"header": "見出し",
+			"headingType": "見出しレベル",
+			"horizontal": "横方向",
+			"image": "画像",
+			"imageUrl": "画像URL",
+			"layout": "レイアウト",
+			"left": "左",
+			"letterSpacing": "文字間隔",
+			"line": "区切り線",
+			"lineHeight": "行の高さ",
+			"link": "リンク",
+			"linkOptions": "リンク設定",
+			"menu": "ナビゲーションメニュー",
+			"menuItems": "メニュー項目",
+			"moreOptions": "その他の設定",
+			"noContentHereDragContentFromLeft": "コンテンツがありません。左側からブロックをドラッグしてください。",
+			"normal": "標準",
+			"openLinkInNewTab": "新しいタブでリンクを開く",
+			"padding": "内側の余白",
+			"page": "ページ",
+			"placeNewContentHere": "新しいコンテンツをここに配置",
+			"placeTheNewContentHere": "新しいコンテンツをここに配置",
+			"pleaseSelectAComponent": "ブロックを選択してください",
+			"right": "右",
+			"roundedBorder": "角丸",
+			"rowProperties": "行のプロパティ",
+			"solid": "実線",
+			"style": "スタイル",
+			"text": "本文",
+			"textAlign": "テキストの配置",
+			"textColor": "文字色",
+			"top": "上",
+			"topLeft": "左上",
+			"topRight": "右上",
+			"unsubscribe": "配信停止",
+			"vertical": "縦方向",
+			"width": "幅",
+			"button": "ボタン",
+			"divider": "区切り線"
 		}
 	}
 }

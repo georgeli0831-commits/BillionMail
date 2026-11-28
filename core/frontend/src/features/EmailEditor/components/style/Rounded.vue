@@ -1,16 +1,16 @@
 <template>
-	<container label="Rounded Border">
+	<container :label="editorLabel('Rounded Border')">
 		<template #value>
-			<span class="mr-12px">More Options</span>
+			<span class="mr-12px">{{ editorLabel('More Options') }}</span>
 			<n-switch v-model:value="config.more" @update:value="onUpdateMore"></n-switch>
 		</template>
 		<template #options>
 			<more-options
 				:show="config.more"
-				top-label="Top Left"
-				left-label="Bottom Left"
-				right-label="Top Right"
-				bottom-label="Bottom Right">
+				:top-label="editorLabel('Top Left')"
+				:left-label="editorLabel('Bottom Left')"
+				:right-label="editorLabel('Top Right')"
+				:bottom-label="editorLabel('Bottom Right')">
 				<template #all>
 					<base-number v-model:value="config.all" />
 				</template>
@@ -32,6 +32,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { MoreStyle } from '../../types/base'
 
 import Container from './BaseContainer.vue'

@@ -1,5 +1,5 @@
 <template>
-	<container label="Line">
+	<container :label="editorLabel('Line')">
 		<template #value>
 			<base-border v-model:value="value"></base-border>
 		</template>
@@ -7,6 +7,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { BorderStyle } from '../../types/base'
 import Container from './BaseContainer.vue'
 import BaseBorder from './BaseBorder.vue'

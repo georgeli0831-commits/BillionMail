@@ -5,13 +5,13 @@
 				<i18n-t tag="span" scope="global" keypath="components.tableHelp.text1">
 					<template #issues>
 						<n-button class="text-13px" type="primary" text @click="handleGoIssues">
-							<span>Issues</span>
+							<span>{{ $t('components.tableHelp.issues') }}</span>
 							<i class="i-mdi:arrow-right ml-1px"></i>
 						</n-button>
 					</template>
 					<template #star>
 						<n-button class="text-13px" type="primary" text @click="handleGoStar">
-							Star
+							{{ $t('components.tableHelp.star') }}
 							<i class="i-mdi:arrow-right ml-1px"></i>
 						</n-button>
 					</template>

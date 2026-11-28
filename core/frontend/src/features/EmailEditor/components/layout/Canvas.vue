@@ -21,7 +21,7 @@
 					class="block-placeholder"
 					:class="{ active: dragState.isDragging }">
 					<div class="placeholder-content">
-						<span>Place the new content here</span>
+						<span>{{ editorLabel('Place the new content here') }}</span>
 					</div>
 				</div>
 			</template>
@@ -30,13 +30,14 @@
 
 			<!-- 空状态提示 -->
 			<div v-if="columnsMaps.length === 0 && !dragState.isDragging" class="empty-container">
-				<div class="empty-message">No content here. Drag content from left.</div>
+				<div class="empty-message">{{ editorLabel('No content here. Drag content from left.') }}</div>
 			</div>
 		</div>
 	</div>
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { useDrop } from 'vue3-dnd'
 import { throttle } from 'lodash-es'
 import { useConfig } from '../../hooks/useConfig'

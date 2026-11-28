@@ -1,5 +1,5 @@
 <template>
-	<container label="Layout">
+	<container :label="editorLabel('Layout')">
 		<template #value>
 			<div class="w-140px">
 				<n-select v-model:value="value" :options="options"></n-select>
@@ -9,6 +9,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import Container from './BaseContainer.vue'
 
 interface Props {
@@ -24,8 +25,8 @@ const value = defineModel<string>('value', {
 })
 
 const options = [
-	{ label: 'Horizontal', value: 'inline-block' },
-	{ label: 'Vertical', value: 'block' },
+	{ get label() { return editorLabel('Horizontal') }, value: 'inline-block' },
+	{ get label() { return editorLabel('Vertical') }, value: 'block' },
 ]
 
 if (!value.value) {

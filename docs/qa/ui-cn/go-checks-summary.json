@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "check": "go-build",
+      "exit": 0,
+      "seconds": 2.84
+    },
+    {
+      "check": "go-vet",
+      "exit": 0,
+      "seconds": 0.83
+    },
+    {
+      "check": "go-test",
+      "exit": 0,
+      "seconds": 17.29
+    }
+  ],
+  "pass_events": 190,
+  "passing_packages": 10,
+  "fail_events": [],
+  "test_skips": [
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4ExistingAdminInitializationFixture"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4FreshAdminTokenFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPLookupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUnsubscribeUnitFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM2ApplicationCaptureFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPHTTPPostgresFixture"
+    }
+  ]
+}

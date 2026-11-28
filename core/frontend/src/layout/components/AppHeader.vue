@@ -8,6 +8,16 @@
 				{{ t('layout.header.submit') }}
 				<i class="i-mdi:arrow-right ml-1px"></i>
 			</n-button>
+			<n-button
+				tag="a"
+				type="primary"
+				text
+				class="text-14px"
+				href="https://github.com/georgeli0831-commits/BillionMail/tree/okwhip/main"
+				target="_blank"
+				rel="noopener noreferrer">
+				{{ t('common.actions.sourceCode') }}
+			</n-button>
 		</div>
 
 		<div class="header-right">

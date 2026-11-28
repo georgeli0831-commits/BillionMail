@@ -2,12 +2,13 @@
 	<block-section :data="data" :cell-key="cellKey" :block-type="data.type" :block-index="blockIndex">
 		<div :style="style">
 			<img v-if="info.src" :src="info.src" :alt="info.alt" />
-			<None v-else>Image</None>
+			<None v-else>{{ editorLabel('Image') }}</None>
 		</div>
 	</block-section>
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { useConfig } from '../../hooks/useConfig'
 import { useStyle } from '../../hooks/useStyle'
 import { BlockBaseType } from '../../types/base'

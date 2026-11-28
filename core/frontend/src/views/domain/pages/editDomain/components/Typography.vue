@@ -6,7 +6,7 @@
 					<div class="back-tool">
 						<i class="i-ri:apps-fill text-6"></i>
 					</div>
-					<span class="tit-content"> Typography </span>
+					<span class="tit-content">{{ $t('domain.edit.styling.typography') }}</span>
 				</div>
 			</div>
 		</n-card>
@@ -14,15 +14,15 @@
 		<n-card class="mb-5">
 			<n-form>
 				<n-form-item>
-					<template #label><span class="form-label">Heading Font</span></template>
+					<template #label><span class="form-label">{{ $t('domain.edit.styling.headingFont') }}</span></template>
 					<n-input v-model:value="heading_font"></n-input>
 				</n-form-item>
 
 				<n-card class="form-desc">
 					<div class="container">
-						<div class="form-label">Preview:</div>
+						<div class="form-label">{{ $t('domain.edit.styling.preview') }}</div>
 						<div class="desc" :style="{ fontFamily: heading_font }">
-							The quick brown fox jumps over the lazy dog
+							{{ $t('domain.edit.styling.previewText') }}
 						</div>
 					</div>
 				</n-card>
@@ -32,15 +32,15 @@
 		<n-card class="mb-5">
 			<n-form>
 				<n-form-item>
-					<template #label><span class="form-label">Body Font</span></template>
+					<template #label><span class="form-label">{{ $t('domain.edit.styling.bodyFont') }}</span></template>
 					<n-input v-model:value="body_font"></n-input>
 				</n-form-item>
 
 				<n-card class="form-desc">
 					<div class="container">
-						<div class="form-label">Preview:</div>
+						<div class="form-label">{{ $t('domain.edit.styling.preview') }}</div>
 						<div class="desc" :style="{ fontFamily: body_font }">
-							The quick brown fox jumps over the lazy dog
+							{{ $t('domain.edit.styling.previewText') }}
 						</div>
 					</div>
 				</n-card>
@@ -49,9 +49,9 @@
 
 		<n-card>
 			<div class="attention">
-				<div class="attention-tit">Typography Guidelines:</div>
-				<div class="attention-item">Use web-safe fonts for better compatibility</div>
-				<div class="attention-item">Always include fallback fonts for better performance</div>
+				<div class="attention-tit">{{ $t('domain.edit.styling.typographyGuidelines') }}</div>
+				<div class="attention-item">{{ $t('domain.edit.styling.webSafeFonts') }}</div>
+				<div class="attention-item">{{ $t('domain.edit.styling.fallbackFonts') }}</div>
 			</div>
 		</n-card>
 	</div>

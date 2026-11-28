@@ -1,5 +1,5 @@
 <template>
-	<n-modal v-model:show="show" preset="card" draggable :close-on-esc="false" :mask-closable="false" title="Add Model"
+	<n-modal v-model:show="show" preset="card" draggable :close-on-esc="false" :mask-closable="false" :title="t('settings.aiModel.addModel')"
 		class="w-100">
 		<n-form ref="addModelFormRef" :model="addModelFormData" :rules="rules">
 			<n-form-item :label="$t('settings.aiModel.modelId')" path="modelId">
@@ -18,8 +18,8 @@
 		</n-form>
 		<template #footer>
 			<div class="flex justify-end gap-5">
-				<n-button @click="close">Cancel</n-button>
-				<n-button type="primary" @click="confirmAddModel(store)">Confirm</n-button>
+				<n-button @click="close">{{ t('common.actions.cancel') }}</n-button>
+				<n-button type="primary" @click="confirmAddModel(store)">{{ t('common.actions.confirm') }}</n-button>
 			</div>
 		</template>
 	</n-modal>
@@ -29,31 +29,32 @@
 import type { SelectOption } from 'naive-ui'
 import { ModelStore } from '../dto'
 import { confirmAddModel } from '../controller'
+const { t } = useI18n()
 const store = inject<ModelStore>('modelStore')!
 const { addModelFormData, addModelFormRef } = store
 const show = ref(false)
-const modelCapabilities: SelectOption[] = [
+const modelCapabilities = computed<SelectOption[]>(() => [
 	{
-		label: 'llm',
+		label: t('settings.aiModel.capabilities.llm'),
 		value: 'llm',
 	},
 	{
-		label: 'vision',
+		label: t('settings.aiModel.capabilities.vision'),
 		value: 'vision',
 	},
 	{
-		label: 'tools',
+		label: t('settings.aiModel.capabilities.tools'),
 		value: 'tools',
 	},
 	{
-		label: 'text-to-image',
+		label: t('settings.aiModel.capabilities.textToImage'),
 		value: 'text-to-image',
 	},
-]
+])
 
 const modelCapabilitiesExclude = computed(() => {
 	if (addModelFormData.value.capability.includes("llm") || addModelFormData.value.capability.includes("vision") || addModelFormData.value.capability.includes("tools")) {
-		return modelCapabilities.map(item=>{
+		return modelCapabilities.value.map(item=>{
 			if(item.value === "text-to-image"){
 				return {
 					...item,
@@ -66,7 +67,7 @@ const modelCapabilitiesExclude = computed(() => {
 	}
 
 	if(addModelFormData.value.capability.includes("text-to-image")){
-		return modelCapabilities.map(item=>{
+		return modelCapabilities.value.map(item=>{
 			if(item.value === "text-to-image"){
 				return {
 					...item,
@@ -80,19 +81,19 @@ const modelCapabilitiesExclude = computed(() => {
 		})
 	}
 
-	return modelCapabilities
+	return modelCapabilities.value
 })
 
-const rules = {
-	modelId: [{ required: true, message: 'modelId is required', trigger: 'blur' }],
-	title: [{ required: true, message: 'title is required', trigger: 'blur' }],
+const rules = computed(() => ({
+	modelId: [{ required: true, message: t('settings.aiModel.requiredField', { field: t('settings.aiModel.modelId') }), trigger: 'blur' }],
+	title: [{ required: true, message: t('settings.aiModel.requiredField', { field: t('settings.aiModel.modelAlias') }), trigger: 'blur' }],
 	capability: [
 		{
 			validator(_: any, value: any) {
 				if (value.length) {
 					return true
 				} else {
-					return new Error('capability is required')
+					return new Error(t('settings.aiModel.requiredField', { field: t('settings.aiModel.modelFeature') }))
 				}
 			},
 			trigger: 'blur',
@@ -104,13 +105,13 @@ const rules = {
 				if (value) {
 					return true
 				} else {
-					return new Error('max_tokens is required')
+					return new Error(t('settings.aiModel.requiredField', { field: t('settings.aiModel.contentLength') }))
 				}
 			},
 			trigger: 'blur',
 		},
 	],
-}
+}))
 
 /***
  * @description Open modal
