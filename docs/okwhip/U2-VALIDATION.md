@@ -104,6 +104,14 @@ available for later work; this test's schema was cleaned normally.
 
 ## Original image
 
-The image receipt will be added in a separate documentation-only delivery
-commit after building the frozen implementation with the unchanged original
-Dockerfile. Do not infer deployment or mail-stack execution from a build.
+Frozen implementation `861dfcce2e798b9b914b15d1c6512e8235e2cd2d` was clean
+when built using the unchanged `Dockerfiles/core/Dockerfile`. The Linux ARM64
+image is `sha256:b2bca5ea92c67b31e95e3117859489629269edf3192c4f287a61e4177db97d49`.
+The built and image-extracted binary both hash to
+`514fae90c6fd0f51ee0459aeb6cb99bbd9cd338faa0037a64add0de1bf5e9738`.
+[Machine receipt](../qa/u2/image-result.json).
+
+The image was never started. Its temporary extraction container and build
+stage were removed. This documentation-only delivery commit adds the receipt;
+it changes no executable source or production asset. Build evidence is not
+deployment, mail-stack execution, live DKIM or two-client MCP verification.
