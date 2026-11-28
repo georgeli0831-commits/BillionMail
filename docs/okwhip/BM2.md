@@ -102,3 +102,10 @@ Completeness applies to observations durably captured from activation forward.
 It cannot reconstruct arbitrary rotated/offline raw logs, states overwritten
 before activation or contact mutations performed by external SQL. Exact-recipient
 mismatches remain unresolved rather than using unsafe localpart case folding.
+
+Before operational activation, monitor durable capture errors and parser
+watermark age. A BM2 capture write failure deliberately stops both legacy
+statistics updates and watermark advancement. Restore storage and verify parser
+progress against still-available raw logs; do not manually advance the watermark
+or claim recovery of already rotated history. Alert configuration is a deployment
+runbook requirement, not a monitoring service implemented by this change.

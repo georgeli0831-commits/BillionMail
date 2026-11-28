@@ -14,6 +14,7 @@ const routesReflectList = [
 	'Logs',
 	'Settings',
 	'Automation',
+	'Customer Development',
 ]
 
 // Import routes from modules

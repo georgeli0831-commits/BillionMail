@@ -2,6 +2,7 @@
 package okwhip
 
 import (
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"context"
 	"crypto/sha256"
@@ -13,8 +14,16 @@ import (
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
-type PostgresStore struct{ DB gdb.DB }
-type postgresTransaction struct{ tx gdb.TX }
+type PostgresStore struct {
+	DB gdb.DB
+	// Prepare runs only for a new message, after the suppression check, in the
+	// same transaction as its queued log and idempotency mapping.
+	Prepare func(context.Context, gdb.TX) error
+}
+type postgresTransaction struct {
+	tx      gdb.TX
+	prepare func(context.Context, gdb.TX) error
+}
 
 const lookupSQL = `SELECT log_id, message_id, external_id FROM okwhip_send_ids
  WHERE key_fingerprint=? AND external_id=? AND created_at>=?`
@@ -34,7 +43,11 @@ func (s PostgresStore) Find(ctx context.Context, fingerprint, externalID string,
 }
 
 func (s PostgresStore) WithKey(ctx context.Context, fingerprint, externalID string, run func(QueueTransaction) error) error {
-	return s.DB.TransactionWithOptions(ctx, gdb.TxOptions{Propagation: gdb.PropagationRequired, Isolation: sql.LevelReadCommitted}, func(_ context.Context, tx gdb.TX) error {
+	return s.DB.TransactionWithOptions(ctx, gdb.TxOptions{Propagation: gdb.PropagationRequired, Isolation: sql.LevelReadCommitted}, func(ctx context.Context, tx gdb.TX) error {
+		// Lock order is U1 global shared, then BM1 key, then contact/template.
+		if err := suppression.AcquireTx(ctx, tx); err != nil {
+			return err
+		}
 		if externalID != "" {
 			// The transaction-scoped lock serializes callers across all core processes.
 			// Hash collisions only serialize unrelated requests; the full key is checked below.
@@ -44,7 +57,7 @@ func (s PostgresStore) WithKey(ctx context.Context, fingerprint, externalID stri
 				return err
 			}
 		}
-		return run(postgresTransaction{tx: tx})
+		return run(postgresTransaction{tx: tx, prepare: s.Prepare})
 	})
 }
 
@@ -55,6 +68,19 @@ func (s postgresTransaction) Find(fingerprint, externalID string, since time.Tim
 }
 
 func (s postgresTransaction) Insert(message QueueMessage) (Identifiers, error) {
+	if err := suppression.CheckTx(s.tx.GetCtx(), s.tx, message.Recipient); err != nil {
+		return Identifiers{}, err
+	}
+	if s.prepare != nil {
+		if err := s.prepare(s.tx.GetCtx(), s.tx); err != nil {
+			return Identifiers{}, err
+		}
+	}
+	// Recheck at the insertion boundary; the transaction lock excludes concurrent
+	// additions until all contact, queue and mapping writes have committed.
+	if err := suppression.CheckTx(s.tx.GetCtx(), s.tx, message.Recipient); err != nil {
+		return Identifiers{}, err
+	}
 	groupID := int64(message.GroupID)
 	if webhook.Enabled() {
 		var err error

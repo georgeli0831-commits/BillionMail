@@ -3,8 +3,10 @@ package batch_mail
 import (
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"context"
+	"errors"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 
@@ -37,7 +39,18 @@ func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (r
 	// create task and import recipients
 	res.Data.Id, err = batch_mail.CreateTaskWithRecipients(ctx, req, addType)
 	if err != nil {
+		if suppression.Enabled() {
+			var lookup *suppression.LookupError
+			if suppression.IsSuppressed(err) || suppression.IsRecipientError(err) {
+				res.Code = 1003
+			} else if errors.As(err, &lookup) {
+				res.Code = 1005
+			}
+		}
 		res.SetError(err)
+		if suppression.Enabled() && (res.Code == 1003 || res.Code == 1005) {
+			return res, nil
+		}
 		return
 	}
 
@@ -58,7 +71,7 @@ func validateCreateTaskRequest(req *v1.CreateTaskReq) error {
 	}
 
 	if len(req.TagIds) > 0 {
-		if req.TagLogic != "" && req.TagLogic != "AND" && req.TagLogic != "OR"  && req.TagLogic != "NOT" {
+		if req.TagLogic != "" && req.TagLogic != "AND" && req.TagLogic != "OR" && req.TagLogic != "NOT" {
 			return gerror.New("Tag logic must be AND or OR or NOT")
 		}
 

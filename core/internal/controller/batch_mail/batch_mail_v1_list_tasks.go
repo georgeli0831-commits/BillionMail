@@ -3,6 +3,7 @@ package batch_mail
 import (
 	"billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"context"
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -21,6 +22,28 @@ func (c *ControllerV1) ListTasks(ctx context.Context, req *v1.ListTasksReq) (res
 	}
 
 	task_list := make([]*v1.TaskDetail, len(tasks))
+	suppressedCounts := make(map[int]int)
+	if suppression.Enabled() && len(tasks) > 0 {
+		ids := make([]int, 0, len(tasks))
+		for _, task := range tasks {
+			ids = append(ids, task.Id)
+		}
+		var rows []struct {
+			TaskId          int
+			SuppressedCount int
+		}
+		lookupErr := g.DB().Ctx(ctx).Model("okwhip_suppressed_dispatch s").
+			InnerJoin("recipient_info r", "r.id=s.item_id").Where("s.kind", "campaign").
+			WhereIn("r.task_id", ids).Fields("r.task_id,COUNT(*) AS suppressed_count").Group("r.task_id").Scan(&rows)
+		if lookupErr != nil {
+			res.Code = 500
+			res.SetError(lookupErr)
+			return res, nil
+		}
+		for _, row := range rows {
+			suppressedCounts[row.TaskId] = row.SuppressedCount
+		}
+	}
 
 	// Collect all tag IDs and group IDs from all tasks for batch loading
 	allTagIds := make(map[int]bool)
@@ -109,6 +132,12 @@ func (c *ControllerV1) ListTasks(ctx context.Context, req *v1.ListTasksReq) (res
 		detail.ErrorCount = task.BouncedCount + task.DeferredCount
 
 		sentCount := detail.SentCount
+		processedCount := sentCount
+		if suppression.Enabled() {
+			count := suppressedCounts[task.Id]
+			detail.SuppressedCount = &count
+			processedCount += count
+		}
 
 		if task.RecipientCount <= 0 {
 
@@ -122,8 +151,8 @@ func (c *ControllerV1) ListTasks(ctx context.Context, req *v1.ListTasksReq) (res
 		}
 
 		// Now calculate unsent_count with the corrected recipient_count
-		if task.RecipientCount >= sentCount {
-			detail.UnsentCount = task.RecipientCount - sentCount
+		if task.RecipientCount >= processedCount {
+			detail.UnsentCount = task.RecipientCount - processedCount
 		} else {
 			// If still inconsistent, set unsent count to 0
 			detail.UnsentCount = 0
@@ -132,7 +161,7 @@ func (c *ControllerV1) ListTasks(ctx context.Context, req *v1.ListTasksReq) (res
 		}
 
 		if task.RecipientCount > 0 {
-			detail.Progress = int(float64(sentCount) / float64(task.RecipientCount) * 100)
+			detail.Progress = int(float64(processedCount) / float64(task.RecipientCount) * 100)
 			if detail.Progress > 100 || detail.Progress >= 98 {
 				detail.Progress = 100
 			}

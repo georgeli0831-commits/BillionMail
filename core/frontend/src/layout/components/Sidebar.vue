@@ -50,6 +50,7 @@ import { storeToRefs } from 'pinia'
 import { RouterLink } from 'vue-router'
 import { useMenuStore, useGlobalStore, useUserStore } from '@/store'
 import { menuList } from '@/router/router'
+import useSuppressionStore from '@/store/modules/suppression'
 
 const { t } = useI18n()
 
@@ -58,6 +59,7 @@ const route = useRoute()
 const menuStore = useMenuStore()
 const userStore = useUserStore()
 const globalStore = useGlobalStore()
+const suppressionStore = useSuppressionStore()
 
 const { isCollapse } = storeToRefs(globalStore)
 
@@ -68,7 +70,8 @@ const activeMenuKey = computed(() => {
 
 // 路由菜单
 const routerMenus = computed(() => {
-	return menuStore.menuList.filter(route => route.meta && !route.meta.hidden)
+	return menuStore.menuList.filter(route => route.meta && !route.meta.hidden &&
+		(!route.meta.requiresSuppression || suppressionStore.enabled))
 })
 
 // 导航菜单选项
@@ -113,6 +116,7 @@ const iconMap: Record<string, VNodeChild> = {
 	settings: <i class="i-mdi-settings-outline"></i>,
 	template: <i class="i-mdi-settings-outline"></i>,
 	logs: <i class="i-icon-park-outline:log"></i>,
+	outreach: <i class="i-mdi-account-search-outline"></i>,
 	logout: <i class="i-mdi-logout"></i>,
 }
 

@@ -4,6 +4,7 @@ import (
 	"billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/maillog_stat"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/warmup"
 	"context"
@@ -202,6 +203,9 @@ func GetSentCount(ctx context.Context, taskId int) (int, error) {
 
 // ImportRecipients import recipient information with batch processing
 func ImportRecipients(ctx context.Context, taskId int, contacts []*entity.Contact) error {
+	if suppression.Enabled() {
+		return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error { return ImportRecipientsTx(ctx, tx, taskId, contacts) })
+	}
 	if len(contacts) == 0 {
 		return nil
 	}
@@ -261,6 +265,26 @@ func ImportRecipients(ctx context.Context, taskId int, contacts []*entity.Contac
 
 // ImportRecipientsTx
 func ImportRecipientsTx(ctx context.Context, tx gdb.TX, taskId int, contacts []*entity.Contact) error {
+	if suppression.Enabled() {
+		emails := make([]string, len(contacts))
+		for i, contact := range contacts {
+			emails[i] = contact.Email
+		}
+		blocked, err := suppression.GuardTx(ctx, tx, emails)
+		if err != nil {
+			return err
+		}
+		allowed := make([]*entity.Contact, 0, len(contacts))
+		for _, contact := range contacts {
+			if blocked[contact.Email] == nil {
+				allowed = append(allowed, contact)
+			}
+		}
+		if len(contacts) > 0 && len(allowed) == 0 {
+			return &suppression.ErrSuppressed{}
+		}
+		contacts = allowed
+	}
 	if len(contacts) == 0 {
 		return nil
 	}
@@ -283,6 +307,12 @@ func ImportRecipientsTx(ctx context.Context, tx gdb.TX, taskId int, contacts []*
 				"sent_time":   0,
 				"message_id":  "",
 				"create_time": now,
+			}
+		}
+		// Recheck at the queue boundary, while holding the transaction lock.
+		for _, contact := range currentBatch {
+			if err := suppression.CheckTx(ctx, tx, contact.Email); err != nil {
+				return err
 			}
 		}
 		result, err := tx.Ctx(ctx).Model("recipient_info").InsertIgnore(values)
@@ -328,7 +358,7 @@ func GetGroupInfo(ctx context.Context, groupId int) (*v1.GroupInfo, error) {
 // GetActiveContacts get active contacts in group
 func GetActiveContacts(ctx context.Context, groupId int) ([]*entity.Contact, error) {
 	var contacts []*entity.Contact
-	err := g.DB().Model("bm_contacts").
+	err := u1ContextModel(ctx, "bm_contacts").
 		Where("group_id", groupId).
 		Where("active", 1).
 		Where("status", 1). // Confirmed email address
@@ -345,7 +375,7 @@ type ContactFilter struct {
 func GetFilteredContacts(ctx context.Context, filter ContactFilter) ([]*entity.Contact, error) {
 	var contacts []*entity.Contact
 
-	model := g.DB().Model("bm_contacts c").
+	model := u1ContextModel(ctx, "bm_contacts c").
 		Where("c.active", 1).
 		Where("c.status", 1). // Confirmed email address
 		Fields("c.*")
@@ -383,7 +413,7 @@ func GetFilteredContacts(ctx context.Context, filter ContactFilter) ([]*entity.C
 			)
 		} else if filter.TagLogic == "NOT" {
 			// NOT: contact must not have any of the selected tags
-			subQuery := g.DB().Model("bm_contact_tags").
+			subQuery := u1ContextModel(ctx, "bm_contact_tags").
 				Fields("DISTINCT contact_id").
 				WhereIn("tag_id", filter.TagIds)
 			model = model.WhereNotIn("c.id", subQuery)
@@ -405,6 +435,9 @@ func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addTyp
 	var taskId int
 	var err error
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := suppression.AcquireTx(ctx, tx); err != nil {
+			return err
+		}
 
 		now := time.Now().Unix()
 		taskName := fmt.Sprintf("task_%d", now)
@@ -483,6 +516,11 @@ func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addTyp
 			if _, exists := abnormalMap[contact.Email]; exists {
 				continue
 			}
+			if suppression.Enabled() {
+				if _, err := suppression.Normalize("email", contact.Email); err != nil {
+					return &suppression.RecipientError{Recipient: contact.Email, Reason: err.Error()}
+				}
+			}
 			if e := gvalid.New().Rules("email").Data(contact.Email).Run(ctx); e != nil {
 				g.Log().Debug(ctx, "Skip erroneous email addresses:", contact.Email, " Error:", e)
 				continue
@@ -494,6 +532,9 @@ func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addTyp
 		}
 
 		if err = ImportRecipientsTx(ctx, tx, taskId, filteredContacts); err != nil {
+			if suppression.Enabled() {
+				return err
+			}
 			return gerror.New(public.LangCtx(ctx, "Failed to import recipients: {}", err.Error()))
 		}
 
@@ -611,7 +652,7 @@ func GetTaskSendingStats(ctx context.Context, taskID int) (int, int, error) {
 
 func GetActualRecipientCount(ctx context.Context, taskId int) (int, error) {
 
-	count, err := g.DB().Model("recipient_info").
+	count, err := u1ContextModel(ctx, "recipient_info").
 		Where("task_id", taskId).
 		Count()
 
@@ -770,4 +811,13 @@ func GetGroupsByIds(ctx context.Context, groupIds []int) (map[int]string, error)
 	}
 
 	return groupMap, nil
+}
+
+// Keep legacy off-path context behaviour; U1 needs reads to share the queue TX.
+func u1ContextModel(ctx context.Context, table string) *gdb.Model {
+	model := g.DB().Model(table)
+	if suppression.Enabled() {
+		return model.Ctx(ctx)
+	}
+	return model
 }

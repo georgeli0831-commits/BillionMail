@@ -18,6 +18,20 @@ func ReadonlyEndpoints() []Endpoint {
 	return []Endpoint{{"GET", "/api/batch_mail/task/overview"}, {"GET", "/api/batch_mail/task/send_count"}, {"GET", "/api/batch_mail/api/overview_stats"}}
 }
 
+// These routes are independent of BM1 and remain protected administrator-only.
+func SuppressionEndpoints() []Endpoint {
+	if os.Getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true" {
+		return nil
+	}
+	return []Endpoint{
+		{"GET", "/api/okwhip/v1/suppressions/list"},
+		{"POST", "/api/okwhip/v1/suppressions/add"},
+		{"POST", "/api/okwhip/v1/suppressions/check"},
+		{"POST", "/api/okwhip/v1/suppressions/remove"},
+		{"POST", "/api/okwhip/v1/suppressions/import_d1"},
+	}
+}
+
 // Exempt is shared by JWT and RBAC. Endpoint handlers retain their own checks.
 func Exempt(method, path string) bool {
 	for _, endpoint := range PublicEndpoints() {
@@ -95,7 +109,9 @@ func FromControllers(controllers ...interface{}) (Catalog, error) {
 			}
 		}
 	}
-	for _, required := range append(PublicEndpoints(), ReadonlyEndpoints()...) {
+	requiredEndpoints := append(PublicEndpoints(), ReadonlyEndpoints()...)
+	requiredEndpoints = append(requiredEndpoints, SuppressionEndpoints()...)
+	for _, required := range requiredEndpoints {
 		if !catalog.Contains(required.Method, required.Path) {
 			return nil, fmt.Errorf("required API endpoint absent: %s %s", required.Method, required.Path)
 		}

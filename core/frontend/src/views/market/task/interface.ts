@@ -26,6 +26,7 @@ export interface Task {
 	template_name: string
 	success_count: number
 	error_count: number
+	suppressed_count?: number
 	estimated_time_with_warmup: number
 	group_id: number
 	group_name: string

@@ -51,6 +51,7 @@ import { DropdownOption } from 'naive-ui'
 import { useUserStore, useGlobalStore, useThemeStore } from '@/store'
 import { getVersionInfo } from '@/api/modules/settings'
 import { isObject } from '@/utils'
+import useSuppressionStore from '@/store/modules/suppression'
 
 defineProps({
 	top: {
@@ -64,6 +65,7 @@ const { t } = useI18n()
 const version = ref('--')
 
 const userStore = useUserStore()
+const suppressionStore = useSuppressionStore()
 
 const globalStore = useGlobalStore()
 const { isCollapse, langList } = storeToRefs(globalStore)
@@ -119,9 +121,14 @@ const getLangOptions = async () => {
 }
 
 const getVersion = async () => {
-	const res = await getVersionInfo()
-	if (isObject<{ version: string }>(res)) {
-		version.value = `v${res.version}`
+	try {
+		const res = await getVersionInfo()
+		suppressionStore.setVersion(res)
+		if (isObject<{ version: string }>(res)) {
+			version.value = `v${res.version}`
+		}
+	} catch {
+		suppressionStore.unavailable()
 	}
 }
 

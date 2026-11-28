@@ -15,6 +15,10 @@
 			<n-descriptions-item :label="$t('market.task.detail.subject')">
 				{{ row.subject }}
 			</n-descriptions-item>
+			<n-descriptions-item v-if="suppressionCount(row.suppressed_count) !== undefined"
+				:label="$t('outreach.suppressions.suppressedCount')">
+				{{ row.suppressed_count }}
+			</n-descriptions-item>
 			<n-descriptions-item :label="$t('market.task.detail.groups')">
 				{{ row.group_name }}
 			</n-descriptions-item>
@@ -46,6 +50,7 @@
 import { formatTime } from '@/utils'
 import { useModal } from '@/hooks/modal/useModal'
 import type { Task } from '../interface'
+import { suppressionCount } from '@/views/outreach/suppressions/state'
 
 const row = ref<Task | null>(null)
 

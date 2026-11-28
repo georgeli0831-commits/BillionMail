@@ -95,3 +95,23 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
 - Document inherited TypeScript/lint failures and the original 1100px minimum
   width honestly. No new customer search/MCP, production deployment, real mail
   or AI generation is claimed. See `docs/okwhip/UI-CN.md` and validation notes.
+
+## 2026-11-29 — U1 opt-in global suppression
+
+- Add a PostgreSQL email/domain policy with normalized lookup keys, original
+  recipient preservation and atomic, idempotent provenance/audit records.
+- Guard prospect-facing Go submission and final SMTP paths; preserve explicit
+  unsubscribe/admin exemptions and document direct Postfix paths outside scope.
+- Keep blocked queued work in a separate permanent terminal state, failed
+  lookups retryable, and suppressed counts separate from sent/success/failure.
+- Campaign completion recognizes persisted `recipient_info.is_sent=3` after U1
+  is disabled using only the original recipient-table completion query. These
+  historical decisions are never counted as SMTP sent/success/failure; disabled
+  response fields and statistics formulas stay unchanged.
+- Treat unsupported recipient formats as permanent input failures, separately
+  from retryable policy database failures. Queued invalid recipients fail once
+  without SMTP or a suppression decision; terminal-write failures recover from
+  pending without duplicating metrics or requeueing actual SMTP outcomes.
+- Add administrator APIs and a Chinese list page within the original console.
+  U1 requires BM4 and is disabled by default. No deployment, real mail, migration
+  of real D1 data or MCP takeover is claimed. See `docs/okwhip/U1.md`.

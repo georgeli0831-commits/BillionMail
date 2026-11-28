@@ -5,12 +5,14 @@ import (
 	"billionmail-core/internal/service/contact"
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
-	"net/url"
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/util/grand"
+	"net/url"
 	"time"
 
 	"billionmail-core/api/campaign/v1"
@@ -43,6 +45,16 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 			return
 		}
 
+		if suppression.Enabled() {
+			if policyErr := suppression.Check(ctx, g.DB(), req.Email); policyErr != nil {
+				status := 503
+				if suppression.IsRecipientError(policyErr) {
+					status = 400
+				}
+				r.Response.WriteStatus(status, "Subscription unavailable")
+				return res, nil
+			}
+		}
 		contacts := make([]*entity.Contact, 0, len(req.GroupIds))
 
 		for _, groupId := range req.GroupIds {
@@ -57,7 +69,33 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 			})
 		}
 
-		cnt, _ := contact.BatchCreateContactsIgnoreDuplicate(ctx, contacts)
+		cnt := 0
+		if suppression.Enabled() {
+			err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+				if err := suppression.CheckTx(ctx, tx, req.Email); err != nil {
+					return err
+				}
+				for _, item := range contacts {
+					result, err := tx.Model("bm_contacts").Data(item).OnConflict("email,group_id").InsertIgnore()
+					if err != nil {
+						return err
+					}
+					rows, _ := result.RowsAffected()
+					cnt += int(rows)
+				}
+				return nil
+			})
+			if err != nil {
+				status := 503
+				if suppression.IsRecipientError(err) {
+					status = 400
+				}
+				r.Response.WriteStatus(status, "Subscription unavailable")
+				return res, nil
+			}
+		} else {
+			cnt, _ = contact.BatchCreateContactsIgnoreDuplicate(ctx, contacts)
+		}
 
 		if cnt > 0 {
 			// Send confirmation email to the user
@@ -93,6 +131,11 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 
 // sendConfirmationEmail sends a confirmation email to the newly subscribed user
 func sendConfirmationEmail(ctx context.Context, email, name string) error {
+	if suppression.Enabled() {
+		if err := suppression.Check(ctx, g.DB(), email); err != nil {
+			return err
+		}
+	}
 	// Get the base domain to construct noreply email
 	baseURL := domains.GetBaseURL()
 	if baseURL == "" {
@@ -164,7 +207,7 @@ func sendConfirmationEmail(ctx context.Context, email, name string) error {
 	message.SetRealName("Newsletter Team")
 
 	// Send the email
-	err = sender.Send(message, []string{email})
+	err = sender.SendWithContext(ctx, message, []string{email})
 	if err != nil {
 		return fmt.Errorf("failed to send confirmation email: %w", err)
 	}

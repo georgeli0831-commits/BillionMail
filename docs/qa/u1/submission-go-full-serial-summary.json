@@ -1,0 +1,18 @@
+{
+  "command": "go test -p 1 -json ./... -count=1",
+  "flags": [
+    "BM01_TEST_POSTGRES=true",
+    "BM1_TEST_POSTGRES=true",
+    "BM4_TEST_POSTGRES=true",
+    "BM2_TEST_POSTGRES=true",
+    "U0_TEST_POSTGRES=true",
+    "U1_TEST_POSTGRES=true"
+  ],
+  "exit": 0,
+  "pass_events": 233,
+  "passing_packages": 17,
+  "fail_events": [],
+  "reason_for_package_serialization": "Pinned GoFrame pgsql v2.9.0 TableFields filters pg_class.relname without namespace, so concurrent same-name sparse fixture tables leak field metadata across schemas. No production-driver patch or assertions waived.",
+  "fixture_change": "core/internal/controller/okwhip/send_test.go: added production api_templates.api_name TEXT only",
+  "race_check": "go test -race ./internal/service/okwhip -run TestU1PostgresQueueAndAddSerialize -count=1: passed"
+}
