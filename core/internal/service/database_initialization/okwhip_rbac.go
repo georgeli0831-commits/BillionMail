@@ -11,6 +11,14 @@ import (
 
 var bm4InitializationError error
 
+var initializationError error
+
+func recordInitializationError(feature string, err error) {
+	if err != nil && initializationError == nil {
+		initializationError = fmt.Errorf("%s initialization failed: %w", feature, err)
+	}
+}
+
 func recordBM4InitializationError(err error) {
 	if authz.Enabled() && err != nil && bm4InitializationError == nil {
 		bm4InitializationError = err
@@ -60,12 +68,16 @@ func initializeBM4RBAC(ctx context.Context, db gdb.DB) error {
 // The caller returns this error before API startup. Legacy handlers stay func().
 func runRegisteredHandlers() error {
 	bm4InitializationError = nil
+	initializationError = nil
 	for _, handler := range registeredHandlers {
 		if handler != nil {
 			handler()
 		}
 		if bm4InitializationError != nil {
 			return fmt.Errorf("BM4 initialization failed: %w", bm4InitializationError)
+		}
+		if initializationError != nil {
+			return initializationError
 		}
 	}
 	registeredHandlers = registeredHandlers[:0]

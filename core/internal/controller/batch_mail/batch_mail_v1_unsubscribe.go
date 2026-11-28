@@ -4,6 +4,7 @@ import (
 	"billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/service/batch_mail"
 	"billionmail-core/internal/service/contact_activity"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"github.com/gogf/gf/v2/database/gdb"
@@ -42,6 +43,9 @@ func (c *ControllerV1) Unsubscribe(ctx context.Context, req *v1.UnsubscribeReq) 
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		// 1. Update contact status to inactive (unsubscribed)
 		for _, groupId := range req.GroupId {
+			if err := webhook.CaptureContactMutationTx(ctx, tx, tx.Model("bm_contacts").Where("email", claims.Email).Where("group_id", groupId), 0); err != nil {
+				return err
+			}
 			result, err := tx.Model("bm_contacts").
 				Where("email", claims.Email).
 				Where("group_id", groupId).

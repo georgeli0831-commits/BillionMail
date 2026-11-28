@@ -10,6 +10,7 @@ import (
 	"billionmail-core/internal/service/middlewares"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
 	rbac2 "billionmail-core/internal/service/rbac"
@@ -22,8 +23,11 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -43,6 +47,12 @@ var (
 				return nil
 			}
 
+			// Fail enabled BM2 configuration before database jobs or log parsing.
+			webhookConfig, err := webhook.LoadConfig(ctx)
+			if err != nil {
+				return err
+			}
+
 			// Init Database
 			err = database_initialization.InitDatabase()
 
@@ -50,6 +60,24 @@ var (
 				g.Log().Error(ctx, "initialize databases failed ", err)
 				return err
 			}
+
+			webhookCtx := ctx
+			if webhook.Enabled() {
+				var stopSignals context.CancelFunc
+				webhookCtx, stopSignals = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+				defer stopSignals()
+			}
+			webhookRuntime, err := webhook.Start(webhookCtx, webhookConfig, webhook.NewStore(g.DB()))
+			if err != nil {
+				return err
+			}
+			defer func() {
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				defer cancel()
+				if webhookRuntime.Stop(shutdownCtx) != nil {
+					g.Log().Error(ctx, "BM2: worker shutdown timed out")
+				}
+			}()
 
 			// Init Redis
 			err = redis_initialization.InitRedis()

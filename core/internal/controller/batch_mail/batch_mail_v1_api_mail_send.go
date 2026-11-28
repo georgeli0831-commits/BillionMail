@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/contact"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"database/sql"
@@ -176,7 +177,7 @@ func recordApiMailLog(ctx context.Context, apiTemplate *entity.ApiTemplates, rec
 
 	// 直接记录到日志表，状态为待发送
 	now := int(time.Now().Unix())
-	_, err = g.DB().Model("api_mail_logs").Insert(g.Map{
+	data := g.Map{
 		"api_id":        apiTemplate.Id,
 		"recipient":     recipient,
 		"message_id":    messageId, // 发送时需要加<>
@@ -186,7 +187,11 @@ func recordApiMailLog(ctx context.Context, apiTemplate *entity.ApiTemplates, rec
 		"send_time":     0,
 		"create_time":   now,
 		"attribs":       attribs,
-	})
+	}
+	if webhook.Enabled() {
+		return webhook.QueueAPILogs(ctx, g.DB(), []g.Map{data})
+	}
+	_, err = g.DB().Model("api_mail_logs").Insert(data)
 
 	return err
 

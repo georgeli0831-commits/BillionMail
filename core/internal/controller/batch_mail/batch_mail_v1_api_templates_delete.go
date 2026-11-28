@@ -4,6 +4,7 @@ import (
 	"billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/model/entity"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"github.com/gogf/gf/v2/database/gdb"
@@ -27,6 +28,9 @@ func (c *ControllerV1) ApiTemplatesDelete(ctx context.Context, req *v1.ApiTempla
 	var apiTemplate entity.ApiTemplates
 	_ = g.DB().Model("api_templates").Where("id", req.ID).Scan(&apiTemplate)
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := webhook.SnapshotAPIDeletionTx(ctx, tx, int64(req.ID)); err != nil {
+			return err
+		}
 		// delete API related send logs
 		_, err = tx.Model("api_mail_logs").Where("api_id", req.ID).Delete()
 		if err != nil {

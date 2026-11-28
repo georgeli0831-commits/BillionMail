@@ -2,6 +2,7 @@
 package okwhip
 
 import (
+	"billionmail-core/internal/service/okwhip/webhook"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -54,6 +55,14 @@ func (s postgresTransaction) Find(fingerprint, externalID string, since time.Tim
 }
 
 func (s postgresTransaction) Insert(message QueueMessage) (Identifiers, error) {
+	groupID := int64(message.GroupID)
+	if webhook.Enabled() {
+		var err error
+		groupID, err = webhook.QueueTemplateGroupTx(s.tx.GetCtx(), s.tx, int64(message.APIID))
+		if err != nil {
+			return Identifiers{}, err
+		}
+	}
 	attribs, err := json.Marshal(message.Attribs)
 	if err != nil {
 		return Identifiers{}, err
@@ -76,6 +85,9 @@ func (s postgresTransaction) Insert(message QueueMessage) (Identifiers, error) {
 	if message.ExternalID != "" {
 		value := message.ExternalID
 		ids.ExternalID = &value
+	}
+	if err := webhook.SnapshotAPIRefTx(s.tx.GetCtx(), s.tx, webhook.APIRef{LogID: ids.LogID, MessageID: ids.MessageID, Recipient: message.Recipient, ExternalID: ids.ExternalID, APITemplateID: int64(message.APIID), GroupID: groupID}); err != nil {
+		return Identifiers{}, err
 	}
 	return ids, nil
 }

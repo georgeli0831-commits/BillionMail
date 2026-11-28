@@ -11,11 +11,13 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_boxes"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"database/sql"
 	"fmt"
 	"github.com/gogf/gf/util/grand"
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gfile"
@@ -80,6 +82,15 @@ func addOrUpdateContact(email string, groupId int, attribs map[string]string, st
 	// Update existing contact
 	contact.Status = status
 	contact.Attribs = attribs
+	if webhook.Enabled() {
+		return g.DB().Transaction(context.Background(), func(ctx context.Context, tx gdb.TX) error {
+			if err := webhook.CaptureContactMutationTx(ctx, tx, tx.Model("bm_contacts").Where("id", contact.Id), contact.Active); err != nil {
+				return err
+			}
+			_, err := tx.Model("bm_contacts").Data(contact).Where("id", contact.Id).Update()
+			return err
+		})
+	}
 	_, err = g.DB().Model("bm_contacts").Data(contact).Where("id", contact.Id).Update()
 	if err != nil {
 		return err

@@ -4,6 +4,7 @@ import (
 	"billionmail-core/api/contact/v1"
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/model/entity"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"encoding/json"
@@ -75,7 +76,16 @@ func (c *ControllerV1) EditContactsNDP(ctx context.Context, req *v1.EditContacts
 		if len(updateData) == 0 {
 			return gerror.New(public.LangCtx(ctx, "No valid fields to update"))
 		}
-		_, err = g.DB().Model("bm_contacts").Where("id", req.Id).Data(updateData).Update()
+		if req.Active == 0 {
+			if err := webhook.CaptureContactMutationTx(ctx, tx, tx.Model("bm_contacts").Where("id", req.Id), 0); err != nil {
+				return err
+			}
+		}
+		model := g.DB().Model("bm_contacts")
+		if webhook.Enabled() {
+			model = tx.Model("bm_contacts")
+		}
+		_, err = model.Where("id", req.Id).Data(updateData).Update()
 		if err != nil {
 			return gerror.New(public.LangCtx(ctx, "Failed to update contact: {}", err.Error()))
 		}

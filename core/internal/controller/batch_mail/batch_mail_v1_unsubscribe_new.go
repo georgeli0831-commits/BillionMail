@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/batch_mail"
 	"billionmail-core/internal/service/contact_activity"
 	"billionmail-core/internal/service/domains"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -60,6 +61,10 @@ func (c *ControllerV1) UnsubscribeNew(ctx context.Context, req *v1.UnsubscribeNe
 	}
 
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+
+		if err := webhook.CaptureContactMutationTx(ctx, tx, tx.Model("bm_contacts").Where("email", claims.Email).Where("group_id", claims.GroupId), 0); err != nil {
+			return err
+		}
 
 		result, err := tx.Model("bm_contacts").
 			Where("email", claims.Email).

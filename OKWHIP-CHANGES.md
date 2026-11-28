@@ -64,3 +64,18 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
 - Add synthetic actual-middleware, PostgreSQL, route-table and refusal tests.
   No real mail transport or deployment is part of the change. Configuration,
   scope, upstream hooks and validation limits are in `docs/okwhip/BM4.md`.
+
+## 2026-11-29 — BM2 opt-in signed API-mail callbacks
+
+- Add default-off BM2 configuration validation, durable source capture before
+  parser watermark advancement, API ownership snapshots and bounded resolution.
+- Capture real contact/group opt-out transitions in the existing transaction,
+  with one group-level event per associated API template and no artificial mail
+  ownership. Preserve API references through queue rollback and template deletion.
+- Add atomic stable-ID/raw-body outbox delivery, HMAC signatures, guarded HTTPS,
+  bounded retries, payload retention and durable dedupe markers. Enabled BM1 and
+  BM2 migration failures propagate to startup, including when BM4 is disabled.
+- Add synthetic unit, real disposable PostgreSQL and local receiver regressions.
+  Original frontend/assets and mail-stack definitions are unchanged. No real
+  SMTP, callback, deployment or UI replacement is part of this change. See
+  `docs/okwhip/BM2.md` for configuration and detailed hook/validation documents.

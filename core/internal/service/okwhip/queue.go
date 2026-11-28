@@ -8,6 +8,7 @@ import (
 
 type QueueMessage struct {
 	APIID          int
+	GroupID        int
 	KeyFingerprint string
 	Recipient      string
 	Addresser      string
