@@ -7,7 +7,7 @@ WhatsApp account or MCP connection is part of this validation.
 ## Go and PostgreSQL
 
 `go build ./...` and `go vet ./...` pass. Full suite with all six fixture flags
-passes: **233 pass events including subtests, 17 test packages, zero failures**.
+passes: **249 pass events including subtests, 17 test packages, zero failures**.
 Ten outer subprocess fixture entry tests intentionally skip; their parent tests
 execute the actual isolated cases. No-test packages are not counted as passing
 test packages. [Summary](../qa/u1/go-checks-summary.json).
@@ -25,6 +25,16 @@ The BM1 fixture gained only the real production `api_name` column, without
 weakening an assertion. Final shared-database integration serializes packages
 with `-p 1`. This does not skip tests or serialize the dedicated concurrent
 queue/add tests. [Command and investigation summary](../qa/u1/submission-go-full-serial-summary.json).
+
+The final recipient-error correction also has a semantic before check: a Go
+overlay restoring only the old policy check function makes all six new error
+classification assertions fail. Current code passes. Unsupported queued
+addresses fail permanently without SMTP; database lookup or terminal-write
+faults remain retryable. Actual mixed queues deliver the two valid addresses,
+fail the invalid one once, and finish. Injected API/campaign terminal-write
+failures preserve pending state, recover in the running loop and do not double
+count failures. This correction was independently reviewed and passed an
+eight-package focused race run before the full suite.
 
 Independent review and actual local PG/HTTP/SMTP tests cover:
 

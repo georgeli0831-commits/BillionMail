@@ -87,6 +87,14 @@ func TestU1PublicCampaignFormPostgres(t *testing.T) {
 	if err := sendConfirmationEmail(ctx, "person@sub.blocked.invalid", "synthetic"); !suppression.IsSuppressed(err) {
 		t.Fatalf("confirmation bypassed: %v", err)
 	}
+	for _, invalid := range []string{"bad@@example.invalid", "用户@example.invalid", "Display <recipient@example.invalid>"} {
+		if code := post(invalid); code != 400 {
+			t.Fatalf("invalid public form status %d", code)
+		}
+		if err := sendConfirmationEmail(ctx, invalid, "synthetic"); !suppression.IsRecipientError(err) {
+			t.Fatalf("invalid public welcome error: %v", err)
+		}
+	}
 	exec(`ALTER TABLE okwhip_suppressions RENAME TO unavailable`)
 	if code := post("next@example.invalid"); code != 503 {
 		t.Fatalf("lookup error form status%d", code)

@@ -41,7 +41,7 @@ func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (r
 	if err != nil {
 		if suppression.Enabled() {
 			var lookup *suppression.LookupError
-			if suppression.IsSuppressed(err) {
+			if suppression.IsSuppressed(err) || suppression.IsRecipientError(err) {
 				res.Code = 1003
 			} else if errors.As(err, &lookup) {
 				res.Code = 1005

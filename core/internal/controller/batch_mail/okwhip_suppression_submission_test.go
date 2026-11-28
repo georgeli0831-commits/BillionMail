@@ -119,9 +119,32 @@ func TestU1SubmissionFixture(t *testing.T) {
 	}
 	zeroEmail("batch@blocked.invalid")
 	// Every check error fails closed before contacts, including a later legacy
-	// batch item; normalization is a lookup error, never partial acceptance.
-	assertCode(f.call("/batch_mail/api/batch_send", map[string]interface{}{"recipients": []string{"lookup-first@example.invalid", "bad@@example.invalid"}}), 1005)
+	// batch item; normalization is a permanent input error, never partial acceptance.
+	assertCode(f.call("/batch_mail/api/batch_send", map[string]interface{}{"recipients": []string{"lookup-first@example.invalid", "bad@@example.invalid"}}), 1003)
 	zeroEmail("lookup-first@example.invalid")
+	for index, invalid := range []string{"bad@@example.invalid", "用户@example.invalid", "Display <recipient@example.invalid>"} {
+		assertCode(f.call("/batch_mail/api/send", map[string]interface{}{"recipient": invalid, "external_id": fmt.Sprintf("invalid-%d", index)}), 1003)
+		zeroEmail(invalid)
+		allowed := fmt.Sprintf("rollback-invalid-%d@example.invalid", index)
+		assertCode(f.call("/batch_mail/api/batch_send", map[string]interface{}{"recipients": []string{allowed, invalid}}), 1003)
+		zeroEmail(allowed)
+		zeroEmail(invalid)
+		result := f.call("/okwhip/v1/send_many", map[string]interface{}{"items": []map[string]string{{"recipient": invalid, "external_id": fmt.Sprintf("many-invalid-%d", index)}}})
+		if items, ok := result["data"].([]interface{}); ok {
+			assertCode(items[0].(map[string]interface{}), 1003)
+		} else {
+			assertCode(result, 1003)
+		}
+		zeroEmail(invalid)
+	}
+	exec(`INSERT INTO bm_contact_groups(id,name) VALUES(99,'invalid-campaign')`)
+	exec(`INSERT INTO bm_contacts(email,group_id,active,status,create_time) VALUES('用户@example.invalid',99,1,1,0)`)
+	beforeInvalidTasks := count(`SELECT COUNT(*) FROM email_tasks`)
+	beforeInvalidRecipients := count(`SELECT COUNT(*) FROM recipient_info`)
+	assertCode(f.call("/batch_mail/task/create", map[string]interface{}{"addresser": "sender@example.invalid", "subject": "Synthetic invalid", "template_id": 1, "group_id": 99, "start_time": 1}), 1003)
+	if count(`SELECT COUNT(*) FROM email_tasks`) != beforeInvalidTasks || count(`SELECT COUNT(*) FROM recipient_info`) != beforeInvalidRecipients {
+		t.Fatal("invalid campaign wrote queue/task rows")
+	}
 	exec(`ALTER TABLE okwhip_suppressions RENAME TO unavailable_suppressions`)
 	assertCode(f.call("/batch_mail/api/send", map[string]interface{}{"recipient": original, "external_id": "now-banned"}), 1006)
 	assertCode(f.call("/batch_mail/api/send", map[string]interface{}{"recipient": "lookup-error@example.invalid"}), 1005)

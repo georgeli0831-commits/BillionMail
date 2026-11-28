@@ -32,7 +32,7 @@ func (c *ControllerV1) SubscribeConfirm(ctx context.Context, req *v1.SubscribeCo
 	if suppression.Enabled() {
 		if policyErr := suppression.Check(ctx, g.DB(), email); policyErr != nil {
 			res.Code = 1005
-			if suppression.IsSuppressed(policyErr) {
+			if suppression.IsSuppressed(policyErr) || suppression.IsRecipientError(policyErr) {
 				res.Code = 1003
 			}
 			res.SetError(policyErr)

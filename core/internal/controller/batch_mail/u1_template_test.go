@@ -38,6 +38,14 @@ func TestU1TemplateFixture(t *testing.T) {
 	if blocked["code"] != float64(1003) {
 		t.Fatalf("template test was not blocked: %+v", blocked)
 	}
+	for _, invalid := range []string{"bad@@example.invalid", "用户@example.invalid", "Display <recipient@example.invalid>"} {
+		request["recipient"] = invalid
+		result := fixture.call("/batch_mail/task/send_test", request)
+		if result["code"] != float64(1003) {
+			t.Fatalf("invalid template test recipient: %+v", result)
+		}
+	}
+	request["recipient"] = "person@sub.blocked.invalid"
 	if _, err := fixture.db.Exec(ctx, `ALTER TABLE okwhip_suppressions RENAME TO unavailable`); err != nil {
 		t.Fatal(err)
 	}

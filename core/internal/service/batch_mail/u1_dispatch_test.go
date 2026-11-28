@@ -265,5 +265,6 @@ func TestU1DispatchPostgres(t *testing.T) {
 			t.Fatal("unstarted recipient stranded or sent")
 		}
 	})
+	t.Run("invalid_normalization_is_permanent", func(t *testing.T) { reset(); testU1InvalidQueuedRecipients(t, db) })
 	t.Run("disable_and_restart_retains_terminal_completion", func(t *testing.T) { reset(); testU1DisableRestart(t, db) })
 }

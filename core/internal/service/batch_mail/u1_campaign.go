@@ -62,7 +62,7 @@ func (e *TaskExecutor) processRecipientBatchU1(ctx context.Context, task *entity
 			defer e.wg.Done()
 			personalized, _ := e.personalizeEmail(ctx, content, task, recipient)
 			result := e.sendEmail(ctx, task, recipient, personalized)
-			if !policySendError(result.Error) {
+			if !policySendError(result.Error) && !suppression.IsRecipientError(result.Error) {
 				e.rateController.RecordSend()
 				if result.Success {
 					e.sentCount.Add(1)

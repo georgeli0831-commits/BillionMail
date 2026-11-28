@@ -46,6 +46,13 @@ cannot be recalled; the policy does not claim otherwise.
   `is_sent = 1` or completed work because a policy lookup failed.
 - Unstarted fetched campaign rows are restored on cancellation. Submitted work
   is drained before cleanup so an in-flight SMTP operation is not requeued.
+- `RecipientError` is a permanent unsupported-address input error, separate from
+  a retryable `LookupError`. API queues conditionally record failure `status=3`
+  and its reason. Campaign invalid rows stay pending rather than fetched until
+  their ordinary failed state `is_sent=1` is persisted; only an actual state
+  transition increases failed/rate metrics. They never reach SMTP or the
+  suppression registry. Database write failures remain retryable and do not
+  requeue real SMTP outcomes. Duplicate terminal results do not add metrics.
 
 The SMTP lookup has a three-second context. No suppression database transaction
 spans SMTP I/O. The sender mutex serializes its existing SMTP connection, while

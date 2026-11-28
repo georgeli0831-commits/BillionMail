@@ -70,6 +70,22 @@ func TestU1SubscriptionGuards(t *testing.T) {
 			t.Fatalf("%s was not stopped before sender setup: %v", subject, err)
 		}
 	}
+	for _, invalid := range []string{"bad@@example.invalid", "用户@example.invalid", "Display <recipient@example.invalid>"} {
+		result, err := (&ControllerV1{}).SubscribeSubmit(ctx, &v1.SubscribeSubmitReq{Email: invalid, Token: "synthetic"})
+		if err != nil || result.Code != 1003 {
+			t.Fatalf("invalid subscription submit: %+v %v", result, err)
+		}
+		confirmation, err := (&ControllerV1{}).SubscribeConfirm(ctx, &v1.SubscribeConfirmReq{Token: GenerateConfirmToken(invalid, "synthetic")})
+		if err != nil || confirmation.Code != 1003 {
+			t.Fatalf("invalid subscription confirm: %+v %v", confirmation, err)
+		}
+		if err := SendSubscriptionMail(ctx, "fixture", invalid, "Welcome", ""); !suppression.IsRecipientError(err) {
+			t.Fatalf("invalid subscription wrapper: %v", err)
+		}
+		if err := addOrUpdateContact(invalid, 1, nil, 1); !suppression.IsRecipientError(err) {
+			t.Fatalf("invalid subscription contact: %v", err)
+		}
+	}
 	if err := addOrUpdateContact(email, 1, nil, 1); !suppression.IsSuppressed(err) {
 		t.Fatalf("contact creation allowed: %v", err)
 	}

@@ -55,7 +55,7 @@ func processAPIContactTx(ctx context.Context, tx gdb.TX, api *entity.ApiTemplate
 
 func u1SubmissionCode(err error) int {
 	var contactErr *recipientProcessError
-	if suppression.IsSuppressed(err) || errors.As(err, &contactErr) {
+	if suppression.IsSuppressed(err) || suppression.IsRecipientError(err) || errors.As(err, &contactErr) {
 		return 1003
 	}
 	return 1005

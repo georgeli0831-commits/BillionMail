@@ -38,3 +38,17 @@ func IsSuppressed(err error) bool {
 	var suppressed *ErrSuppressed
 	return errors.As(err, &suppressed)
 }
+
+// RecipientError is a permanent send-address failure, never a storage outage or
+// an administrative suppression-entry validation error. Keep the original bytes.
+type RecipientError struct {
+	Recipient string
+	Reason    string
+}
+
+func (e *RecipientError) Error() string { return "invalid recipient: " + e.Reason }
+
+func IsRecipientError(err error) bool {
+	var recipient *RecipientError
+	return errors.As(err, &recipient)
+}

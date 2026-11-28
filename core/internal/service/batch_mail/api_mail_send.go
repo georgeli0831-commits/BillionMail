@@ -145,7 +145,7 @@ func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
 	// Send email
 	err := sendApiMail(ctx, &apiTemplate, subject, content, log)
 	if err != nil {
-		if policySendError(err) {
+		if apiHandledSendError(err) {
 			return
 		}
 		updateLogStatus(ctx, log.Id, StatusFailed, fmt.Sprintf("Failed to send email: %v", err))
@@ -319,7 +319,7 @@ func ProcessApiMailQueue(ctx context.Context) {
 							content, subject := processMailContentAndSubject(ctx, emailTemplate.Content, apiTemplate.Subject, &apiTemplate, contact, log)
 							err := sendApiMailWithSender(ctx, &apiTemplate, subject, content, log, sender)
 							if err != nil {
-								if policySendError(err) {
+								if apiHandledSendError(err) {
 									continue
 								}
 								updateLogStatus(ctx, log.Id, StatusFailed, "Failed to send email: "+err.Error())
@@ -378,7 +378,7 @@ func sendApiMailWithSender(ctx context.Context, apiTemplate *entity.ApiTemplates
 	}
 
 	if err := sender.SendWithContext(ctx, message, []string{log.Recipient}); err != nil {
-		return persistSuppressed(ctx, "api", log.Id, log.Recipient, err)
+		return persistAPIDispatchError(ctx, log, err)
 	}
 	return nil
 }
@@ -481,8 +481,8 @@ func sendApiMail(ctx context.Context, apiTemplate *entity.ApiTemplates, subject 
 
 	err = sender.SendWithContext(ctx, message, []string{log.Recipient})
 	if err != nil {
-		if policySendError(err) {
-			return persistSuppressed(ctx, "api", log.Id, log.Recipient, err)
+		if apiHandledSendError(err) {
+			return persistAPIDispatchError(ctx, log, err)
 		}
 		errorMessage := public.LangCtx(ctx, "Failed to send email: {}", err.Error())
 		updateLogStatus(ctx, log.Id, 3, errorMessage)

@@ -108,6 +108,10 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
   is disabled using only the original recipient-table completion query. These
   historical decisions are never counted as SMTP sent/success/failure; disabled
   response fields and statistics formulas stay unchanged.
+- Treat unsupported recipient formats as permanent input failures, separately
+  from retryable policy database failures. Queued invalid recipients fail once
+  without SMTP or a suppression decision; terminal-write failures recover from
+  pending without duplicating metrics or requeueing actual SMTP outcomes.
 - Add administrator APIs and a Chinese list page within the original console.
   U1 requires BM4 and is disabled by default. No deployment, real mail, migration
   of real D1 data or MCP takeover is claimed. See `docs/okwhip/U1.md`.

@@ -516,6 +516,11 @@ func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addTyp
 			if _, exists := abnormalMap[contact.Email]; exists {
 				continue
 			}
+			if suppression.Enabled() {
+				if _, err := suppression.Normalize("email", contact.Email); err != nil {
+					return &suppression.RecipientError{Recipient: contact.Email, Reason: err.Error()}
+				}
+			}
 			if e := gvalid.New().Rules("email").Data(contact.Email).Run(ctx); e != nil {
 				g.Log().Debug(ctx, "Skip erroneous email addresses:", contact.Email, " Error:", e)
 				continue

@@ -56,7 +56,7 @@ func CheckDispatch(ctx context.Context, db gdb.DB, kind string, id int64, recipi
 		}
 		return CheckTx(ctx, tx, recipient)
 	})
-	if err != nil && !IsSuppressed(err) {
+	if err != nil && !IsSuppressed(err) && !IsRecipientError(err) {
 		var lookup *LookupError
 		if !errors.As(err, &lookup) {
 			return &LookupError{Err: err}

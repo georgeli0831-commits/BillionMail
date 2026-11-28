@@ -3,20 +3,21 @@
     {
       "check": "go-build",
       "exit": 0,
-      "seconds": 2.87
+      "seconds": 2.91
     },
     {
       "check": "go-vet",
       "exit": 0,
-      "seconds": 1.15
+      "seconds": 1.0
     },
     {
       "check": "go-test",
-      "command": "go test -p 1 -json ./... -count=1",
-      "exit": 0
+      "exit": 0,
+      "seconds": 51.06,
+      "command": "go test -p 1 -json ./... -count=1"
     }
   ],
-  "pass_events": 233,
+  "pass_events": 249,
   "passing_packages": 17,
   "fail_events": [],
   "test_skips": [

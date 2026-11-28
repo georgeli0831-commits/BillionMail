@@ -60,13 +60,13 @@ func TestU1LookupErrorsAreRetryableAndGuardIsAtomic(t *testing.T) {
 	var lookup *LookupError
 	err := store.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		blocked, err := GuardTx(ctx, tx, []string{"blocked@example.invalid", "allowed@example.invalid", "invalid"})
-		if blocked != nil || !errors.As(err, &lookup) {
+		if blocked != nil || !IsRecipientError(err) || errors.As(err, &lookup) {
 			t.Fatalf("partial guard result on failure: %+v %v", blocked, err)
 		}
 		return err
 	})
-	if !errors.As(err, &lookup) {
-		t.Fatal("invalid recipient treated as permanent suppression", err)
+	if !IsRecipientError(err) || errors.As(err, &lookup) || IsSuppressed(err) {
+		t.Fatal("invalid recipient was not a distinct permanent failure", err)
 	}
 	u1Exec(t, store.DB, `DROP TABLE okwhip_suppressions`)
 	if err = Check(ctx, store.DB, "allowed@example.invalid"); !errors.As(err, &lookup) || IsSuppressed(err) {

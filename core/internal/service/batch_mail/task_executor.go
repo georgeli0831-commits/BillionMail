@@ -693,9 +693,19 @@ func (e *TaskExecutor) getNextRecipientBatch(ctx context.Context, taskId, lastId
 		return recipients, err
 	}
 
-	ids := make([]int, len(recipients))
-	for i, r := range recipients {
-		ids[i] = r.Id
+	ids := make([]int, 0, len(recipients))
+	for _, recipient := range recipients {
+		if suppression.Enabled() {
+			// Invalid addresses never reach SMTP. Retain pending state until
+			// their permanent failure is durably recorded, even during outages.
+			if _, err := suppression.Normalize("email", recipient.Recipient); err != nil {
+				continue
+			}
+		}
+		ids = append(ids, recipient.Id)
+	}
+	if len(ids) == 0 {
+		return recipients, nil
 	}
 
 	_, err = g.DB().Model("recipient_info").
@@ -1008,6 +1018,13 @@ func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan
 				return deferredErr
 			}
 
+			if suppression.IsRecipientError(result.Error) {
+				g.Log().Debugf(ctx, "send email to recipient %d failed: %v", result.RecipientID, result.Error)
+				if err := e.finishInvalidRecipient(ctx, result.RecipientID); err != nil {
+					deferredErr = err
+				}
+				continue
+			}
 			if policySendError(result.Error) {
 				if !suppression.IsSuppressed(result.Error) {
 					deferredErr = result.Error

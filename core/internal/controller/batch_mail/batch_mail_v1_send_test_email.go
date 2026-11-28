@@ -25,7 +25,7 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 	if suppression.Enabled() {
 		if policyErr := suppression.Check(ctx, g.DB(), req.Recipient); policyErr != nil {
 			res.Code = 1005
-			if suppression.IsSuppressed(policyErr) {
+			if suppression.IsSuppressed(policyErr) || suppression.IsRecipientError(policyErr) {
 				res.Code = 1003
 			}
 			res.SetError(policyErr)
@@ -96,7 +96,7 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 	if err != nil {
 		if suppression.Enabled() {
 			res.Code = 1005
-			if suppression.IsSuppressed(err) {
+			if suppression.IsSuppressed(err) || suppression.IsRecipientError(err) {
 				res.Code = 1003
 			}
 		}

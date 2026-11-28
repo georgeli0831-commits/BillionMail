@@ -41,7 +41,7 @@ func response(data interface{}, err error) *v1.Response {
 		result.Code = 1005
 		message := "禁止联系名单操作失败，请稍后重试"
 		var invalid *suppression.ValidationError
-		if errors.As(err, &invalid) {
+		if errors.As(err, &invalid) || suppression.IsRecipientError(err) {
 			result.Code, message = 1003, "请求参数无效，请检查输入；同一个操作编号须对应相同内容"
 		}
 		result.SetError(errors.New(message))

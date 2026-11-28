@@ -43,7 +43,7 @@ func apiDispatchGuard(ctx context.Context, log ApiMailLog) error {
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	return persistSuppressed(lookupCtx, "api", log.Id, log.Recipient,
+	return persistAPIDispatchError(lookupCtx, log,
 		suppression.CheckDispatch(lookupCtx, g.DB(), "api", log.Id, log.Recipient))
 }
 
@@ -61,4 +61,49 @@ func retryFetched(ctx context.Context, ids []int) error {
 	_, err := g.DB().Ctx(retryCtx).Model("recipient_info").WhereIn("id", ids).
 		Where("is_sent", 2).Update(g.Map{"is_sent": 0})
 	return err
+}
+
+// Invalid stored recipients fail once through the existing API failure status.
+// An inability to persist that terminal result is still retryable storage work.
+func persistAPIDispatchError(ctx context.Context, log ApiMailLog, cause error) error {
+	if !suppression.IsRecipientError(cause) {
+		return persistSuppressed(ctx, "api", log.Id, log.Recipient, cause)
+	}
+	_, err := g.DB().Ctx(ctx).Model("api_mail_logs").Where("id", log.Id).Where("status", StatusPending).
+		Update(g.Map{"status": StatusFailed, "error_message": cause.Error(), "send_time": time.Now().Unix()})
+	if err != nil {
+		return &suppression.LookupError{Err: err}
+	}
+	return cause
+}
+
+func apiHandledSendError(err error) bool {
+	return policySendError(err) || suppression.IsRecipientError(err)
+}
+
+// Only a RecipientError proves SMTP was never attempted, making these pending
+// rows safe to retry after a terminal-write failure. Ordinary SMTP results retain
+// their original persistence flow to avoid replaying an uncertain delivery.
+func (e *TaskExecutor) finishInvalidRecipient(ctx context.Context, id int) error {
+	writeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	result, err := g.DB().Ctx(writeCtx).Model("recipient_info").Where("id", id).WhereIn("is_sent", []int{0, 2}).
+		Update(g.Map{"is_sent": 1, "sent_time": time.Now().Unix()})
+	if err != nil {
+		if retryErr := retryFetched(ctx, []int{id}); retryErr != nil {
+			return &suppression.LookupError{Err: retryErr}
+		}
+		return &suppression.LookupError{Err: err}
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return &suppression.LookupError{Err: err}
+	}
+	if count > 0 {
+		e.failedCount.Add(count)
+		if e.rateController != nil {
+			e.rateController.RecordSend()
+		}
+	}
+	return nil
 }

@@ -49,7 +49,7 @@ func Check(ctx context.Context, db gdb.DB, recipient string) error {
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		return CheckTx(ctx, tx, recipient)
 	})
-	if err != nil && !IsSuppressed(err) {
+	if err != nil && !IsSuppressed(err) && !IsRecipientError(err) {
 		var lookup *LookupError
 		if !errors.As(err, &lookup) {
 			return &LookupError{err}
@@ -80,7 +80,7 @@ func GuardTx(ctx context.Context, tx gdb.TX, recipients []string) (map[string]*E
 	for _, original := range recipients {
 		key, err := Normalize("email", original)
 		if err != nil {
-			return nil, &LookupError{err}
+			return nil, &RecipientError{Recipient: original, Reason: err.Error()}
 		}
 		domain := key[strings.LastIndexByte(key, '@')+1:]
 		row, err := tx.Ctx(ctx).GetOne(`SELECT * FROM okwhip_suppressions

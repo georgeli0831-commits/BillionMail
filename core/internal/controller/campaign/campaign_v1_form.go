@@ -47,7 +47,11 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 
 		if suppression.Enabled() {
 			if policyErr := suppression.Check(ctx, g.DB(), req.Email); policyErr != nil {
-				r.Response.WriteStatus(503, "Subscription unavailable")
+				status := 503
+				if suppression.IsRecipientError(policyErr) {
+					status = 400
+				}
+				r.Response.WriteStatus(status, "Subscription unavailable")
 				return res, nil
 			}
 		}
@@ -82,7 +86,11 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 				return nil
 			})
 			if err != nil {
-				r.Response.WriteStatus(503, "Subscription unavailable")
+				status := 503
+				if suppression.IsRecipientError(err) {
+					status = 400
+				}
+				r.Response.WriteStatus(status, "Subscription unavailable")
 				return res, nil
 			}
 		} else {

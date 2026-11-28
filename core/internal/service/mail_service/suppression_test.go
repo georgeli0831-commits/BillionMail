@@ -150,6 +150,18 @@ func TestU1SMTPPolicyEachAttempt(t *testing.T) {
 			t.Fatalf("err=%v envelopes=%d", err, server.envelopes.Load())
 		}
 	})
+	t.Run("invalid_recipients_are_permanent_with_zero_SMTP", func(t *testing.T) {
+		clear()
+		server := smtpFixture(t)
+		sender := server.sender()
+		defer sender.Close()
+		for _, invalid := range []string{"bad@@example.invalid", "用户@example.invalid", "Display <recipient@example.invalid>"} {
+			err := sender.SendWithContext(ctx, message, []string{invalid})
+			if !suppression.IsRecipientError(err) || server.envelopes.Load() != 0 || server.deliveries.Load() != 0 {
+				t.Fatalf("invalid recipient reached SMTP: %v", err)
+			}
+		}
+	})
 	t.Run("lookup_failure_has_zero_SMTP", func(t *testing.T) {
 		clear()
 		db.Exec(ctx, `ALTER TABLE okwhip_suppressions RENAME TO temporarily_unavailable`)
