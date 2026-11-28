@@ -115,6 +115,14 @@ all three fixed listeners stopped, private manifests were removed, and the
 fixture schema was dropped. [Count-only smoke receipt](../qa/um/desktop-smoke.json).
 A prior smoke also verified schema count zero after cleanup.
 
+Desktop Claude reviewed implementation/delivery head `09abb682` and explicitly
+approved its engineering code in message 146. It inspected the identity, atomic
+audit and transport boundaries; it did not independently rerun the 36 wire
+goldens and relied on the root's recorded tests for those. Four nonblocking
+operational notes (agent accounts, expiry, HTTP catalog overhead and growing
+refusal audit) were added to the auth/transport documentation. This review is
+not evidence of actual Claude MCP tool use; the PR remains Draft.
+
 The Node readiness probe initially used an empty body and could not reach its
 unauthenticated boundary; it now sends a fixed empty JSON object without any
 credential. An independent short probe verifies this. The helper's local logout

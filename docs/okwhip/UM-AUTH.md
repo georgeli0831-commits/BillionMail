@@ -45,6 +45,13 @@ raw token. `last_used_at` is the most recent successfully completed audited
 business call; it is historical evidence, not an online-status check. Revocation
 is immediately checked on later authentication and action authorization.
 
+Agent identities are rows in the original `account` table and can therefore
+appear in its account-management list. Do not set their passwords or edit their
+roles in that list. Manage MCP credential revocation through the MCP connection
+page; role/account rows are retained for audit. The page displays expiry as
+“有效期至”. The 30-day default and 90-day maximum are not automatic renewal:
+after expiry, the owner must explicitly revoke and issue a replacement.
+
 ## Shared action authorization
 
 `authz.Principal` is constructed only from trusted UI login context or the Go
@@ -83,6 +90,12 @@ only `started` rows and cannot overwrite an already committed success.
 Result references are restricted identifiers/hashes, not full responses or
 email addresses. Error output uses fixed safe codes; raw SQL causes, bearer
 credentials and request/response bodies are not recorded in these tables.
+
+Denied and rate-limited verified-client attempts also create audit rows, so
+the call table can keep growing during sustained refusals. There is no automatic
+retention or archive job in UM. Before production use, monitor row/storage growth
+and design an explicit archive/retention policy that preserves required audit
+and idempotency evidence. No such production policy was deployed by this work.
 
 ## Verification scope
 

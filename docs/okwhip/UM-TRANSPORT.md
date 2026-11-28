@@ -40,6 +40,12 @@ Origin. No CORS wildcard, forwarded-host trust or cookie forwarding is added.
 Before initialization/notification handling, Go's catalog read verifies the
 bearer; the response is discarded rather than cached as local permission data.
 
+Consequently a normal HTTP tool call makes a catalog/authentication request plus
+its business call to Go: two backend requests rather than one. Initialization
+and notification requests also perform the catalog check. This local overhead
+is intentional; catalog reads do not reserve a business-call quota entry.
+Production capacity planning must include these authentication reads.
+
 Every HTTP request has its own official SDK server and stateless transport.
 This avoids cross-client server/transport reuse. Stdio uses one server for its
 single process/client and opens no port. The SDK's own `maxBufferSize` option
