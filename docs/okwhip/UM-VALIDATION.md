@@ -131,3 +131,16 @@ configuration and an explicit separate acceptance checklist.
 No production deployment, real mail, external AI, customer import, paid source,
 WhatsApp number or full authoring/translation MCP takeover occurred. U3/U7 still
 own the later strategy/candidate/authoring/asset/version workflow.
+
+## Original image build
+
+Clean implementation source `ef13c725ca6b6deece85530e19437a8c7434f28b` was cross-compiled to Linux
+arm64 and built with the unchanged original `Dockerfiles/core/Dockerfile`.
+A container was created only to extract and compare the Go binary, then removed;
+the image/entrypoint was never started. [Machine receipt](../qa/um/image-result.json).
+
+- Image ID: `sha256:54d960c8cf0b3c63dfc91d1cb4b3f181eb3f646cef52879781d0f2ec0b84314f`.
+- Built and extracted binary SHA-256: `e9aa134536e0d9b8d4ab8dd7b27012d546fdd47526aa135cc149b97c3d13acd1`.
+
+The later delivery commit changes validation evidence only. Node remains a
+separate local runtime; this build does not establish a production MCP topology.
