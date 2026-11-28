@@ -1,12 +1,13 @@
 <template>
 	<n-tabs v-model:value="activeTab" type="line">
-		<n-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name" :tab="tab.label">
+		<n-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name" :tab="editorLabel(tab.label)">
 			<component :is="tab.component" />
 		</n-tab-pane>
 	</n-tabs>
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import Content from './Content.vue'
 import Page from './Page.vue'
 

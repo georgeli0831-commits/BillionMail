@@ -18,6 +18,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { BorderStyle } from '../../types/base'
 import NumberBase from './BaseNumber.vue'
 
@@ -30,8 +31,8 @@ const config = defineModel<BorderStyle>('value', {
 })
 
 const options = [
-	{ label: 'Solid', value: 'solid' },
-	{ label: 'Dotted', value: 'dotted' },
-	{ label: 'Dashed', value: 'dashed' },
+	{ get label() { return editorLabel('Solid') }, value: 'solid' },
+	{ get label() { return editorLabel('Dotted') }, value: 'dotted' },
+	{ get label() { return editorLabel('Dashed') }, value: 'dashed' },
 ]
 </script>

@@ -1,5 +1,5 @@
 <template>
-	<container label="Image URL">
+	<container :label="editorLabel('Image URL')">
 		<template #options>
 			<n-input v-model:value="value"></n-input>
 		</template>
@@ -7,6 +7,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import Container from './BaseContainer.vue'
 
 const value = defineModel<string>('value')

@@ -1,0 +1,72 @@
+[
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n概览\n全部域名\n今天\n昨天\n近7天\n已送达\n100%\n已打开\n0%\n已点击\n0%\n已退回\n0%\n延迟队列\n0\n邮件提供商\n邮件提供商\n\t\n送达率\n\t\n打开率\n\t\n点击率\n\t\n退回率\n合成数据 · example.invalid\t100%\t0%\t0%\t0%\n发送统计\n成功率\n100%\n成功\n12\n失败\n0\n打开率\n点击率\n退回率",
+    "url": "/overview",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n邮件营销\n任务\n添加任务\n搜索邮件主题\n时间\n\t\n邮件主题\n\t\n发件人\n\t\n收件人\n\t\n成功\n\t\n失败\n\t\n状态\n\t\n备注\n\t\n预计完成时间\n\t\n进度\n\t\n操作\n有问题或建议可提\n反馈问题\n，也可在Github给我们\n支持项目\n，\n我们高度重视您的积极参与，谢谢。\n1\n10 / 页\n跳至\n共 0 条",
+    "url": "/market/task",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n模板\n添加模板\n搜索模板名称\n模板名称\n\t\n类型\n\t\n创建时间\n\t\n操作\n\n\n合成预览 · HTML 图文邮件\n\t\nHTML\n\t2026-11-29 08:00:00\t\n预览\n编辑\n复制\n删除\n\n\n合成预览 · 模块式邮件\n\t\n拖拽\n\t2026-11-29 08:00:00\t\n预览\n编辑\n复制\n删除\n\n\n合成预览 · AI 邮件\n\t\nAI\n\t2026-11-29 08:00:00\t\n预览\n编辑\n复制\n删除\n1\n10 / 页\n跳至\n共 3 条",
+    "url": "/template",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n发送接口（API）\n时间范围：\n近7天\n状态：\n全部\n搜索：\n请输入API名称\n搜索\n刷新数据\n发送总量\n0\n平均打开率\n0%\n平均点击率\n0%\n平均退信率\n0%\n新建API\n帮助\nAPI名称\n\t\nAPI密钥\n\t\n发送量\n\t\n打开率\n\t\n点击率\n\t\n退信率\n\t\n状态\n\t\n操作\n无数据\n1\n10 / 页\n跳至\n共 0 条",
+    "url": "/send",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n联系人\n分组\n订阅\n异常邮箱\n标签管理\n添加分组\n请输入分组名称搜索\n \n\t\n分组名称\n\t\n订阅者数量\n\t\n类型\n\t\n创建时间\n\t\n操作\n\n\n \n\t\n合成食品服务客户组\n\t\n2\n\t双重确认\t2026-11-29 08:00:00\t\n设置\n编辑\n删除\n \n导出\n1\n10 / 页\n跳至\n共 1 条",
+    "url": "/contacts/group",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n域名\n添加域名\n添加你要用来发邮件的域名\n域名\n\t\n未列入垃圾邮件黑名单\n\t\n配额\n\t\n邮箱数量\n\t\n当前用量\n\t\n默认邮箱大小\n\t\n专用IP\n\t\nSSL\n\t\n操作\n\n\npreview.example.invalid\n默认\n\t\n大约 6 小时内\n\t0.00 B\t0\t0.00 B\t0.00 B\t--\t\n未设置\n\t\nDNS记录\n编辑\n设为默认\n删除\n1\n10 / 页\n跳至\n共 1 条",
+    "url": "/domain",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n邮箱\n添加邮箱\n批量添加\n导入\n导出全部\n全部\n搜索用户名\n \n\t\n用户名\n\t\n密码\n\t\n登录信息（WebMail / SMTP）\n\t\n配额\n\t\n类型\n\t\n状态\n\t\n操作\n有问题或建议可提\n反馈问题\n，也可在Github给我们\n支持项目\n，\n我们高度重视您的积极参与，谢谢。\n \n删除\n1\n10 / 页\n跳至\n共 0 条",
+    "url": "/mailbox",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\nSMTP中继服务管理\n添加\n管理您的SMTP中继服务，支持多种服务提供商\n有问题或建议可提\n反馈问题\n，也可在Github给我们\n支持项目\n，\n我们高度重视您的积极参与，谢谢。",
+    "url": "/smtp",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n日志\n操作日志\n错误日志\n全部\n请输入详情/IP搜索\n用户名\n\t\n类型\n\t\nIP\n\t\n操作时间\n\t\n详情\n无数据\n1\n10 / 页\n跳至\n共 0 条",
+    "url": "/logs/operation",
+    "width": 375
+  },
+  {
+    "lang": "zh-CN",
+    "scrollWidth": 1100,
+    "text": "BillionMail\n概览\n邮件营销\n模板\n发送接口\n联系人\n域名\n邮箱\nSMTP\n日志\n设置\n退出\n提交需求\n查看源码\nv4.9 · 本地合成预览\n设置\n常用设置\n服务\n密送（BCC）\n邮件转发\nAI 模型\n发送队列\n账户安全设置\n修改用户名\n\n当前用户名\n\n输入新用户名\n\n4-20位字母数字组合\n\n确认修改\n修改密码\n新密码\n密码强度: 弱\n确认新密码\n确认修改\n修改安全入口\n\n当前入口路径\n\n输入新路径，如admin-abc123\n\n建议使用复杂路径增强安全性\n\n确认修改\n网络配置\nSSL证书配置\nSSL已启用\n证书状态\n证书过期，\n证书到期：2030-01-01\n（剩余 1129 天）\n私钥 (PEM格式)\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG...\n-----END PRIVATE KEY-----\nSSL证书 (PEM格式)\n-----BEGIN CERTIFICATE-----\nMIIFazCCA1OgAwIBAgIURv...\n-----END CERTIFICATE-----\n保存\n申请证书\n域名设置\n\n控制台的访问域名\n\n输入新域名，如admin.yourdomain.com\n\n请输入有效的域名\n\n确认修改\n系统配置\n端口设置\n\n当前端口\n\n此设置需要终端操作\n$本地合成预览，不执行服务命令\n\n复制以上命令并在服务器终端执行\n\n时区设置\nAsia\nSingapore\n当前系统时区\n此设置需要终端操作\n$本地合成预览，不更改时区 Asia/Singapore\n\n复制以上命令并在服务器终端执行\n\nIP白名单\n启用\n关闭\n仅允许列表中的IP访问，终端命令关闭: bm.sh cancel-ip-limit\n请输入IP地址\n添加\n无数据\n清空\n反向代理\n\n反向代理地址，用于对外暴露地址时使用，例如：订阅列表、退订邮件等\n\n请输入反向代理地址\n\n格式为：https://example.com\n\n确认修改\n重置\nAPI 设置\n帮助\n开启API\n请输入\n\nAPI文档地址\n\n请输入\n\nSwagger地址\n\n访问令牌\n请输入\n邮件保留时间\n\n垃圾箱邮件保留时间\n\n天\n确认修改\n通知设置\n当IP/域名被列入黑名单时通知我\n告警设置\n自动检测黑名单",
+    "url": "/settings/common",
+    "width": 375
+  }
+]

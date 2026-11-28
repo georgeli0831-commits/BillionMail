@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { isObject } from '@/utils'
 import { getLanguages, setLanguage as setLanguageApi } from '@/api/modules/public'
+import { initialLanguage, rememberLanguage, supportedLanguage } from '@/i18n/language'
 
 interface LangResponse {
 	current_language: string
@@ -9,7 +10,7 @@ interface LangResponse {
 
 export default defineStore('GlobalStore', () => {
 	const domainSource = ref("")
-	const lang = ref('en')
+	const lang = ref(initialLanguage())
 
 	const langList = ref<Array<{ cn: string; name: string }>>([])
 
@@ -26,13 +27,24 @@ export default defineStore('GlobalStore', () => {
 
 		const res = await getLanguages()
 		if (isObject<LangResponse>(res)) {
-			lang.value = res.current_language
-			langList.value = res.available_languages
+			if (supportedLanguage(res.current_language)) {
+				lang.value = res.current_language
+				rememberLanguage(lang.value)
+			}
+			if (Array.isArray(res.available_languages)) {
+				langList.value = res.available_languages.filter(item =>
+					item && typeof item.name === 'string' && typeof item.cn === 'string'
+				)
+			}
 		}
 	}
 
 	const setLang = async (language: string) => {
 		await setLanguageApi({ language })
+		if (supportedLanguage(language)) {
+			lang.value = language
+			rememberLanguage(language)
+		}
 	}
 
 	return {

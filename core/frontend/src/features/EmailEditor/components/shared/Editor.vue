@@ -65,7 +65,9 @@ const getToolbarKeys = () => {
 	}
 }
 
-i18nChangeLanguage('en')
+const { locale } = useI18n()
+// wangEditor ships Chinese and English; preserve English for other UI locales.
+i18nChangeLanguage(locale.value === 'zh' ? 'zh-CN' : 'en')
 
 const showToolbar = ref(false)
 

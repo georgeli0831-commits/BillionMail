@@ -1,0 +1,29 @@
+{
+  "node": "24.14.1",
+  "pnpm": "10.32.1",
+  "changed_source_eslint": {
+    "exit": 0,
+    "files": 87,
+    "errors": 0,
+    "warnings": 0
+  },
+  "typescript": {
+    "before_exit": 2,
+    "current_exit": 2,
+    "before_diagnostics": 58,
+    "current_diagnostics": 58,
+    "new_diagnostics": 0
+  },
+  "global_lint": {
+    "before_exit": 1,
+    "current_exit": 1,
+    "note": "Original script scans generated bundles and vendored files; not claimed passing."
+  },
+  "production_build": {
+    "exit": 0,
+    "assets_equal_checked_in": true
+  },
+  "fixture_build": {
+    "exit": 0
+  }
+}

@@ -48,7 +48,12 @@
 			"config": "Config",
 			"help": "Help",
 			"settings": "Settings",
-			"clear": "Clear"
+			"clear": "Clear",
+			"show": "Show",
+			"hide": "Hide",
+			"close": "Close",
+			"loading": "Loading... Please wait.",
+			"sourceCode": "Source code"
 		},
 		"useCopy": {
 			"noText": "No text to copy",
@@ -59,7 +64,9 @@
 	"components": {
 		"tableHelp": {
 			"text1": "Submit {issues} for questions or suggestions, and light up a {star} on Github to support the project.",
-			"text2": "We highly value your active participation. Thank you."
+			"text2": "We highly value your active participation. Thank you.",
+			"issues": "Issues",
+			"star": "Star"
 		},
 		"upload": {
 			"error": {
@@ -70,6 +77,9 @@
 				"dragText": "Click or drag files to this area",
 				"supportedFiles": "Only {suffix} files are supported"
 			}
+		},
+		"tablePage": {
+			"total": "Total {count}"
 		}
 	},
 	"layout": {
@@ -265,7 +275,9 @@
 				"pending": "Pending",
 				"processing": "Processing",
 				"done": "Done",
-				"noIpWarmup": "No IP Warmup"
+				"noIpWarmup": "No IP Warmup",
+				"title": "Failed Tasks",
+				"count": "Count"
 			},
 			"search": {
 				"subjectPlaceholder": "Search by subject"
@@ -385,7 +397,8 @@
 			},
 			"edit": {
 				"confirm": "Confirm",
-				"cancel": "Cancel"
+				"cancel": "Cancel",
+				"title": "Edit Template"
 			},
 			"search": {
 				"namePlaceholder": "Search template name"
@@ -427,7 +440,8 @@
 			"notices": {
 				"domainListEmpty": "Please create the first domain for BillionMail to send emails",
 				"aiConfigurationInvalid": "AI large model is not currently configured, you cannot use AI model to create email templates",
-				"invalidBrandDomain": "Please create brand information for the domain first"
+				"invalidBrandDomain": "Please create brand information for the domain first",
+				"initializationFailed": "Failed to initialize AI configuration, please try again later."
 			},
 			"buttons": {
 				"createNow": "Create Now",
@@ -731,7 +745,9 @@
 					"noOperation": "no-operation",
 					"addToExceptionTable": "Added to the exception prevention table",
 					"deleteFromGroup": "The abnormal mailbox is deleted from the group"
-				}
+				},
+				"method": "Action",
+				"button": "Scan"
 			},
 			"scanLogs": {
 				"title": "Scan Logs",
@@ -807,7 +823,9 @@
 			"mailboxes": "Mailboxes",
 			"defaultMailboxSize": "Default Mailbox Size",
 			"dedicatedIp": "Dedicated IP",
-			"actions": "Actions"
+			"actions": "Actions",
+			"notInSpamList": "Not in Spam List",
+			"currentUsage": "Current Usage"
 		},
 		"ipSet": {
 			"title": "Dedicated IP Settings",
@@ -898,7 +916,8 @@
 			"customLogo": "Use a custom logo (optional)",
 			"specifyDomain": "Specify a domain name",
 			"addMoreUrls": "Add more URLs",
-			"maxUrl": "Maximum of 3 URLs can be filled in."
+			"maxUrl": "Maximum of 3 URLs can be filled in.",
+			"hostname": "Hostname"
 		},
 		"dns": {
 			"title": "DNS Records",
@@ -1158,7 +1177,10 @@
 			"status": "Status",
 			"domain": "Domain",
 			"prefix": "Email Prefix",
-			"count": "Email Count"
+			"count": "Email Count",
+			"displayName": "Display Name",
+			"quotaLimit": "Quota Limit",
+			"exportFormat": "Export Format"
 		},
 		"validation": {
 			"emailRequired": "Please enter email address",
@@ -1167,7 +1189,8 @@
 			"domainRequired": "Please select domain",
 			"prefixRequired": "Please enter email prefix",
 			"countRequired": "Please enter email count",
-			"fileRequired": "Please select upload file"
+			"fileRequired": "Please select upload file",
+			"nameRequired": "Please enter name"
 		},
 		"delete": {
 			"title": "Delete Mailbox",
@@ -1234,7 +1257,8 @@
 				"portRequired": "Please enter an SMTP port",
 				"usernameRequired": "Please enter a username",
 				"passwordRequired": "Please enter a password"
-			}
+			},
+			"heloName": "HELO Hostname"
 		},
 		"status": {
 			"online": "Online",
@@ -1376,7 +1400,14 @@
 				"updateSSL": "Update SSL Certificate",
 				"certValidStatus": "Certificate Valid",
 				"certExpiredStatus": "Certificate Expired",
-				"certExpireTime": "Certificate expires: {time}"
+				"certExpireTime": "Certificate expires: {time}",
+				"applyCertificate": "Apply Certificate",
+				"applyTitle": "Apply SSL Certificate",
+				"applyDescription": "Apply a certificate using the console hostname",
+				"applyRequirements": "Ensure the hostname has a valid A record configured with:",
+				"applyRecordType": "Record Type",
+				"applyHost": "Host",
+				"applyValue": "Value"
 			},
 			"system": {
 				"title": "System Configuration",
@@ -1495,7 +1526,19 @@
 			"saveAPI": "Save API",
 			"model": "Model",
 			"byDefault": "By default, all models are retrieved from /models",
-			"addModel": "Add Model"
+			"addModel": "Add Model",
+			"title": "AI Models",
+			"addProvider": "Add Provider",
+			"requiredField": "{field} is required",
+			"notice": "Notice",
+			"removeProvider": "Are you sure to remove provider “{name}”?",
+			"removeModel": "Are you sure to remove model “{name}”?",
+			"capabilities": {
+				"llm": "Text generation",
+				"vision": "Image understanding",
+				"tools": "Tool calling",
+				"textToImage": "Image generation"
+			}
 		}
 	},
 	"logs": {
@@ -1580,6 +1623,75 @@
 			"updating": "Updating, please wait...",
 			"deleting": "Deleting, please wait...",
 			"testing": "Testing, please wait..."
+		},
+		"test": {
+			"title": "Test API",
+			"command": "Command"
+		}
+	},
+	"emailEditor": {
+		"labels": {
+			"action": "Action",
+			"allSides": "All Sides",
+			"alternateText": "Alternate Text",
+			"autoOn": "Auto On",
+			"backgroundColor": "Background Color",
+			"bold": "Bold",
+			"border": "Border",
+			"bottom": "Bottom",
+			"bottomLeft": "Bottom Left",
+			"bottomRight": "Bottom Right",
+			"buttonOptions": "Button Options",
+			"center": "Center",
+			"columnProperties": "Column Properties",
+			"columns": "Columns",
+			"container": "Container",
+			"content": "Content",
+			"contentBackgroundColor": "Content Background Color",
+			"dashed": "Dashed",
+			"dotted": "Dotted",
+			"dragAndDropContentsToThisColumn": "Drag and drop contents to this column",
+			"fontSize": "Font Size",
+			"fontWeight": "Font Weight",
+			"header": "Header",
+			"headingType": "Heading Type",
+			"horizontal": "Horizontal",
+			"image": "Image",
+			"imageUrl": "Image URL",
+			"layout": "Layout",
+			"left": "Left",
+			"letterSpacing": "Letter Spacing",
+			"line": "Line",
+			"lineHeight": "Line Height",
+			"link": "Link",
+			"linkOptions": "Link Options",
+			"menu": "Menu",
+			"menuItems": "Menu Items",
+			"moreOptions": "More Options",
+			"noContentHereDragContentFromLeft": "No content here. Drag content from left.",
+			"normal": "Normal",
+			"openLinkInNewTab": "Open link in new tab",
+			"padding": "Padding",
+			"page": "Page",
+			"placeNewContentHere": "Place new content here",
+			"placeTheNewContentHere": "Place the new content here",
+			"pleaseSelectAComponent": "Please select a component",
+			"right": "Right",
+			"roundedBorder": "Rounded Border",
+			"rowProperties": "Row Properties",
+			"solid": "Solid",
+			"style": "Style",
+			"text": "Text",
+			"textAlign": "Text Align",
+			"textColor": "Text Color",
+			"top": "Top",
+			"topLeft": "Top Left",
+			"topRight": "Top Right",
+			"unsubscribe": "Unsubscribe",
+			"vertical": "Vertical",
+			"width": "Width",
+			"button": "Button",
+			"divider": "Divider"
 		}
 	}
 }

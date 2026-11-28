@@ -1,9 +1,11 @@
 import { instance } from '@/api'
 import { Model, ModelStore, Provider } from '../dto'
 import { confirm } from '@/utils'
+import { i18n } from '@/i18n'
+const { t } = i18n.global
 export const instanceOptions = {
 	fetchOptions: {
-		loading: 'Loading... Please wait.',
+		get loading() { return t('template.ai.loading.message') },
 		successMessage: true,
 	},
 }
@@ -188,8 +190,8 @@ export async function setModelStatus(model: Model, status: boolean, modelStore: 
 export async function removeProvider(modelStore: ModelStore) {
 	const { currentProvider } = modelStore
 	confirm({
-		title: 'Notice',
-		content: `Are you sure to remove the provider "${currentProvider.value.supplierName}"?`,
+		title: t('settings.aiModel.notice'),
+		content: t('settings.aiModel.removeProvider', { name: currentProvider.value.supplierName }),
 		onConfirm: async () => {
 			try {
 				await instance.post(
@@ -224,8 +226,8 @@ export async function checkProviderConfig(store: ModelStore) {
  */
 export async function removeModel(model: Model, modelStore: ModelStore) {
 	confirm({
-		title: 'Notice',
-		content: `Are you sure to remove the Model "${model.title}"?`,
+		title: t('settings.aiModel.notice'),
+		content: t('settings.aiModel.removeModel', { name: model.title }),
 		onConfirm: async () => {
 			try {
 				await instance.post(

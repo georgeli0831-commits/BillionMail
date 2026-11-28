@@ -1,7 +1,7 @@
 <template>
 	<div class="style-container">
 		<div class="style-rows">
-			<div class="style-label">{{ label }}</div>
+			<div class="style-label">{{ editorLabel(label) }}</div>
 			<div class="style-value">
 				<slot name="value"></slot>
 			</div>
@@ -11,6 +11,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 defineProps({
 	label: {
 		type: String,

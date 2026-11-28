@@ -1,7 +1,7 @@
 <template>
 	<container :label="label || 'Border'">
 		<template #value>
-			<span class="mr-12px">More Options</span>
+			<span class="mr-12px">{{ editorLabel('More Options') }}</span>
 			<n-switch v-model:value="config.more" @update:value="onUpdateMore"></n-switch>
 		</template>
 		<template #options>
@@ -27,6 +27,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { BorderStyle, MoreStyle } from '../../types/base'
 
 import Container from './BaseContainer.vue'

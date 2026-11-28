@@ -12,6 +12,11 @@
 		:transform-origin="transformOrigin"
 		:style="{ width: formatLength(width) }"
 		@after-leave="onAfterLeave">
+		<template #close>
+			<n-button text :aria-label="$t('common.actions.close')" @click="closeModal">
+				<i class="i-ri:close-line text-20px" aria-hidden="true"></i>
+			</n-button>
+		</template>
 		<template #header>{{ title }}</template>
 		<div :style="{ maxHeight: maxScrollHeight, overflow: 'auto' }">
 			<slot></slot>

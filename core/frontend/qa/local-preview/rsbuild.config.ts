@@ -1,0 +1,23 @@
+// Local synthetic preview only. This is never the production build config.
+import { defineConfig } from '@rsbuild/core'
+import original from '../../rsbuild.config'
+
+const origin = 'http://127.0.0.1:4360'
+
+export default defineConfig({
+	...original,
+	plugins: original.plugins?.filter(plugin => !plugin?.name?.includes('basic-ssl')),
+	source: {
+		...original.source,
+		define: {
+			...original.source?.define,
+			'import.meta.env': JSON.stringify({
+				SERVER: { https: false, address: origin, host: '127.0.0.1' },
+				API_URL_PREFIX: '',
+				DEV: false,
+			}),
+		},
+	},
+	server: { host: '127.0.0.1', port: 4360, https: false, proxy: {} },
+	output: { ...original.output, distPath: { root: 'dist-local-preview' } },
+})

@@ -87,13 +87,13 @@ const columns = ref<DataTableColumns<Template>>([
 	},
 	{
 		key: 'add_type',
-		title: 'Type',
+		title: t('market.template.columns.type'),
 		minWidth: 140,
 		render: row => {
 			if (row.add_type === 1) {
 				return (
 					<NTag size="small" bordered={false} type="primary">
-						Drag
+						{t('market.template.types.drag')}
 					</NTag>
 				)
 			} else if (row.add_type === 0) {

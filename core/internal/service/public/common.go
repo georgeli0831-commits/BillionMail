@@ -814,35 +814,10 @@ func GetLanguageFromCtx(ctx context.Context) string {
 		return dbLang
 	}
 
-	// 5. Accept
-	if r != nil {
-		acceptLang := r.Header.Get("Accept-Language")
-		if acceptLang != "" {
-
-			browserLang := strings.ToLower(strings.Split(acceptLang, ",")[0])
-			browserLang = strings.Split(browserLang, "-")[0]
-
-			// check if the language is supported
-			languages := GetLanguageList()
-			for _, v := range languages {
-				if v["name"] == browserLang {
-					// save to db
-					_, err := g.DB().Model("bm_options").
-						Where("name", "CurrentLanguage").
-						Data(g.Map{"value": browserLang}).
-						Save()
-
-					if err == nil {
-						SetCache("language", browserLang, 3600)
-						return browserLang
-					}
-					break
-				}
-			}
-		}
-	}
-
-	return "en"
+	// Downstream U0: an unconfigured console starts in Chinese. Browser headers
+	// must not silently persist a global preference; explicit URL/session/cache
+	// and existing database choices above retain their original precedence.
+	return "zh"
 }
 
 func getDefaultLanguageFromDB(defaultValue string) string {
