@@ -76,5 +76,23 @@ python3 qa/local-preview/server.py
 
 The PostgreSQL tests require the same explicitly opt-in fixture variables as
 BM0.1/BM1/BM4/BM2, plus `U0_TEST_POSTGRES=true`. They use isolated schemas and
-never start the mail-stack entrypoint. Image validation is recorded separately
-after the source commit so that its provenance is unambiguous.
+never start the mail-stack entrypoint. Image validation is recorded below after the source commit so that its
+provenance is unambiguous.
+
+
+## Original image proof
+
+Built clean source commit `d6d23eebb6ae4b1eb17564c3d2a867f3e3459e16` for
+Linux ARM64 using the unchanged `Dockerfiles/core/Dockerfile`. The resulting
+image was only created for file extraction; its mail entrypoint was never run.
+
+- Image: `sha256:63e4ed0fadb03d3cffe1d0dc65ac4da3c84a52835ed9a54615665fd4169964de`.
+- Built and image-extracted binary SHA-256 both:
+  `939abbc17ed06f9c3595223e2e534e352996a0567678bae88e1f6a6827de4bb1`.
+- The extraction container and temporary build stage were removed. Shared local
+  test PostgreSQL is retained for the following U1 tests; unrelated containers
+  are untouched. [Machine evidence](../qa/ui-cn/image-result.json).
+
+The subsequent delivery commit only adds this validation record. Generated
+vendor license/CSS bundles retain their build-output whitespace; application
+source and documentation pass `git diff --check` when those assets are excluded.
