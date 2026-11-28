@@ -8,6 +8,8 @@
 import monacoLoader from '@monaco-editor/loader'
 import type { editor } from 'monaco-editor'
 
+const { locale } = useI18n()
+
 const { language, theme, options } = defineProps({
 	language: {
 		type: String,
@@ -40,6 +42,9 @@ const loading = ref(false)
 monacoLoader.config({
 	paths: {
 		vs: `${location.origin}/static/plugin/monaco`,
+	},
+	'vs/nls': {
+		availableLanguages: { '*': locale.value === 'zh' ? 'zh-cn' : locale.value === 'ja' ? 'ja' : 'en' },
 	},
 })
 

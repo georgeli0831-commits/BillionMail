@@ -25,19 +25,20 @@
 				<!-- 占位符 -->
 				<div v-else class="block-placeholder" :class="{ active: isOver }">
 					<div class="placeholder-content">
-						<span>Place new content here</span>
+						<span>{{ editorLabel('Place new content here') }}</span>
 					</div>
 				</div>
 			</template>
 		</div>
 		<!-- 空状态占位符 -->
 		<div v-if="!hasChildren" class="column-placeholder">
-			<span>Drag and drop contents to this column</span>
+			<span>{{ editorLabel('Drag and drop contents to this column') }}</span>
 		</div>
 	</div>
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { throttle, debounce } from 'lodash-es'
 import { useDrop } from 'vue3-dnd'
 import { useStyle } from '../../hooks/useStyle'

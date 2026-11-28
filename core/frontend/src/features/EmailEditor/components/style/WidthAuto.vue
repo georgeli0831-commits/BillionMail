@@ -1,7 +1,7 @@
 <template>
-	<container label="Width">
+	<container :label="editorLabel('Width')">
 		<template #value>
-			<span class="mr-12px">Auto On</span>
+			<span class="mr-12px">{{ editorLabel('Auto On') }}</span>
 			<n-switch v-model:value="auto" @update:value="onUpdateAuto"></n-switch>
 		</template>
 		<template #options>
@@ -14,6 +14,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import { ref, watch } from 'vue'
 import Container from './BaseContainer.vue'
 

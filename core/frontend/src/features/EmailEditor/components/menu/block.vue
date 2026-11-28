@@ -3,11 +3,12 @@
 		<div class="icon">
 			<component :is="iconMap[type]"></component>
 		</div>
-		<div class="text">{{ data.name }}</div>
+		<div class="text">{{ editorLabel(data.name) }}</div>
 	</div>
 </template>
 
 <script lang="tsx" setup>
+import { editorLabel } from '../../i18n'
 import { VNodeChild } from 'vue'
 import { useDrag } from 'vue3-dnd'
 import { cloneDeep } from 'lodash-es'

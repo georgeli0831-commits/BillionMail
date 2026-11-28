@@ -814,35 +814,12 @@ func GetLanguageFromCtx(ctx context.Context) string {
 		return dbLang
 	}
 
-	// 5. Accept
+	// Explicit URL/session/cache/database choices retain their precedence.
+	// Headers must not silently persist a global language preference.
 	if r != nil {
-		acceptLang := r.Header.Get("Accept-Language")
-		if acceptLang != "" {
-
-			browserLang := strings.ToLower(strings.Split(acceptLang, ",")[0])
-			browserLang = strings.Split(browserLang, "-")[0]
-
-			// check if the language is supported
-			languages := GetLanguageList()
-			for _, v := range languages {
-				if v["name"] == browserLang {
-					// save to db
-					_, err := g.DB().Model("bm_options").
-						Where("name", "CurrentLanguage").
-						Data(g.Map{"value": browserLang}).
-						Save()
-
-					if err == nil {
-						SetCache("language", browserLang, 3600)
-						return browserLang
-					}
-					break
-				}
-			}
-		}
+		return defaultContextLanguage(r.Method, r.URL.Path)
 	}
-
-	return "en"
+	return "zh"
 }
 
 func getDefaultLanguageFromDB(defaultValue string) string {

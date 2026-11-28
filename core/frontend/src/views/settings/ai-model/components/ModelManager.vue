@@ -21,7 +21,7 @@
 					<template #icon>
 						<i class="i-ic:baseline-add-circle"></i>
 					</template>
-					Add model service provider
+					{{ $t('settings.aiModel.addProvider') }}
 				</n-button>
 			</div>
 		</div>

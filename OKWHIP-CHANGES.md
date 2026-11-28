@@ -79,3 +79,19 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
   Original frontend/assets and mail-stack definitions are unchanged. No real
   SMTP, callback, deployment or UI replacement is part of this change. See
   `docs/okwhip/BM2.md` for configuration and detailed hook/validation documents.
+
+## 2026-11-29 — U0 original Chinese console baseline
+
+- Preserve the original Vue console, sidebar, modules and Drag / AI / HTML
+  authoring. Complete Chinese presentation labels and use Chinese for an
+  unconfigured console without overwriting a saved language from browser headers.
+- Preserve original editor data and email content, all five language choices
+  and existing English fallback; add a visible downstream source-code link.
+- Retain English fallback on the exact public API-key send routes when no
+  explicit language is set; verify legacy response bytes with real language
+  packs and the original v4.9 function, while keeping the console default zh.
+- Rebuild checked-in production assets and provide a strictly local synthetic
+  preview, real browser before/after screenshots and language regression tests.
+- Document inherited TypeScript/lint failures and the original 1100px minimum
+  width honestly. No new customer search/MCP, production deployment, real mail
+  or AI generation is claimed. See `docs/okwhip/UI-CN.md` and validation notes.

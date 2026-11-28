@@ -1,16 +1,16 @@
 <template>
 	<Collapse :default-expanded-names="['1', '2', '3']">
-		<n-collapse-item title="Image" name="1">
+		<n-collapse-item :title="editorLabel('Image')" name="1">
 			<div class="pb-10px">
 				<ImageForm v-model:value="blockStyle" />
 			</div>
 		</n-collapse-item>
-		<n-collapse-item title="Action" name="2">
+		<n-collapse-item :title="editorLabel('Action')" name="2">
 			<div class="pb-10px">
 				<ActionForm v-model:value="blockStyle" />
 			</div>
 		</n-collapse-item>
-		<n-collapse-item title="Container" name="3">
+		<n-collapse-item :title="editorLabel('Container')" name="3">
 			<div class="py-8px">
 				<ContainerForm v-model:value="containerStyle" />
 			</div>
@@ -19,6 +19,7 @@
 </template>
 
 <script lang="tsx" setup>
+import { editorLabel } from '../../i18n'
 import { useConfig } from '../../hooks/useConfig'
 import { useSetData } from '../../hooks/useSetData'
 import { useNormalForm } from '../style/useNormalForm'

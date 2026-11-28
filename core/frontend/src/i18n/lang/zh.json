@@ -46,9 +46,14 @@
 			"preview": "预览",
 			"modify": "修改",
 			"config": "配置",
-			"help": "Help",
+			"help": "帮助",
 			"settings": "设置",
-			"clear": "清空"
+			"clear": "清空",
+			"show": "显示",
+			"hide": "隐藏",
+			"close": "关闭",
+			"loading": "加载中，请稍候...",
+			"sourceCode": "查看源码"
 		},
 		"useCopy": {
 			"noText": "没有要复制的文本",
@@ -59,7 +64,9 @@
 	"components": {
 		"tableHelp": {
 			"text1": "有问题或建议可提{issues}，也可在Github给我们{star}，",
-			"text2": "我们高度重视您的积极参与，谢谢。"
+			"text2": "我们高度重视您的积极参与，谢谢。",
+			"issues": "反馈问题",
+			"star": "支持项目"
 		},
 		"upload": {
 			"error": {
@@ -70,6 +77,9 @@
 				"dragText": "点击或将文件拖拽到该区域",
 				"supportedFiles": "仅支持{suffix}文件"
 			}
+		},
+		"tablePage": {
+			"total": "共 {count} 条"
 		}
 	},
 	"layout": {
@@ -81,7 +91,7 @@
 			"market": "邮件营销",
 			"task": "任务",
 			"template": "模板",
-			"sendApi": "发件API",
+			"sendApi": "发送接口",
 			"contacts": "联系人",
 			"subscribers": "订阅",
 			"group": "分组",
@@ -89,7 +99,7 @@
 			"mailboxes": "邮箱",
 			"settings": "设置",
 			"common": "常用设置",
-			"bcc": "BCC",
+			"bcc": "密送（BCC）",
 			"forward": "邮件转发",
 			"logout": "退出",
 			"service": "服务",
@@ -163,7 +173,7 @@
 			"title": "发送失败详情",
 			"columns": {
 				"recipient": "收件人",
-				"dsn": "Dsn",
+				"dsn": "DSN 状态码",
 				"delay": "延迟",
 				"delays": "延迟详情",
 				"status": "状态",
@@ -267,7 +277,9 @@
 				"pending": "等待中",
 				"processing": "处理中",
 				"done": "已完成",
-				"noIpWarmup": "未关联IP预热"
+				"noIpWarmup": "未关联IP预热",
+				"title": "失败任务",
+				"count": "数量"
 			},
 			"search": {
 				"subjectPlaceholder": "搜索邮件主题"
@@ -387,7 +399,8 @@
 			},
 			"edit": {
 				"confirm": "确认",
-				"cancel": "取消"
+				"cancel": "取消",
+				"title": "编辑模板"
 			},
 			"search": {
 				"namePlaceholder": "搜索模板名称"
@@ -431,7 +444,8 @@
 			"notices": {
 				"domainListEmpty": "请先为BillionMail创建第一个用于发件的域名",
 				"aiConfigurationInvalid": "当前并未配置AI大模型，您无法使用AI模型创建邮件模板",
-				"invalidBrandDomain": "请先为域名创建品牌信息"
+				"invalidBrandDomain": "请先为域名创建品牌信息",
+				"initializationFailed": "AI 配置初始化失败，请稍后重试。"
 			},
 			"buttons": {
 				"createNow": "立即创建",
@@ -550,7 +564,26 @@
 				"fileTypeHint": "文件类型：csv，不超过5 MB",
 				"overwriteLabel": "覆盖现有用户",
 				"overwriteDescription": "在导入时是否按照导入数据来覆盖列表中存在的客户信息",
-				"subscriptionStatus": "订阅状态"
+				"subscriptionStatus": "订阅状态",
+				"exampleCsvLabel": "CSV 示例",
+				"overwriteOptions": {
+					"no": "否",
+					"yes": "是"
+				},
+				"status": "确认状态",
+				"statusOptions": {
+					"confirmed": "已确认",
+					"unconfirmed": "未确认"
+				},
+				"subscriptionOptions": {
+					"subscribe": "订阅",
+					"unsubscribe": "退订"
+				},
+				"validation": {
+					"dataRequired": "请粘贴数据，每行一个邮箱",
+					"fileRequired": "请上传文件",
+					"groupRequired": "请选择分组"
+				}
 			},
 			"batchSetTag": {
 				"title": "批量设置标签",
@@ -716,7 +749,9 @@
 					"noOperation": "无操作",
 					"addToExceptionTable": "添加到异常防护表",
 					"deleteFromGroup": "从分组中删除异常邮箱"
-				}
+				},
+				"method": "处理方式",
+				"button": "扫描"
 			},
 			"scanLogs": {
 				"title": "扫描日志",
@@ -783,7 +818,7 @@
 		}
 	},
 	"domain": {
-		"title": "MailDomain",
+		"title": "域名",
 		"addDomain": "添加域名",
 		"help": "添加你要用来发邮件的域名",
 		"columns": {
@@ -792,7 +827,9 @@
 			"mailboxes": "邮箱数量",
 			"defaultMailboxSize": "默认邮箱大小",
 			"dedicatedIp": "专用IP",
-			"actions": "操作"
+			"actions": "操作",
+			"notInSpamList": "未列入垃圾邮件黑名单",
+			"currentUsage": "当前用量"
 		},
 		"ipSet": {
 			"title": "专用IP设置",
@@ -859,7 +896,7 @@
 			"aRecordPlaceholder": "请输入A记录，例如：mailAapanelCom",
 			"quota": "域名配额",
 			"mailboxCount": "邮箱数量",
-			"globalCatch": "Catch All",
+			"globalCatch": "全收转发",
 			"globalCatchPlaceholder": "捕获不存在的邮件，转发至此邮件",
 			"validation": {
 				"domainRequired": "邮箱域名不能为空!",
@@ -889,7 +926,8 @@
 			"fillValidDomain": "请填写正确的域名",
 			"dedicatedIp": "域名专用IP",
 			"notSet": "未设置",
-			"testConnection": "连接测试"
+			"testConnection": "连接测试",
+			"hostname": "主机名"
 		},
 		"dns": {
 			"title": "DNS 记录",
@@ -980,7 +1018,7 @@
 				"domain": "域名",
 				"domainQuota": "域名配额",
 				"mailboxCount": "邮箱数量",
-				"catchAll": "Catch all",
+				"catchAll": "全收转发",
 				"autoCreateBrand": "自动创建品牌信息",
 				"aiIntegrationWarning": "要使用此功能，您需要先集成AI模型。",
 				"integrateImmediately": "立即集成",
@@ -993,9 +1031,9 @@
 				},
 				"specifyDomain": "指定域名",
 				"addMoreUrls": "添加更多URL",
-				"createNow": "Create Immediately",
-				"brandInfo": "Brand information",
-				"noBrandInfo": "No brand information available.",
+				"createNow": "立即创建",
+				"brandInfo": "品牌信息",
+				"noBrandInfo": "暂无品牌信息。",
 				"fillDomain": "请填写域名",
 				"fillValidDomain": "请填写有效的域名",
 				"dedicatedIp": "域名专用IP",
@@ -1150,7 +1188,10 @@
 			"status": "状态",
 			"domain": "域名",
 			"prefix": "邮箱前缀",
-			"count": "邮箱数量"
+			"count": "邮箱数量",
+			"displayName": "显示名称",
+			"quotaLimit": "容量限制",
+			"exportFormat": "导出格式"
 		},
 		"validation": {
 			"emailRequired": "请输入邮箱地址",
@@ -1159,7 +1200,8 @@
 			"domainRequired": "请选择域名",
 			"prefixRequired": "请输入邮箱前缀",
 			"countRequired": "请输入邮箱数量",
-			"fileRequired": "请选择上传文件"
+			"fileRequired": "请选择上传文件",
+			"nameRequired": "请输入显示名称"
 		},
 		"delete": {
 			"title": "删除邮箱",
@@ -1167,7 +1209,7 @@
 			"batchConfirm": "确定删除{count}个邮箱？"
 		},
 		"loginInfo": {
-			"template": "WebMail: {webmail}\n用户名: {username}\n密码: {password}\nPOP service [ Address: {mx} Port: 110/995 ]\nIMAP service [ Address: {mx} Port: 143/993 ]\nSMTP service [ Address: {mx} Port: 25/465/587 ]"
+			"template": "网页邮箱: {webmail}\n用户名: {username}\n密码: {password}\nPOP 服务 [ 地址: {mx} 端口: 110/995 ]\nIMAP 服务 [ 地址: {mx} 端口: 143/993 ]\nSMTP 服务 [ 地址: {mx} 端口: 25/465/587 ]"
 		},
 		"api": {
 			"loading": {
@@ -1184,7 +1226,11 @@
 		"description": "管理您的SMTP中继服务，支持多种服务提供商",
 		"empty": "暂无SMTP中继服务",
 		"providers": {
-			"custom": "自定义SMTP"
+			"custom": "自定义SMTP",
+			"aws": "AWS SES",
+			"gmail": "Gmail",
+			"mailgun": "Mailgun",
+			"sendgrid": "SendGrid"
 		},
 		"delete": {
 			"title": "删除中继",
@@ -1208,7 +1254,7 @@
 			"password": "密码",
 			"authMethod": "身份验证",
 			"advancedFeatures": "高级选项",
-			"testConnection": "测试链接",
+			"testConnection": "测试连接",
 			"bind": "【已绑定】",
 			"skipTlsVerify": "是否跳过TLS验证",
 			"tlsOptions": {
@@ -1222,7 +1268,8 @@
 				"portRequired": "请输入SMTP端口",
 				"usernameRequired": "请输入用户名",
 				"passwordRequired": "请输入密码"
-			}
+			},
+			"heloName": "HELO 主机名"
 		},
 		"status": {
 			"online": "在线",
@@ -1254,16 +1301,19 @@
 			"restart": {
 				"title": "重启服务",
 				"confirm": "确定要重启【{name}】吗？"
+			},
+			"actions": {
+				"restart": "重启"
 			}
 		},
 		"bcc": {
-			"title": "BCC管理",
-			"add": "添加BCC",
-			"edit": "编辑BCC",
-			"needCopy": "需要复制",
-			"copyTo": "复制到",
+			"title": "密送（BCC）管理",
+			"add": "添加密送",
+			"edit": "编辑密送",
+			"needCopy": "匹配地址",
+			"copyTo": "密送至",
 			"domain": "域名",
-			"type": "BCC类型",
+			"type": "密送类型",
 			"status": "状态",
 			"active": "激活",
 			"types": {
@@ -1271,17 +1321,17 @@
 				"recipient": "接收时"
 			},
 			"delete": {
-				"title": "删除BCC [{address}]",
-				"content": "是否删除此BCC设置？"
+				"title": "删除密送 [{address}]",
+				"content": "是否删除此密送设置？"
 			},
 			"placeholders": {
-				"needCopy": "请输入需要BCC的用户",
-				"copyTo": "请输入需要接收BCC的邮箱"
+				"needCopy": "请输入需要密送的地址",
+				"copyTo": "请输入接收密送的邮箱"
 			},
 			"loading": {
-				"adding": "正在添加BCC，请稍候...",
-				"saving": "正在保存BCC，请稍候...",
-				"deleting": "正在删除BCC，请稍候..."
+				"adding": "正在添加密送，请稍候...",
+				"saving": "正在保存密送，请稍候...",
+				"deleting": "正在删除密送，请稍候..."
 			}
 		},
 		"forward": {
@@ -1361,7 +1411,14 @@
 				"updateSSL": "更新SSL证书",
 				"certValidStatus": "证书有效",
 				"certExpiredStatus": "证书过期",
-				"certExpireTime": "证书到期：{time}"
+				"certExpireTime": "证书到期：{time}",
+				"applyCertificate": "申请证书",
+				"applyTitle": "申请 SSL 证书",
+				"applyDescription": "使用管理后台主机名申请证书",
+				"applyRequirements": "请确认主机名已配置以下有效的 A 记录：",
+				"applyRecordType": "记录类型",
+				"applyHost": "主机",
+				"applyValue": "记录值"
 			},
 			"system": {
 				"title": "系统配置",
@@ -1407,11 +1464,11 @@
 				}
 			},
 			"api": {
-				"title": "API Settings",
+				"title": "API 设置",
 				"enableApi": "开启API",
 				"apiDocUrl": "API文档地址",
 				"swaggerUrl": "Swagger地址",
-				"token": "Token",
+				"token": "访问令牌",
 				"confirm": {
 					"enable": "开启API",
 					"disable": "关闭API",
@@ -1480,7 +1537,19 @@
 			"saveAPI": "保存API",
 			"model": "模型",
 			"byDefault": "默认从/models获取所有模型",
-			"addModel": "添加模型"
+			"addModel": "添加模型",
+			"title": "AI 模型",
+			"addProvider": "添加供应商",
+			"requiredField": "请填写{field}",
+			"notice": "提示",
+			"removeProvider": "确定移除供应商“{name}”吗？",
+			"removeModel": "确定移除模型“{name}”吗？",
+			"capabilities": {
+				"llm": "文本生成",
+				"vision": "图像理解",
+				"tools": "工具调用",
+				"textToImage": "图像生成"
+			}
 		}
 	},
 	"logs": {
@@ -1501,7 +1570,7 @@
 		}
 	},
 	"api": {
-		"title": "发件API",
+		"title": "发送接口（API）",
 		"timeRange": "时间范围：",
 		"status": "状态：",
 		"search": "搜索：",
@@ -1565,6 +1634,75 @@
 			"updating": "正在编辑，请稍候...",
 			"deleting": "正在删除，请稍候...",
 			"testing": "正在测试，请稍候..."
+		},
+		"test": {
+			"title": "测试接口",
+			"command": "命令"
+		}
+	},
+	"emailEditor": {
+		"labels": {
+			"action": "操作",
+			"allSides": "所有边",
+			"alternateText": "替代文本",
+			"autoOn": "自动宽度",
+			"backgroundColor": "背景颜色",
+			"bold": "加粗",
+			"border": "边框",
+			"bottom": "下",
+			"bottomLeft": "左下",
+			"bottomRight": "右下",
+			"buttonOptions": "按钮设置",
+			"center": "居中",
+			"columnProperties": "列属性",
+			"columns": "分栏",
+			"container": "容器",
+			"content": "内容",
+			"contentBackgroundColor": "内容背景颜色",
+			"dashed": "虚线",
+			"dotted": "点线",
+			"dragAndDropContentsToThisColumn": "将内容拖放到此列",
+			"fontSize": "字号",
+			"fontWeight": "字重",
+			"header": "标题",
+			"headingType": "标题级别",
+			"horizontal": "水平排列",
+			"image": "图片",
+			"imageUrl": "图片网址",
+			"layout": "布局",
+			"left": "左",
+			"letterSpacing": "字间距",
+			"line": "分隔线",
+			"lineHeight": "行高",
+			"link": "链接",
+			"linkOptions": "链接设置",
+			"menu": "导航菜单",
+			"menuItems": "菜单项",
+			"moreOptions": "更多选项",
+			"noContentHereDragContentFromLeft": "暂无内容，请从左侧拖入模块。",
+			"normal": "常规",
+			"openLinkInNewTab": "在新标签页打开链接",
+			"padding": "内边距",
+			"page": "页面",
+			"placeNewContentHere": "将新内容拖放到此处",
+			"placeTheNewContentHere": "将新内容拖放到此处",
+			"pleaseSelectAComponent": "请选择一个模块",
+			"right": "右",
+			"roundedBorder": "圆角",
+			"rowProperties": "行属性",
+			"solid": "实线",
+			"style": "样式",
+			"text": "正文",
+			"textAlign": "文本对齐",
+			"textColor": "文字颜色",
+			"top": "上",
+			"topLeft": "左上",
+			"topRight": "右上",
+			"unsubscribe": "退订",
+			"vertical": "垂直排列",
+			"width": "宽度",
+			"button": "按钮",
+			"divider": "分隔线"
 		}
 	}
 }

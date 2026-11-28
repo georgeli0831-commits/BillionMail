@@ -1,8 +1,9 @@
 import { instance } from "@/api";
 import { getEditDomainStoreData } from "../store";
+import i18n from '@/i18n';
 export const instanceOptions = {
     fetchOptions: {
-        loading: 'Loading... Please wait.',
+        get loading() { return i18n.global.t('common.actions.loading') },
         successMessage: true,
     }
 }

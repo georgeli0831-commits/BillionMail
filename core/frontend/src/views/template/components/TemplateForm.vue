@@ -2,13 +2,13 @@
 	<modal :title="title" :width="1200">
 		<bt-form class="pt-8px" :model="form">
 			<n-grid :cols="24" :x-gap="24">
-				<n-form-item-gi :span="18" label="Name" path="temp_name">
+				<n-form-item-gi :span="18" :label="t('market.template.form.name')" path="temp_name">
 					<n-input
 						v-model:value="form.temp_name"
 						:placeholder="$t('market.template.add.namePlaceholder')">
 					</n-input>
 				</n-form-item-gi>
-				<n-form-item-gi :span="6" label="Type" path="add_type">
+				<n-form-item-gi :span="6" :label="t('market.template.form.type')" path="add_type">
 					<n-select v-model:value="form.add_type" :disabled="isEdit" :options="typeOptions">
 					</n-select>
 				</n-form-item-gi>
@@ -51,12 +51,14 @@ import { useModal } from '@/hooks/modal/useModal'
 import { addTemplate, updateTemplate } from '@/api/modules/market/template'
 import type { Template } from '../interface'
 
+const { t } = useI18n()
+
 const EmailEditor = defineAsyncComponent(() => import('@/features/EmailEditor/index.vue'))
 
 const isEdit = ref(false)
 
 const title = computed(() => {
-	return isEdit.value ? 'Edit template' : 'New template'
+	return isEdit.value ? t('market.template.edit.title') : t('market.template.add.title')
 })
 
 const id = ref(0)
@@ -69,8 +71,8 @@ const form = reactive({
 })
 
 const typeOptions = [
-	{ label: 'HTML', value: 0 },
-	{ label: 'Drag', value: 1 },
+	{ label: t('market.template.types.html'), value: 0 },
+	{ label: t('market.template.types.drag'), value: 1 },
 ]
 
 const typeLabel = computed(() => {

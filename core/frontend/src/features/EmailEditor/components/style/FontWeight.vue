@@ -1,5 +1,5 @@
 <template>
-	<container label="Font Weight">
+	<container :label="editorLabel('Font Weight')">
 		<template #value>
 			<div class="w-100px">
 				<n-select v-model:value="value" :options="options"></n-select>
@@ -9,6 +9,7 @@
 </template>
 
 <script lang="ts" setup>
+import { editorLabel } from '../../i18n'
 import Container from './BaseContainer.vue'
 
 interface Props {
@@ -24,8 +25,8 @@ const value = defineModel<string>('value', {
 })
 
 const options = [
-	{ label: 'Normal', value: 'normal' },
-	{ label: 'Bold', value: 'bold' },
+	{ get label() { return editorLabel('Normal') }, value: 'normal' },
+	{ get label() { return editorLabel('Bold') }, value: 'bold' },
 ]
 
 if (!value.value) {

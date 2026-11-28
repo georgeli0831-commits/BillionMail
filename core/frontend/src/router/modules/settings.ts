@@ -42,13 +42,13 @@ const route: RouteRecordRaw = {
 				{
 					path: 'ai-model',
 					name: 'AiModel',
-					meta: { title: 'AI Model', titleKey: '' },
+					meta: { title: 'AI Model', titleKey: 'settings.aiModel.title' },
 					component: () => import('@/views/settings/ai-model/index.vue'),
 				},
 				{
 					path: 'send-queue',
 					name: 'SendQueue',
-					meta: { title: 'Send Queue', titleKey: '' },
+					meta: { title: 'Send Queue', titleKey: 'overview.sendQueue.title' },
 					component: () => import('@/views/settings/send-queue/index.vue'),
 				},
 			],

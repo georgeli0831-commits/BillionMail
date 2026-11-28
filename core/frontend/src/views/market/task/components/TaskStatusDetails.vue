@@ -29,6 +29,8 @@ import { useTableData } from '@/hooks/useTableData'
 import { getMailProviderLogs } from '@/api/modules/market/task'
 import type { TaskStatus, TaskStatusDetails } from '../interface'
 
+const { t } = useI18n()
+
 interface TaskStatusDetailsParams {
 	page: number
 	page_size: number
@@ -58,7 +60,7 @@ const { loading, tableParams, tableList, tableTotal, getTableData } = useTableDa
 const columns = ref<DataTableColumns<TaskStatusDetails>>([
 	{
 		key: 'recipient',
-		title: 'Recipient',
+		title: t('overview.sendFailDetails.columns.recipient'),
 		width: 160,
 		render: row => {
 			return (
@@ -73,22 +75,22 @@ const columns = ref<DataTableColumns<TaskStatusDetails>>([
 	},
 	{
 		key: 'dsn',
-		title: 'Dsn',
+		title: t('overview.sendFailDetails.columns.dsn'),
 		width: 60,
 	},
 	{
 		key: 'delay',
-		title: 'Delay',
+		title: t('overview.sendFailDetails.columns.delay'),
 		width: 70,
 	},
 	{
 		key: 'delays',
-		title: 'Delays',
+		title: t('overview.sendFailDetails.columns.delays'),
 		width: 150,
 	},
 	{
 		key: 'relay',
-		title: 'Relay',
+		title: t('overview.sendFailDetails.columns.relay'),
 		width: 200,
 		render: row => {
 			return (
@@ -103,7 +105,7 @@ const columns = ref<DataTableColumns<TaskStatusDetails>>([
 	},
 	{
 		key: 'description',
-		title: 'Details',
+		title: t('overview.sendFailDetails.columns.details'),
 		render: row => {
 			return (
 				<NEllipsis
@@ -134,7 +136,7 @@ const [Modal, modalApi] = useModal({
 			const state = modalApi.getState<{ status: number; taskId: number; row: TaskStatus }>()
 			const { status, taskId, row } = state
 			if (row) {
-				title.value = `Failure Details [${row.domain}]`
+				title.value = `${t('overview.sendFailDetails.title')} [${row.domain}]`
 				tableParams.value.page = 1
 				tableParams.value.status = status
 				tableParams.value.task_id = taskId

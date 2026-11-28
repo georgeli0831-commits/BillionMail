@@ -96,7 +96,7 @@ const columns = ref<DataTableColumns<MailDomain>>([
 	},
 	{
 		key: 'not_in_spam_list',
-		title: 'Not in Spam List',
+		title: t('domain.columns.notInSpamList'),
 		render: row => (
 			<NotSpam
 				record={row.a_record}
@@ -123,7 +123,7 @@ const columns = ref<DataTableColumns<MailDomain>>([
 	},
 	{
 		key: 'current_quota',
-		title: 'Current usage',
+		title: t('domain.columns.currentUsage'),
 		render: row => getByteUnit(row.current_usage),
 	},
 	{

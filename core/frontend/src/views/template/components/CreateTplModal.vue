@@ -15,7 +15,7 @@
 					:key="index"
 					:class="['choose-item', { active: choosedMethod == item }]"
 					@click="choosedMethod = item">
-					<span class="item-label">{{ item }}</span>
+					<span class="item-label">{{ $t('market.template.types.' + item.toLowerCase()) }}</span>
 				</div>
 			</div>
 			<div :class="['url-source', { hidden: choosedMethod !== 'AI' }]">
@@ -100,6 +100,7 @@ const props = defineProps<{
 	onlyAi?: boolean
 }>()
 const globalStore = useGlobalStore()
+const { t } = useI18n()
 const router = useRouter()
 const methodsList = ref(['Drag', 'AI', 'HTML'])
 const choosedMethod = ref('AI')
@@ -192,7 +193,7 @@ async function createTemplate() {
 				})
 				updateHasBrandInfo(sourceDomain.value, 1)
 			} catch (error) {
-				Message.error('Failed to initialize AI configuration, please try again later.')
+				Message.error(t('template.createTpl.notices.initializationFailed'))
 				console.warn(error)
 			}
 		}

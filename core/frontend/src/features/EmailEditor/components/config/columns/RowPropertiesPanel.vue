@@ -5,6 +5,7 @@
 </template>
 
 <script lang="tsx" setup>
+import { editorLabel } from '../../../i18n'
 import { useConfig } from '../../../hooks/useConfig'
 import { useSetData } from '../../../hooks/useSetData'
 import { useNormalForm } from '../../style/useNormalForm'
@@ -52,7 +53,7 @@ const [StyleForm] = useNormalForm([
 		render: () => {
 			return (
 				<Color
-					label="Content Background Color"
+					label={editorLabel('Content Background Color')}
 					value={containerStyle.value.backgroundColor}
 					onUpdate:value={val => {
 						containerStyle.value.backgroundColor = val

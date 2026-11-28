@@ -67,7 +67,7 @@
 				{{ t('common.actions.save') }}
 			</n-button>
 			<n-button type="primary" class="ml-12px" ghost @click="handleApplySSL">
-				Apply Certificate
+				{{ t('settings.common.network.applyCertificate') }}
 			</n-button>
 		</div>
 	</div>
@@ -96,21 +96,20 @@ const handleUpdateSSL = async () => {
 
 const handleApplySSL = () => {
 	confirm({
-		title: 'Apply SSL',
+		title: t('settings.common.network.applyTitle'),
 		width: 460,
 		content: () => (
 			<div style={{ lineHeight: '22px' }}>
-				<div class="mb-8px">Certificate Application Functionality:</div>
-				<div>- Implement certificate application using hostname</div>
-				<div>- Ensure the hostname has a valid A record configured with:</div>
+				<div class="mb-8px">{t('settings.common.network.applyDescription')}</div>
+				<div>{t('settings.common.network.applyRequirements')}</div>
 				<div>
-					- Record Type: <b>A</b>
+					- {t('settings.common.network.applyRecordType')}: <b>A</b>
 				</div>
 				<div>
-					- Host: <b>{currentDomain.value}</b>
+					- {t('settings.common.network.applyHost')}: <b>{currentDomain.value}</b>
 				</div>
 				<div>
-					- Value: <b>{serverIp.value}</b>
+					- {t('settings.common.network.applyValue')}: <b>{serverIp.value}</b>
 				</div>
 			</div>
 		),

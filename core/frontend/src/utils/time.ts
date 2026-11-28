@@ -1,9 +1,30 @@
 import { toNumber } from 'lodash-es'
-import { format, startOfDay, endOfDay } from 'date-fns'
+import { format, formatDistance, startOfDay, endOfDay } from 'date-fns'
+import { de, enUS, ja, tr, zhCN } from 'date-fns/locale'
 import { isString, isDate, isNumber, getNumber } from '@/utils'
 import i18n from '@/i18n'
 
 export type Time = Date | number | string
+
+const relativeTimeLocales = { zh: zhCN, en: enUS, ja, de, tr }
+
+/** Localize display only; callers retain their original timestamps. */
+export const formatTimeAgo = (time?: Time, now: Date = new Date()): string => {
+	if (time === undefined || time === null || time === '') return '--'
+	try {
+		let value: Date | number | string = time
+		if (isString(value) && !isNaN(toNumber(value))) value = getNumber(value)
+		if (isNumber(value) && value.toString().length === 10) value *= 1000
+		const date = isDate(value) ? value : new Date(value)
+		const language = i18n.global.locale.value as keyof typeof relativeTimeLocales
+		return formatDistance(date, now, {
+			addSuffix: true,
+			locale: relativeTimeLocales[language] || enUS,
+		})
+	} catch {
+		return '--'
+	}
+}
 
 /**
  * @description Format time

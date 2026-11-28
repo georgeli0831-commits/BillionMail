@@ -76,9 +76,10 @@
 </template>
 
 <script lang="tsx" setup>
-import { useBrowserLocation, useTimeAgo } from '@vueuse/core'
+import { useBrowserLocation, useNow } from '@vueuse/core'
 import { DataTableColumns, NButton, NFlex, NTag } from 'naive-ui'
 import { confirm, Message } from '@/utils'
+import { formatTimeAgo } from '@/utils/time'
 import { useModal } from '@/hooks/modal/useModal'
 import { useDataTable } from '@/hooks/useDataTable'
 import { deleteSubscriberNdp, getSubscriberListNdp } from '@/api/modules/contacts/subscribers'
@@ -93,6 +94,7 @@ import SubscriberEdit from './components/SubscriberEdit.vue'
 import BatchSetTag from './components/BatchSetTag.vue'
 
 const { t } = useI18n()
+const now = useNow({ interval: 30000 })
 
 const location = useBrowserLocation()
 
@@ -184,8 +186,7 @@ const columns = computed<DataTableColumns<Subscriber>>(() => [
 		minWidth: 100,
 		render: row => {
 			if (row.last_active_at) {
-				const timeAgo = useTimeAgo(new Date(row.last_active_at * 1000))
-				return timeAgo.value
+				return formatTimeAgo(new Date(row.last_active_at * 1000), now.value)
 			}
 			return '--'
 		},
