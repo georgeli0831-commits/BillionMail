@@ -1,0 +1,64 @@
+{
+  "node_qa": {
+    "passed": 14,
+    "failed": 0,
+    "command": "node --test qa/*.test.mjs"
+  },
+  "eslint": {
+    "files": 7,
+    "exit_code": 0
+  },
+  "python_preview": {
+    "passed_invocations": 15,
+    "distinct_cases": 15,
+    "failed": 0,
+    "duplicate_invocations": 0
+  },
+  "typecheck": {
+    "baseline_commit": "49a6f920",
+    "baseline_exit": 2,
+    "baseline_diagnostic_count": 7,
+    "current_diagnostic_count": 7,
+    "output_identical": true
+  },
+  "normal_build": {
+    "command": "pnpm build",
+    "exit_code": 0,
+    "elapsed_seconds": 9.231,
+    "node": "v24.14.1",
+    "pnpm": "10.32.1"
+  },
+  "production_assets": {
+    "normal_dist": "core/frontend/dist",
+    "production_dist": "core/public/dist",
+    "normal_file_count": 248,
+    "production_file_count": 248,
+    "files_identical": true,
+    "normal_manifest_sha256": "b36a99cef767df9e0e2e766362781b566c85ae699a227d35768cefb311288a5c",
+    "production_manifest_sha256": "b36a99cef767df9e0e2e766362781b566c85ae699a227d35768cefb311288a5c",
+    "preview_markers_checked": [
+      "127.0.0.1:4360",
+      "synthetic-preview-token",
+      "synthetic-preview",
+      "dist-local-preview",
+      "preview.example.invalid",
+      "本地合成预览"
+    ],
+    "preview_marker_hits": []
+  },
+  "fixture_build": {
+    "command": "pnpm exec rsbuild build --config qa/local-preview/rsbuild.config.ts",
+    "exit_code": 0,
+    "elapsed_seconds": 9.294,
+    "fixture_dist": "core/frontend/dist-local-preview",
+    "fixture_file_count": 248,
+    "fixture_manifest_sha256": "e68393796ed14b3c3eea3d104ccb14220330a66aee9186118e5f3f658453ea74",
+    "normal_unchanged": true,
+    "production_unchanged": true,
+    "production_manifest_sha256": "b36a99cef767df9e0e2e766362781b566c85ae699a227d35768cefb311288a5c"
+  },
+  "limits": [
+    "tsc reports the exact same seven existing TSX diagnostics as baseline49a6f920; it is not a clean typecheck",
+    "Preview build remains separate from production dist; all data in browser fixture is synthetic"
+  ]
+}

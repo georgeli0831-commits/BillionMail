@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/warmup"
 	"context"
@@ -1132,35 +1133,37 @@ func (e *TaskExecutor) personalizeEmail(ctx context.Context, content string, tas
 	engine := GetTemplateEngine()
 
 	if task.Unsubscribe == 1 {
-		//domain := domains.GetBaseURLBySender(task.Addresser)
-		domain := domains.GetBaseURL()
+		unsubscribeJumpURL := oneClickBodyPlaceholder
+		if !unsubscribe.Enabled() {
+			//domain := domains.GetBaseURLBySender(task.Addresser)
+			domain := domains.GetBaseURL()
 
-		var contactGroupId int
-		contactGroupId = task.GroupId
+			var contactGroupId int
+			contactGroupId = task.GroupId
 
-		jwtToken, err := GenerateUnsubscribeJWT(
-			recipient.Recipient,
-			task.TemplateId,
-			task.Id,
-			contactGroupId,
-		)
-		if err != nil {
-			g.Log().Error(ctx, "generate unsubscribe JWT failed: %v", err)
-			jwtToken = ""
-		}
+			jwtToken, err := GenerateUnsubscribeJWT(
+				recipient.Recipient,
+				task.TemplateId,
+				task.Id,
+				contactGroupId,
+			)
+			if err != nil {
+				g.Log().Error(ctx, "generate unsubscribe JWT failed: %v", err)
+				jwtToken = ""
+			}
 
-		var unsubscribeJumpURL string
-		if contactGroupId > 0 {
+			if contactGroupId > 0 {
 
-			unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe_new.html?jwt=%s",
-				domain, jwtToken)
+				unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe_new.html?jwt=%s",
+					domain, jwtToken)
 
-		} else {
+			} else {
 
-			unsubscribeURL := fmt.Sprintf("%s/api/unsubscribe", domain)
-			groupURL := fmt.Sprintf("%s/api/unsubscribe/user_group", domain)
-			unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe.html?jwt=%s&email=%s&url_type=%s&url_unsubscribe=%s",
-				domain, jwtToken, recipient.Recipient, groupURL, unsubscribeURL)
+				unsubscribeURL := fmt.Sprintf("%s/api/unsubscribe", domain)
+				groupURL := fmt.Sprintf("%s/api/unsubscribe/user_group", domain)
+				unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe.html?jwt=%s&email=%s&url_type=%s&url_unsubscribe=%s",
+					domain, jwtToken, recipient.Recipient, groupURL, unsubscribeURL)
+			}
 		}
 
 		// render email content
@@ -1238,8 +1241,14 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 		currentTask = e.taskConfig
 	}
 
+	oneClickURL, err := issueCampaignOneClick(ctx, currentTask, recipient)
+	if err != nil {
+		return &SendResult{RecipientID: recipient.Id, Error: err}
+	}
+
 	// get rendered content and subject
 	renderedContent, renderedSubject := e.personalizeEmail(ctx, content, currentTask, recipient)
+	renderedContent = oneClickBody(renderedContent, oneClickURL)
 
 	sender, err := e.dispatchSender(currentTask.Addresser)
 	if err != nil {
@@ -1265,6 +1274,7 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 	// create email message with rendered subject
 	message := mail_service.NewMessage(renderedSubject, renderedContent)
 	message.SetMessageID(messageID)
+	setOneClickHeaders(&message, oneClickURL)
 
 	// set sender display name
 	if currentTask.FullName != "" {

@@ -11,6 +11,7 @@ import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
@@ -50,6 +51,9 @@ var (
 
 			// Validate opt-in policy before database jobs or background workers.
 			if err := suppression.ValidateConfig(); err != nil {
+				return err
+			}
+			if err := unsubscribe.ValidateConfig(); err != nil {
 				return err
 			}
 			webhookConfig, err := webhook.LoadConfig(ctx)
@@ -147,6 +151,7 @@ var (
 			// s.SetSessionStorage(gsession.NewStorageRedis(g.Redis()))
 
 			// ip whitelist middleware
+			s.Use(middleware.UnsubscribePrivacy)
 			s.Use(middleware.IPWhitelist)
 
 			// Define excluded URIs
@@ -158,6 +163,7 @@ var (
 				"/api/unsubscribe/user_group":    {},
 				"/api/unsubscribe":               {},
 				"/api/unsubscribe_new":           {},
+				"/api/okwhip/unsubscribe":        {},
 				"/api/batch_mail/api/send":       {},
 				"/api/batch_mail/api/batch_send": {},
 				"/api/subscribe/confirm":         {},
@@ -174,6 +180,16 @@ var (
 			// Bind Server Hooks
 			s.BindHookHandlerByMap("/*", map[ghttp.HookName]ghttp.HandlerFunc{
 				ghttp.HookBeforeServe: func(r *ghttp.Request) {
+					// Public unsubscribe pages never cache a recipient-bearing URL or leak its referrer.
+					if r.URL.Path == "/unsubscribe.html" || r.URL.Path == "/unsubscribe_new.html" || r.URL.Path == "/unsubscribe_success.html" {
+						r.Response.Header().Set("Cache-Control", "no-store")
+						r.Response.Header().Set("Referrer-Policy", "no-referrer")
+						r.Response.Header().Set("X-Robots-Tag", "noindex, nofollow")
+					}
+					// One-click acceptance does not require a console safe-path session.
+					if middleware.IsPublicUnsubscribeRequest(r.Method, r.URL.Path) {
+						return
+					}
 					// Safe path check
 					if safepath != "" {
 						if r.URL.Path == "/"+safepath {
@@ -216,7 +232,7 @@ var (
 						}
 					}
 				},
-				// ghttp.HookAfterServe: func(r *ghttp.Request) {},
+				ghttp.HookAfterServe: middleware.RedactUnsubscribeRequest,
 				// ghttp.HookBeforeOutput: func(r *ghttp.Request) {},
 				// ghttp.HookAfterOutput: func(r *ghttp.Request) {},
 			})

@@ -323,6 +323,7 @@
 				"ipWarmupTip": "Enabling this will limit the sending rate",
 				"trackClick": "Track Clicks",
 				"trackOpen": "Track Opens",
+				"unsubscribeWarning": "The selected template has no visible unsubscribe link. Add an UnsubscribeURL link to the template. One-click unsubscribe headers are included; the unsubscribe-link switch controls the body link.",
 				"unsubscribeLink": "Unsubscribe link",
 				"threads": "Threads",
 				"threadsAuto": "Auto",

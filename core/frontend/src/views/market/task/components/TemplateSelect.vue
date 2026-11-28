@@ -41,7 +41,7 @@ const getList = async () => {
 				value: item.id,
 				data: item,
 			}))
-			if (templateId.value === null) {
+			if (templateId.value === null && res.length > 0) {
 				templateId.value = res[0].id
 				content.value = res[0].html_content
 			} else {
@@ -56,6 +56,12 @@ const getList = async () => {
 		loading.value = false
 	}
 }
+
+// API modals and campaign edits may change selection after the list request.
+watch(templateId, () => {
+	const selected = options.value.find(option => option.value === templateId.value)
+	content.value = isObject<Template>(selected?.data) ? selected.data.html_content : ''
+})
 
 getList()
 </script>

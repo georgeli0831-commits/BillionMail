@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.Title}}</title>
+  <style>
+    body { font:16px/1.6 system-ui,sans-serif; background:#f3f5f4; color:#182b24; margin:0; padding:24px; }
+    main { max-width:440px; margin:10vh auto; background:white; border:1px solid #dce5df; border-radius:12px; padding:32px; }
+    h1 { font-size:26px; line-height:1.2; }
+    label,input,button { display:block; box-sizing:border-box; width:100%; }
+    input { padding:12px; margin:8px 0 20px; border:1px solid #a8b9af; border-radius:5px; font:inherit; }
+    button { padding:12px; background:#1b6946; color:white; border:0; border-radius:5px; font:inherit; cursor:pointer; }
+    .help { font-size:14px; color:#4d6056; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>{{.Title}}</h1>
+  <p>{{.Message}}</p>
+  {{if .Confirm}}
+  <form method="post" action="/api/okwhip/unsubscribe">
+    <input type="hidden" name="token" value="{{.Token}}">
+    <input type="hidden" name="jwt" value="{{.JWT}}">
+    <button type="submit" name="confirm" value="yes">{{if .Button}}{{.Button}}{{else}}Stop all marketing emails{{end}}</button>
+  </form>
+  {{else}}
+  <form method="post" action="/api/okwhip/unsubscribe">
+    <label for="email">Email address</label>
+    <input id="email" type="email" name="email" maxlength="320" required autocomplete="email">
+    <button type="submit" name="manual" value="yes">Stop all marketing emails to this address</button>
+  </form>
+  {{end}}
+  <p class="help">You can also use the unsubscribe link in your original email or reply to that email for help. No login is needed.</p>
+</main>
+</body>
+</html>

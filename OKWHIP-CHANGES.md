@@ -115,3 +115,25 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
 - Add administrator APIs and a Chinese list page within the original console.
   U1 requires BM4 and is disabled by default. No deployment, real mail, migration
   of real D1 data or MCP takeover is claimed. See `docs/okwhip/U1.md`.
+
+## 2026-11-29 — U2 public opt-out and one-click headers
+
+- Add default-off opaque-token issuance and an independently registered public
+  consumer. Explicit POST atomically records global suppression, first public
+  audit, original group changes and enabled BM2 capture. GET is read-only.
+- Keep old signed links usable, unknown/expired links actionable and storage
+  failures retryable. Acceptance never repairs tables and remains available
+  after issuance is disabled. Document 365-day link/service retention and the
+  separate requirement to keep U1 enabled in sender processes.
+- Add both one-click headers to enabled API-template/campaign messages, retain
+  the original body-link toggle and use inert links for template tests. Preserve
+  exact API group attribution and avoid requeueing an ambiguous SMTP result as
+  an unstarted policy lookup failure.
+- Warn about missing visible body links in the original Chinese authoring
+  forms. Rebuild production assets; keep synthetic preview output separate.
+- Redact public bearer links from application request logs after processing;
+  provide safe storage-fault warnings. External proxy logs need separate checks.
+- Add real isolated PostgreSQL/HTTP/SMTP tests and offline synthetic DKIM
+  verification. The test-only `go-msgauth` dependency is not production signing.
+  No deployment, real email, WhatsApp connection or two-client MCP takeover is
+  claimed. See `docs/okwhip/U2.md` and `docs/okwhip/U2-RUNBOOK.md`.

@@ -1,0 +1,38 @@
+{
+  "hidden_link_warning": 1,
+  "visible_link_warning": 0,
+  "public_widths": [
+    {
+      "body": 1280,
+      "document": 1280,
+      "width": 1280
+    },
+    {
+      "body": 768,
+      "document": 768,
+      "width": 768
+    },
+    {
+      "body": 375,
+      "document": 375,
+      "width": 375
+    }
+  ],
+  "console_widths": [
+    {
+      "body": 1271,
+      "document": 1271,
+      "width": 1280
+    },
+    {
+      "body": 1100,
+      "document": 1100,
+      "width": 768
+    },
+    {
+      "body": 1100,
+      "document": 1100,
+      "width": 375
+    }
+  ]
+}

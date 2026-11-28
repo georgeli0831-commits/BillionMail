@@ -44,6 +44,7 @@ func Exempt(method, path string) bool {
 
 func PublicEndpoints() []Endpoint {
 	endpoints := []Endpoint{
+		{"GET", "/api/okwhip/unsubscribe"}, {"POST", "/api/okwhip/unsubscribe"},
 		{"POST", "/api/login"}, {"POST", "/api/refresh-token"}, {"GET", "/api/get_validate_code"},
 		{"POST", "/api/unsubscribe"}, {"POST", "/api/unsubscribe_new"}, {"POST", "/api/unsubscribe/user_group"},
 		{"POST", "/api/subscribe/submit"}, {"GET", "/api/subscribe/confirm"}, {"GET", "/api/languages/get"},

@@ -325,6 +325,7 @@
 				"ipWarmupTip": "开启后将会限制发件速率",
 				"trackClick": "跟踪点击",
 				"trackOpen": "跟踪打开",
+				"unsubscribeWarning": "所选模板没有可见的退订链接。建议在模板中添加 UnsubscribeURL 链接；邮件仍会包含一键退订邮件头，正文链接由“退订链接”开关控制。",
 				"unsubscribeLink": "退订链接",
 				"threads": "线程数",
 				"threadsAuto": "自动",
