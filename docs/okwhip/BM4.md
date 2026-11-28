@@ -92,6 +92,6 @@ writes. No SMTP or sender worker runs. Migration fixtures cover new/existing
 accounts, retries, rollback and preserved values. Tests read the original RBAC
 DDL rather than defining a different schema.
 
-Final all-package build, vet, Go test and original-Dockerfile image evidence is
-collected by the parent integration step before the PR is ready. No production,
-real recipient or deployed RBAC acceptance is claimed here.
+Final all-package build, vet, Go test and original-Dockerfile image checks passed;
+commands, counts, hashes and cleanup are in [BM4-VALIDATION.md](BM4-VALIDATION.md).
+No production, real recipient or deployed RBAC acceptance is claimed here.
