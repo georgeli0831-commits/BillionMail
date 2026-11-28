@@ -73,6 +73,14 @@ No frontend source, dependency, module or authoring mode changes. The existing
 generic success toast displays the returned count message. Image verification
 is recorded for the final frozen source; no mail entrypoint is started.
 
+Frozen source `2c8ba2c99e8a0c173c6adad10e1af4d78a16c0e1` was clean when built
+with the unchanged original Dockerfile. ARM64 image:
+`sha256:fd73675c5c42941023cb5cbfee8c5e06b448d330572c7677d6746718bf31ee62`.
+Built and image-extracted binary SHA-256 both equal
+`4f9759f32ce98d1e1604c26dd75554471505362d2a37a471c1791ff8a997d64d`.
+The extraction container and temporary stage were removed. The documentation-only
+delivery receipt is [image-result.json](../qa/u1-invalid-group/image-result.json).
+
 Run from `core`, through the shared fixture lease:
 
 ```sh
