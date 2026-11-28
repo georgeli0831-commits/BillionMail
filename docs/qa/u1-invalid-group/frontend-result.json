@@ -1,0 +1,13 @@
+{
+  "frontend_build_exit": 0,
+  "normal_files": 248,
+  "inherited_production_files": 248,
+  "identical_non_runtime_files": 246,
+  "raw_asset_identity": false,
+  "runtime_hash_and_css_set_order_only": true,
+  "css_membership_count": 36,
+  "normalized_runtime_sha256": "cbfe3b1008228f3bec2b88b4c38caa72cc8d1db2a8be89e6da77867b2800f400",
+  "normalized_html_matches": true,
+  "production_assets_changed": false,
+  "note": "Raw build outputs differ; inherited validated production assets retained because frontend source is unchanged."
+}

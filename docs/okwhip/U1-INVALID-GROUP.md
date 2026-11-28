@@ -60,11 +60,18 @@ browser fixture also skips in this automated run. The new group's eight cases
 run inside its subprocess, not as eight extra JSON pass events.
 [Machine summary](../qa/u1-invalid-group/go-checks-summary.json).
 
-The original frontend builds successfully and all 248 output files match the
-inherited production assets byte for byte. No frontend source, dependency,
-module or authoring mode changes. The existing generic success toast displays
-the returned count message. Image verification is recorded in the delivery
-receipt after the frozen source commit; no mail entrypoint is started.
+The original frontend builds successfully (248 output files). Rebuilding does
+not produce byte-identical assets: 246 files are identical, while the entry
+runtime changes its build hash and the insertion order of the same 36 CSS chunk
+IDs; the HTML changes its entry filename reference. Normalizing only those
+runtime values yields identical entry content and HTML. The inherited validated
+production assets are retained unchanged. An earlier draft prematurely claimed
+full identity; this corrected result is the delivery evidence.
+[Frontend result](../qa/u1-invalid-group/frontend-result.json).
+
+No frontend source, dependency, module or authoring mode changes. The existing
+generic success toast displays the returned count message. Image verification
+is recorded for the final frozen source; no mail entrypoint is started.
 
 Run from `core`, through the shared fixture lease:
 
