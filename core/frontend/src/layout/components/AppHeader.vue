@@ -52,6 +52,7 @@ import { useUserStore, useGlobalStore, useThemeStore } from '@/store'
 import { getVersionInfo } from '@/api/modules/settings'
 import { isObject } from '@/utils'
 import useSuppressionStore from '@/store/modules/suppression'
+import useUnsubscribeStore from '@/store/modules/unsubscribe'
 
 defineProps({
 	top: {
@@ -66,6 +67,7 @@ const version = ref('--')
 
 const userStore = useUserStore()
 const suppressionStore = useSuppressionStore()
+const unsubscribeStore = useUnsubscribeStore()
 
 const globalStore = useGlobalStore()
 const { isCollapse, langList } = storeToRefs(globalStore)
@@ -124,11 +126,13 @@ const getVersion = async () => {
 	try {
 		const res = await getVersionInfo()
 		suppressionStore.setVersion(res)
+		unsubscribeStore.setVersion(res)
 		if (isObject<{ version: string }>(res)) {
 			version.value = `v${res.version}`
 		}
 	} catch {
 		suppressionStore.unavailable()
+		unsubscribeStore.unavailable()
 	}
 }
 

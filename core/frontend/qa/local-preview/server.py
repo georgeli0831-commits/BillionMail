@@ -22,6 +22,7 @@ class PreviewServer(ThreadingHTTPServer):
     daemon_threads = True
     language = 'zh'
     u1_preview = None
+    u2_preview = False
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
@@ -65,6 +66,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 
     def api(self, params):
         path = urlsplit(self.path).path
+        if self.server.u2_preview:
+            from u2_fixture import u2_read
+            data = u2_read(self.command, path, params)
+            if data is not None:
+                self.reply(200, data)
+                return
         if self.server.u1_preview is not None:
             result = self.server.u1_preview.api(self.command, path, params,
                                                 self.headers.get('Authorization'))
@@ -166,6 +173,8 @@ def main():
     parser.add_argument('--dist', type=Path, default=FRONTEND / 'dist-local-preview')
     parser.add_argument('--u1', action='store_true',
                         help='启用仅存于内存、仅接受 example.invalid 的合成禁止联系演示')
+    parser.add_argument('--u2', action='store_true',
+                        help='启用只读的正文退订提示合成预览')
     args = parser.parse_args()
     root = args.dist.resolve()
     root.relative_to(FRONTEND)
@@ -173,6 +182,7 @@ def main():
         parser.error('先构建独立 dist-local-preview；不运行默认上游开发代理')
     handler = functools.partial(PreviewHandler, directory=str(root))
     with PreviewServer(('127.0.0.1', args.port), handler) as server:
+        server.u2_preview = args.u2
         if args.u1:
             from u1_fixture import SuppressionPreview
             server.u1_preview = SuppressionPreview()

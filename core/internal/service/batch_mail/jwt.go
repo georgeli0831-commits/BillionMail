@@ -146,14 +146,16 @@ func ParseUnsubscribeJWT(tokenString string) (*UnsubscribeClaims, error) {
 		return nil, errors.New("empty token string")
 	}
 
-	cfg := getConfig()
+	return parseUnsubscribeJWTWithSecret(tokenString, getConfig().secret)
+}
 
+func parseUnsubscribeJWTWithSecret(tokenString, secret string) (*UnsubscribeClaims, error) {
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		// Validate signing method
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
-		return []byte(cfg.secret), nil
+		return []byte(secret), nil
 	})
 
 	if err != nil {
@@ -193,7 +195,6 @@ func ParseUnsubscribeJWT(tokenString string) (*UnsubscribeClaims, error) {
 			result.GroupId = int(groupID)
 		}
 
-		g.Log().Debug(context.Background(), "JWT parsed successfully: %+v", result)
 		return result, nil
 	}
 

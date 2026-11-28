@@ -22,6 +22,7 @@ type GetUserGroupsReq struct {
 	g.Meta        `path:"/unsubscribe/user_group" method:"post" tags:"Unsubscribe" summary:"get user groups"`
 	Authorization string `json:"authorization" dc:"Authorization" in:"header"`
 	Email         string `json:"email" dc:"user email"`
+	Jwt           string `json:"jwt" dc:"Signed unsubscribe token"`
 }
 
 type GetUserGroupsRes struct {

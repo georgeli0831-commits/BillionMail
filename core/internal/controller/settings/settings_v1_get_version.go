@@ -2,6 +2,7 @@ package settings
 
 import (
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/public"
 	"context"
 	"github.com/gogf/gf/v2/frame/g"
@@ -16,6 +17,11 @@ func (c *ControllerV1) GetVersion(ctx context.Context, req *v1.GetVersionReq) (r
 	if suppression.Enabled() {
 		enabled := true
 		res.Data.OkwhipU1Enabled = &enabled
+	}
+
+	if unsubscribe.Enabled() {
+		enabled := true
+		res.Data.OkwhipU2Enabled = &enabled
 	}
 
 	res.SetSuccess(public.LangCtx(ctx, "Success"))

@@ -5,9 +5,9 @@ import (
 	"billionmail-core/internal/controller/subscribe_list"
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/batch_mail"
-	"billionmail-core/internal/service/contact_activity"
 	"billionmail-core/internal/service/domains"
-	"billionmail-core/internal/service/okwhip/webhook"
+	"billionmail-core/internal/service/okwhip/unsubscribe"
+	"billionmail-core/internal/service/okwhip/unsubscribe_contacts"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -22,14 +22,12 @@ import (
 func (c *ControllerV1) UnsubscribeNew(ctx context.Context, req *v1.UnsubscribeNewReq) (res *v1.UnsubscribeNewRes, err error) {
 	res = &v1.UnsubscribeNewRes{}
 
-	claims, err := batch_mail.ParseUnsubscribeJWT(req.Jwt)
+	claims, err := batch_mail.VerifyExistingUnsubscribeJWT(ctx, req.Jwt)
 	if err != nil {
+		markUnavailableUnsubscribe(ctx, err)
 		res.SetError(gerror.New(public.LangCtx(ctx, "Invalid token")))
 		return
 	}
-
-	g.Log().Info(ctx, "UnsubscribeNew request - Email: %s, Template: %d, Task: %d, GroupId: %d",
-		claims.Email, claims.TemplateId, claims.TaskId, claims.GroupId)
 
 	if claims.Email == "" {
 		res.SetError(gerror.New(public.LangCtx(ctx, "Email address is required")))
@@ -47,65 +45,39 @@ func (c *ControllerV1) UnsubscribeNew(ctx context.Context, req *v1.UnsubscribeNe
 		Where("id", claims.GroupId).
 		Scan(&groupInfo)
 	if err != nil {
-		g.Log().Error(ctx, "Failed to get group info: %v", err)
+		markUnavailableUnsubscribe(ctx, err)
 		res.SetError(gerror.New(public.LangCtx(ctx, "Failed to get group information")))
 		return
 	}
-
-	// Update contact activity when user accesses unsubscribe page (user interaction)
-	contact_activity.UpdateActivityByEmailAndGroup(claims.Email, claims.GroupId)
 
 	if groupInfo.Id == 0 {
 		res.SetError(gerror.New(public.LangCtx(ctx, "Group not found")))
 		return
 	}
 
+	changed := false
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-
-		if err := webhook.CaptureContactMutationTx(ctx, tx, tx.Model("bm_contacts").Where("email", claims.Email).Where("group_id", claims.GroupId), 0); err != nil {
+		mutation := func(ctx context.Context, tx gdb.TX, ref unsubscribe.Reference) error {
+			var updateErr error
+			changed, updateErr = unsubscribe_contacts.ApplyGroupsChanged(ctx, tx, claims.Email, []int64{int64(claims.GroupId)}, int64(claims.TemplateId), int64(claims.TaskId), !unsubscribe.Enabled())
+			return updateErr
+		}
+		if unsubscribe.Enabled() {
+			_, err := unsubscribe.ApplyLegacyTx(ctx, tx, unsubscribe.Reference{Recipient: claims.Email, GroupID: int64(claims.GroupId), TaskID: int64(claims.TaskId), APITemplateID: int64(claims.TemplateId), Provenance: "legacy"}, mutation)
 			return err
 		}
-
-		result, err := tx.Model("bm_contacts").
-			Where("email", claims.Email).
-			Where("group_id", claims.GroupId).
-			Data(g.Map{"active": 0}).
-			Update()
-
-		if err != nil {
-			g.Log().Error(ctx, "Failed to update contact status: %v", err)
-			return err
-		}
-
-		affected, _ := result.RowsAffected()
-		if affected == 0 {
-			g.Log().Warning(ctx, "No contact record found for email: %s in group: %d", claims.Email, claims.GroupId)
-		}
-
-		_, err = tx.Model("unsubscribe_records").InsertIgnore(g.Map{
-			"email":            claims.Email,
-			"group_id":         claims.GroupId,
-			"template_id":      claims.TemplateId,
-			"task_id":          claims.TaskId,
-			"unsubscribe_time": time.Now().Unix(),
-		})
-
-		if err != nil {
-			g.Log().Error(ctx, "Failed to record unsubscribe: %v", err)
-			return err
-		}
-
-		return nil
+		return mutation(ctx, tx, unsubscribe.Reference{})
 	})
 
 	if err != nil {
+		markUnavailableUnsubscribe(ctx, err)
 		res.SetError(gerror.New(public.LangCtx(ctx, "Failed to process unsubscribe request")))
 		return
 	}
 
 	hostUrl := domains.GetBaseURL()
 
-	if groupInfo.SendUnsubscribeEmail == 1 {
+	if groupInfo.SendUnsubscribeEmail == 1 && (!unsubscribe.Enabled() || changed) {
 		if groupInfo.UnsubscribeMailHtml == "" {
 			//groupInfo.UnsubscribeMailHtml, _ = readTemplateUnsubscribeFiles()
 			groupInfo.UnsubscribeMailHtml, _ = subscribe_list.GetDefaultTemplate(3)
@@ -122,9 +94,9 @@ func (c *ControllerV1) UnsubscribeNew(ctx context.Context, req *v1.UnsubscribeNe
 		}
 
 		gtimer.AddOnce(500*time.Millisecond, func() {
-			err = subscribe_list.SendMail(ctx, groupInfo.UnsubscribeMailHtml, claims.Email, groupInfo.UnsubscribeSubject, "")
-			if err != nil {
-				g.Log().Error(ctx, "Failed to send welcome email: {}", err)
+			sendErr := subscribe_list.SendMail(ctx, groupInfo.UnsubscribeMailHtml, claims.Email, groupInfo.UnsubscribeSubject, "")
+			if sendErr != nil {
+				g.Log().Warning(ctx, "Unsubscribe notice delivery failed")
 				return
 			}
 		})
