@@ -1,0 +1,33 @@
+// Okwhip modification, 2026-11-28: one production API binding inventory.
+package routes
+
+import (
+	"billionmail-core/internal/controller/abnormal_recipient"
+	"billionmail-core/internal/controller/askai"
+	"billionmail-core/internal/controller/batch_mail"
+	"billionmail-core/internal/controller/contact"
+	"billionmail-core/internal/controller/dockerapi"
+	"billionmail-core/internal/controller/domains"
+	"billionmail-core/internal/controller/email_template"
+	"billionmail-core/internal/controller/files"
+	"billionmail-core/internal/controller/languages"
+	"billionmail-core/internal/controller/mail_boxes"
+	"billionmail-core/internal/controller/mail_services"
+	okwhipController "billionmail-core/internal/controller/okwhip"
+	"billionmail-core/internal/controller/operation_log"
+	"billionmail-core/internal/controller/overview"
+	"billionmail-core/internal/controller/rbac"
+	"billionmail-core/internal/controller/relay"
+	"billionmail-core/internal/controller/settings"
+	"billionmail-core/internal/controller/subscribe_list"
+	"billionmail-core/internal/controller/tags"
+	"billionmail-core/internal/service/okwhip"
+)
+
+func Controllers() []interface{} {
+	controllers := []interface{}{rbac.NewV1(), domains.NewV1(), mail_boxes.NewV1(), overview.NewV1(), dockerapi.NewV1(), contact.NewV1(), email_template.NewV1(), batch_mail.NewV1(), files.NewV1(), abnormal_recipient.NewV1(), languages.NewV1(), mail_services.NewV1(), relay.NewV1(), settings.NewV1(), subscribe_list.NewV1(), operation_log.NewV1(), askai.NewV1(), tags.NewV1()}
+	if okwhip.Enabled() {
+		controllers = append(controllers, okwhipController.NewV1())
+	}
+	return controllers
+}

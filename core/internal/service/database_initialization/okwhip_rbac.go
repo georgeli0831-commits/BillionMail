@@ -1,0 +1,73 @@
+package database_initialization
+
+import (
+	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/public"
+	"billionmail-core/internal/service/rbac"
+	"context"
+	"fmt"
+	"github.com/gogf/gf/v2/database/gdb"
+)
+
+var bm4InitializationError error
+
+func recordBM4InitializationError(err error) {
+	if authz.Enabled() && err != nil && bm4InitializationError == nil {
+		bm4InitializationError = err
+	}
+}
+
+var bm4InitialCredentials authz.Credentials = func() (string, string, error) {
+	name, err := public.DockerEnv("ADMIN_USERNAME")
+	if err != nil {
+		return "", "", err
+	}
+	password, err := public.DockerEnv("ADMIN_PASSWORD")
+	return name, password, err
+}
+
+var bm4InitialAPIToken = func(admin authz.InitialAdmin) (string, error) {
+	token, _, err := rbac.JWT().GenerateApiToken(admin.ID, admin.Username, []string{"admin"})
+	return token, err
+}
+
+// This replaces the legacy administrator mutation before it can run. Fresh
+// credentials, bindings and token are committed together or all rolled back.
+func initializeBM4RBAC(ctx context.Context, db gdb.DB) error {
+	_, err := authz.Initialize(ctx, db, bm4InitialCredentials, func(ctx context.Context, tx gdb.TX, admin authz.InitialAdmin) error {
+		option, err := tx.GetOne(`SELECT value FROM bm_options WHERE name='API_TOKEN'`)
+		if err != nil {
+			return err
+		}
+		previous := ""
+		if !option.IsEmpty() {
+			previous = option["value"].String()
+			if previous != "" {
+				return nil
+			}
+		}
+
+		token, err := bm4InitialAPIToken(admin)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO bm_options(name,value) VALUES ('API_TOKEN',?) ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value WHERE bm_options.value=?`, token, previous)
+		return err
+	})
+	return err
+}
+
+// The caller returns this error before API startup. Legacy handlers stay func().
+func runRegisteredHandlers() error {
+	bm4InitializationError = nil
+	for _, handler := range registeredHandlers {
+		if handler != nil {
+			handler()
+		}
+		if bm4InitializationError != nil {
+			return fmt.Errorf("BM4 initialization failed: %w", bm4InitializationError)
+		}
+	}
+	registeredHandlers = registeredHandlers[:0]
+	return nil
+}

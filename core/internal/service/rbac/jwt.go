@@ -2,7 +2,7 @@ package rbac
 
 import (
 	"billionmail-core/internal/consts"
-	"billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -188,24 +188,8 @@ func (s *JWTService) IsTokenBlacklisted(token *JWTCustomClaims) bool {
 
 // JWTAuthMiddleware provides JWT authentication middleware
 func (s *JWTService) JWTAuthMiddleware(r *ghttp.Request) {
-	// Okwhip modification, 2026-11-28: shared send path still checks x-api-key/IP.
-	if okwhip.Enabled() && r.URL.Path == "/api/okwhip/v1/send_many" {
-		r.Middleware.Next()
-		return
-	}
-	// Skip authentication for login and refresh token endpoints
-	if r.URL.Path == "/api/login" ||
-		r.URL.Path == "/api/refresh-token" ||
-		r.URL.Path == "/api/unsubscribe/user_group" ||
-		r.URL.Path == "/api/get_validate_code" ||
-		r.URL.Path == "/api/unsubscribe" ||
-		r.URL.Path == "/api/unsubscribe_new" ||
-		r.URL.Path == "/api/languages/set" ||
-		r.URL.Path == "/api/languages/get" ||
-		r.URL.Path == "/api/batch_mail/api/send" ||
-		r.URL.Path == "/api/batch_mail/api/batch_send" ||
-		r.URL.Path == "/api/subscribe/submit" ||
-		r.URL.Path == "/api/subscribe/confirm" {
+	// Exact shared exemptions are opt-in; disabled mode keeps path compatibility.
+	if (authz.Enabled() && authz.Exempt(r.Method, r.URL.Path)) || (!authz.Enabled() && authz.LegacyExempt(r.URL.Path)) {
 		r.Middleware.Next()
 		return
 	}
@@ -219,6 +203,9 @@ func (s *JWTService) JWTAuthMiddleware(r *ghttp.Request) {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		resp.Msg = "no authorization"
+		if authz.Enabled() {
+			r.Response.WriteHeader(401)
+		}
 		r.Response.WriteJson(resp)
 		r.Exit()
 		return
@@ -229,6 +216,9 @@ func (s *JWTService) JWTAuthMiddleware(r *ghttp.Request) {
 	claims, err := s.ParseToken(tokenString)
 	if err != nil {
 		//resp.Msg = fmt.Sprintf("invalid token: %s", err.Error())
+		if authz.Enabled() {
+			r.Response.WriteHeader(401)
+		}
 		r.Response.WriteJson(resp)
 		r.Exit()
 		return
@@ -238,22 +228,29 @@ func (s *JWTService) JWTAuthMiddleware(r *ghttp.Request) {
 	r.SetCtxVar("accountId", claims.AccountId)
 	r.SetCtxVar("username", claims.Username)
 
-	// Retrieve roles from cache or database
-	cacheKey := fmt.Sprintf("ACCOUNT_ROLES_%d", claims.AccountId)
-	roles := public.GetCache(cacheKey)
-
-	if roles == nil {
-		roles, err = Account().GetAccountRoles(r.GetCtx(), claims.AccountId)
-		if err != nil {
-			resp.Msg = "failed to get account roles"
-			r.Response.WriteJson(resp)
+	if authz.Enabled() {
+		roles, loadErr := authz.ActiveRoles(r.GetCtx(), g.DB(), claims.AccountId)
+		if loadErr != nil {
+			r.Response.WriteHeader(401)
+			r.Response.WriteJson(g.Map{"code": 401, "msg": "account authorization unavailable"})
 			r.Exit()
 			return
 		}
-
-		public.SetCache(cacheKey, roles, 20)
-	} else {
 		r.SetCtxVar("roles", roles)
+	} else {
+		cacheKey := fmt.Sprintf("ACCOUNT_ROLES_%d", claims.AccountId)
+		roles := public.GetCache(cacheKey)
+		if roles == nil {
+			roles, err = Account().GetAccountRoles(r.GetCtx(), claims.AccountId)
+			if err != nil {
+				resp.Msg = "failed to get account roles"
+				r.Response.WriteJson(resp)
+				r.Exit()
+				return
+			}
+			public.SetCache(cacheKey, roles, 20)
+		}
+		r.SetCtxVar("roles", legacyRoleNames(roles))
 	}
 
 	// Update Session

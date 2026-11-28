@@ -2,6 +2,7 @@ package database_initialization
 
 import (
 	"billionmail-core/internal/model"
+	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/rbac"
 	"context"
@@ -77,9 +78,15 @@ func init() {
 		for _, sql := range rbacSQLList {
 			_, err := g.DB().Exec(context.Background(), sql)
 			if err != nil {
+				recordBM4InitializationError(err)
 				g.Log().Error(context.Background(), "Failed to execute RBAC SQL:", err, sql)
 				return
 			}
+		}
+
+		if authz.Enabled() {
+			recordBM4InitializationError(initializeBM4RBAC(context.Background(), g.DB()))
+			return
 		}
 
 		// Get Admin Username and Password from docker environment variables
