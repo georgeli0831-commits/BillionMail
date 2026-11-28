@@ -3,6 +3,7 @@ package batch_mail
 import (
 	"billionmail-core/internal/service/contact"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"strings"
@@ -133,7 +134,11 @@ func (c *ControllerV1) ApiMailBatchSend(ctx context.Context, req *v1.ApiMailBatc
 		if end > len(batchData) {
 			end = len(batchData)
 		}
-		_, err = g.DB().Model("api_mail_logs").Batch(batchSize).Insert(batchData[i:end])
+		if webhook.Enabled() {
+			err = webhook.QueueAPILogs(ctx, g.DB(), batchData[i:end])
+		} else {
+			_, err = g.DB().Model("api_mail_logs").Batch(batchSize).Insert(batchData[i:end])
+		}
 		if err != nil {
 			res.Code = 1005
 			res.SetError(gerror.New(public.LangCtx(ctx, "Failed to record email log: {}", err.Error())))

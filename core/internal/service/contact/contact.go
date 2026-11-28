@@ -3,6 +3,7 @@ package contact
 import (
 	v1 "billionmail-core/api/contact/v1"
 	"billionmail-core/internal/model/entity"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -458,7 +459,11 @@ func BatchCreateContactsWithOverwrite(ctx context.Context, contacts []*entity.Co
 				}
 
 				var existingContacts []*entity.Contact
-				err := tx.Model("bm_contacts").
+				model := tx.Model("bm_contacts")
+				if webhook.Enabled() {
+					model = model.Order("id").LockUpdate()
+				}
+				err := model.
 					WhereIn("email", emails).
 					Where("group_id", groupId).
 					Scan(&existingContacts)
@@ -470,6 +475,10 @@ func BatchCreateContactsWithOverwrite(ctx context.Context, contacts []*entity.Co
 					newContact := emailMap[existing.Email]
 					if newContact == nil {
 						continue
+					}
+
+					if err := webhook.CaptureUnsubscribeTx(ctx, tx, int64(existing.Id), existing.Active, newContact.Active, time.Now().UTC()); err != nil {
+						return err
 					}
 
 					updateData := g.Map{

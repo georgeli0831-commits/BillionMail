@@ -2,6 +2,7 @@ package maillog_stat
 
 import (
 	"billionmail-core/internal/consts"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"errors"
@@ -646,7 +647,17 @@ func (ms *MaillogStat) AnalysisAndSaveToDatabase(ctx context.Context) error {
 		return err
 	}
 
+	store := webhook.Store{DB: g.DB()}
+	return ms.saveAnalysis(ctx, recordChan, store.CaptureLogBatch)
+}
+
+// saveAnalysis persists every BM2 observation before the legacy latest-state collapse.
+func (ms *MaillogStat) saveAnalysis(ctx context.Context, recordChan <-chan MailRecorfContract, capture func(context.Context, []webhook.DeliveryObservation, []webhook.MessageMapping) error) error {
+	var err error
 	lastMaillogTime := GetLastMaillogTimeMillis()
+	bm2 := webhook.Enabled()
+	var observations []webhook.DeliveryObservation
+	var mappings []webhook.MessageMapping
 	sendRecords := make([]*MailSendRecord, 0, 256)
 	receiveRecords := make([]*MailReceiveRecord, 0, 256)
 	messageIDRecords := make([]*MailMessageID, 0, 256)
@@ -670,6 +681,9 @@ func (ms *MaillogStat) AnalysisAndSaveToDatabase(ctx context.Context) error {
 
 		switch r := record.(type) {
 		case *MailSendRecord:
+			if bm2 && (r.Status == "sent" || r.Status == "deferred" || r.Status == "bounced") {
+				observations = append(observations, webhook.DeliveryObservation{QueueID: r.PostfixMessageID, Status: r.Status, Recipient: r.Recipient, DSNStatus: public.SanitizeUTF8(r.Dsn), Diagnostic: public.SanitizeUTF8(r.Description), OccurredAt: time.UnixMilli(r.LogTimeMillis).UTC()})
+			}
 			if _, ok := existsPostfixMessageIdsForSends[r.GetPostfixMessageID()]; ok {
 				continue
 			}
@@ -692,6 +706,9 @@ func (ms *MaillogStat) AnalysisAndSaveToDatabase(ctx context.Context) error {
 		case *MailRemoved:
 			removedRecords = append(removedRecords, r)
 		case *MailMessageID:
+			if bm2 {
+				mappings = append(mappings, webhook.MessageMapping{QueueID: r.PostfixMessageID, MessageID: r.MessageID})
+			}
 			messageIDRecords = append(messageIDRecords, r)
 		case *MailDeferredRecord:
 			r.Description = public.SanitizeUTF8(r.Description)
@@ -700,6 +717,12 @@ func (ms *MaillogStat) AnalysisAndSaveToDatabase(ctx context.Context) error {
 			deferredRecords = append(deferredRecords, r)
 		default:
 			continue
+		}
+	}
+
+	if bm2 {
+		if err := capture(ctx, observations, mappings); err != nil {
+			return fmt.Errorf("capture webhook source: %w", err)
 		}
 	}
 

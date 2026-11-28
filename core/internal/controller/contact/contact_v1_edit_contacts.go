@@ -3,6 +3,7 @@ package contact
 import (
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/service/contact"
+	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
 	"encoding/json"
@@ -96,6 +97,9 @@ func (c *ControllerV1) EditContacts(ctx context.Context, req *v1.EditContactsReq
 
 		// 3. If group relations need to be updatedrelations need to be updated
 		if len(req.GroupIds) > 0 {
+			if webhook.Enabled() {
+				return webhook.ReplaceContactGroupsTx(ctx, tx, req.Emails, req.GroupIds, req.Active, finalAttribs, existingContact.Status)
+			}
 			// Delete old contact recordsd contact records
 			_, err := g.DB().Model("bm_contacts").
 				Where("email", req.Emails).

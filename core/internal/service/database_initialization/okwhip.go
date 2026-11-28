@@ -16,7 +16,7 @@ func init() {
 		ctx := context.Background()
 		for _, statement := range okwhip.SchemaStatements() {
 			if _, err := g.DB().Exec(ctx, statement); err != nil {
-				g.Log().Error(ctx, "BM1 schema initialization failed:", err)
+				recordInitializationError("BM1", err)
 				return
 			}
 		}

@@ -33,7 +33,7 @@ func recordBM1Log(ctx context.Context, apiTemplate *entity.ApiTemplates, req *v1
 	defer sender.Close()
 	messageID := strings.Trim(sender.GenerateMessageID(), "<>")
 	return okwhip.Enqueue(ctx, okwhip.PostgresStore{DB: g.DB()}, okwhip.QueueMessage{
-		APIID: apiTemplate.Id, KeyFingerprint: okwhip.KeyFingerprint(req.ApiKey), Recipient: req.Recipient,
+		APIID: apiTemplate.Id, GroupID: apiTemplate.GroupId, KeyFingerprint: okwhip.KeyFingerprint(req.ApiKey), Recipient: req.Recipient,
 		Addresser: req.Addresser, Attribs: req.Attribs, ExternalID: externalID,
 		MessageID: messageID, Now: time.Now(),
 	})
