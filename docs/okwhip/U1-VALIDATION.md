@@ -103,16 +103,17 @@ required future Codex/Claude two-client MCP takeover.
 
 ## Final source and original-image proof
 
-Source `1af174692d783861dc41041e6626ba105023c774` is clean and contains the
-reviewed Chinese-console main line (`6d4aba3f`). The alignment merge preserves
-exactly the already-tested source tree; only ancestry changed. Application
+Source `4b06d3df8d4c9c2814e5debee7c88eff7de39716` is clean and contains the
+reviewed Chinese-console main line (`6d4aba3f`). The earlier alignment merge
+changed ancestry only; the final recipient-error correction then passed the
+independent race review and the full 249-event suite. Application
 source/documentation pass diff whitespace checks; generated vendor assets retain
 their emitted license/CSS whitespace.
 
 The unchanged `Dockerfiles/core/Dockerfile` builds Linux ARM64 image
-`sha256:82873ced6a9cf7e67afeca2194c950d87819e0d9227ffac6cbfff1095aafa87d`.
+`sha256:d5b7942d080710b95bf3de51259e89a3439f2e95fda95e90fe4b5369e8a1ebe9`.
 The built binary and image-extracted binary both hash to
-`b84ffe641d558e580e25f2e6269c7efe518521f7d29551afcac6dd3f36d34c27`.
+`b8c933fa269ca3c5da489e8bd5b9c3df5314fb5365de7b7451f483f4d17c63ac`.
 The image was never started. Its temporary extraction container and build stage
 were removed. [Machine proof](../qa/u1/image-result.json).
 
