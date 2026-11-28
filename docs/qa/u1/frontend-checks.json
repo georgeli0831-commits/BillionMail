@@ -1,6 +1,9 @@
 {
   "production_build": {
-    "exit": 0
+    "exit": 0,
+    "checked_in_asset_files": 248,
+    "assets_equal": true,
+    "no_synthetic_preview_markers": true
   },
   "fixture_build": {
     "exit": 0

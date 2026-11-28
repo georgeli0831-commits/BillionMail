@@ -89,3 +89,25 @@ overrides were reset and temporary Chrome tabs closed.
 The preview proves UI behavior only; real PG/HTTP permission and dispatch tests
 are separate evidence. Neither is a claim of production deployment or the
 required future Codex/Claude two-client MCP takeover.
+
+
+## Final source and original-image proof
+
+Source `1af174692d783861dc41041e6626ba105023c774` is clean and contains the
+reviewed Chinese-console main line (`6d4aba3f`). The alignment merge preserves
+exactly the already-tested source tree; only ancestry changed. Application
+source/documentation pass diff whitespace checks; generated vendor assets retain
+their emitted license/CSS whitespace.
+
+The unchanged `Dockerfiles/core/Dockerfile` builds Linux ARM64 image
+`sha256:82873ced6a9cf7e67afeca2194c950d87819e0d9227ffac6cbfff1095aafa87d`.
+The built binary and image-extracted binary both hash to
+`b84ffe641d558e580e25f2e6269c7efe518521f7d29551afcac6dd3f36d34c27`.
+The image was never started. Its temporary extraction container and build stage
+were removed. [Machine proof](../qa/u1/image-result.json).
+
+All 248 production asset files match the normal frontend build byte for byte;
+no preview origin, synthetic token or synthetic version marker is bundled.
+The subsequent delivery commit adds only this proof and its metadata. The shared
+local PG fixture is retained until review is complete; the visible preview is a
+separate loopback-only process with synthetic memory data.
