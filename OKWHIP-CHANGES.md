@@ -14,3 +14,12 @@ The upstream AGPL-3.0 licence and copyright notices remain unchanged.
   `GfMd5Short` timestamp/random formats and one task-status log format.
 
 These baseline fixes are separable from BM1 and must be reviewed first.
+
+## 2026-11-28 — BM0.1 API-template group opt-outs
+
+- Reject an existing contact with `active = 0` in `AddContactToGroup`.
+  This check is unconditional and applies to both API send entry points.
+- Preserve group-local opt-outs, other active values and the existing batch
+  behavior: skip opted-out items, reject an all-skipped batch, queue valid items.
+- Add isolated helper tests and a local PostgreSQL/HTTP regression fixture.
+  No mail transport is started. See `docs/okwhip/BM0.1-VALIDATION.md`.

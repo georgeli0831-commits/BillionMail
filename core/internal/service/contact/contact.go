@@ -556,6 +556,10 @@ func AddContactToGroup(ctx context.Context, email string, groupId int) (*entity.
 
 	// If contact already exists, return it
 	if existingContact.Id > 0 {
+		// BM0.1: honor group opt-outs on both API send entry points.
+		if existingContact.Active == 0 {
+			return nil, fmt.Errorf("the recipient has unsubscribed from the current group and cannot send")
+		}
 		return &existingContact, nil
 	}
 
