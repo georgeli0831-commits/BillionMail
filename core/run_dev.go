@@ -1,3 +1,6 @@
+//go:build ignore
+
+// Okwhip baseline build fix, 2026-11-28: run explicitly with go run run_dev.go.
 package main
 
 import (
