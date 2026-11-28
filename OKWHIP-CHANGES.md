@@ -23,3 +23,26 @@ These baseline fixes are separable from BM1 and must be reviewed first.
   behavior: skip opted-out items, reject an all-skipped batch, queue valid items.
 - Add isolated helper tests and a local PostgreSQL/HTTP regression fixture.
   No mail transport is started. See `docs/okwhip/BM0.1-VALIDATION.md`.
+
+## 2026-11-28 — BM1 opt-in send identifiers and per-recipient API
+
+- Add `BILLIONMAIL_OKWHIP_BM1_ENABLED`; only literal `true` enables BM1.
+  Missing, empty and other values retain upstream API behavior.
+- Enabled single sends return queue-log/message identifiers and an optional
+  caller external identifier. A seven-day, API-key-fingerprint-scoped transaction
+  lock prevents concurrent duplicate queue insertion; duplicate code is `1006`.
+- Add `/api/okwhip/v1/send_many` with 1–100 validated recipient-specific items.
+  Every item uses the existing single-send authentication, IP and contact path.
+  A contact/group creation conflict may re-read that contact helper once before
+  queueing; no queue or mail transport is retried.
+- Add an opt-in nullable `api_mail_logs.external_id` column/index and
+  `okwhip_send_ids` table through database initialization. Raw API keys are not
+  stored in the idempotency table. No mail transport, webhook, read-key or UI
+  feature is introduced.
+- Add synthetic unit, real PostgreSQL concurrency/rollback, and loopback HTTP
+  regression/contract tests. No actual email is sent by those tests.
+
+Upstream feature hooks: the single-send request definition and controller,
+API route registration, and the JWT exemption list. New code resides in the
+`okwhip` packages, a new database-initialization file and queue helper/tests.
+Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.

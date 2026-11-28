@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/contact"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip"
 	"billionmail-core/internal/service/public"
 	"context"
 	"database/sql"
@@ -18,7 +19,14 @@ import (
 )
 
 func (c *ControllerV1) ApiMailSend(ctx context.Context, req *v1.ApiMailSendReq) (res *v1.ApiMailSendRes, err error) {
+	return SendSingle(ctx, req)
+}
+
+// Okwhip modification, 2026-11-28: send_many reuses this exact authenticated path.
+func SendSingle(ctx context.Context, req *v1.ApiMailSendReq) (res *v1.ApiMailSendRes, err error) {
 	res = &v1.ApiMailSendRes{}
+	bm1 := okwhip.Enabled()
+	externalID := ""
 	clientIP := g.RequestFromCtx(ctx).GetClientIp()
 	// 1. check API Key
 	apiTemplate, err := getApiTemplateByKey(ctx, req.ApiKey, clientIP)
@@ -61,11 +69,47 @@ func (c *ControllerV1) ApiMailSend(ctx context.Context, req *v1.ApiMailSendReq) 
 		res.SetError(gerror.New(public.LangCtx(ctx, "Invalid recipient")))
 		return res, nil
 	}
+	if bm1 {
+		var valid bool
+		if req.ExternalID != nil {
+			externalID, valid = req.ExternalID.(string)
+			if !valid {
+				res.Code = 1003
+				res.SetError(errors.New("external_id must be a string or null"))
+				return res, nil
+			}
+		}
+		if err := okwhip.ValidateExternalID(externalID, req.ExternalID != nil); err != nil {
+			res.Code = 1003
+			res.SetError(err)
+			return res, nil
+		}
+		if externalID != "" {
+			ids, found, lookupErr := (okwhip.PostgresStore{DB: g.DB()}).Find(ctx, okwhip.KeyFingerprint(req.ApiKey), externalID, time.Now().Add(-okwhip.IdempotencyWindow))
+			if lookupErr != nil {
+				res.Code = 1005
+				res.SetError(errors.New("Failed to check external_id"))
+				return res, nil
+			}
+			if found {
+				res.Code, res.Data = 1006, ids
+				res.SetError(errors.New("duplicate external_id"))
+				return res, nil
+			}
+		}
+	}
 
 	// 4. process contact and group
 	if apiTemplate.GroupId > 0 {
 		// Add to the specified existing group
-		_, err = contact.AddContactToGroup(ctx, req.Recipient, apiTemplate.GroupId)
+		var processed *entity.Contact
+		processed, err = contact.AddContactToGroup(ctx, req.Recipient, apiTemplate.GroupId)
+		if bm1 && concurrentContactCreation(err) {
+			processed, err = contact.AddContactToGroup(ctx, req.Recipient, apiTemplate.GroupId)
+		}
+		if bm1 && err == nil && processed != nil && processed.Active == 0 {
+			err = errors.New("the recipient has unsubscribed from the current group and cannot send")
+		}
 		if err != nil {
 			g.Log().Warningf(ctx, "Failed to add contact %s to group %d: %v", req.Recipient, apiTemplate.GroupId, err)
 			res.Code = 1003
@@ -75,6 +119,9 @@ func (c *ControllerV1) ApiMailSend(ctx context.Context, req *v1.ApiMailSendReq) 
 	} else {
 		// Use the old logic to create an API-specific group
 		_, err = ensureContactAndGroup(ctx, req.Recipient, apiTemplate.Id)
+		if bm1 && concurrentContactCreation(err) {
+			_, err = ensureContactAndGroup(ctx, req.Recipient, apiTemplate.Id)
+		}
 		if err != nil {
 			g.Log().Warningf(ctx, "Failed to ensure contact and group for %s with API ID %d: %v", req.Recipient, apiTemplate.Id, err)
 			res.Code = 1003
@@ -89,7 +136,21 @@ func (c *ControllerV1) ApiMailSend(ctx context.Context, req *v1.ApiMailSendReq) 
 	}
 
 	// 6. Join the sender queue
-	err = recordApiMailLog(ctx, apiTemplate, req.Recipient, req.Addresser, req.Attribs)
+	if bm1 {
+		var ids okwhip.Identifiers
+		var duplicate bool
+		ids, duplicate, err = recordBM1Log(ctx, apiTemplate, req, externalID)
+		if err == nil {
+			res.Data = ids
+			if duplicate {
+				res.Code = 1006
+				res.SetError(errors.New("duplicate external_id"))
+				return res, nil
+			}
+		}
+	} else {
+		err = recordApiMailLog(ctx, apiTemplate, req.Recipient, req.Addresser, req.Attribs)
+	}
 	if err != nil {
 		res.Code = 1005
 		res.SetError(gerror.New(public.LangCtx(ctx, "Failed to record email log: {}", err.Error())))
