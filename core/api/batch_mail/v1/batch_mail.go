@@ -161,7 +161,8 @@ type CreateTaskReq struct {
 type CreateTaskRes struct {
 	api_v1.StandardRes
 	Data struct {
-		Id int `json:"id" dc:"task id"`
+		Id           int  `json:"id" dc:"task id"`
+		SkippedCount *int `json:"skipped_count,omitempty" dc:"U1 invalid addresses skipped after group/tag selection; absent when U1 is disabled"`
 	} `json:"data"`
 }
 

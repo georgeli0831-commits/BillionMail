@@ -431,8 +431,14 @@ func GetFilteredContacts(ctx context.Context, filter ContactFilter) ([]*entity.C
 
 // ============= business logic combination =============
 
-func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addType int) (int, error) {
+type CreateTaskResult struct {
+	ID                  int
+	SkippedInvalidCount int
+}
+
+func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addType int) (CreateTaskResult, error) {
 	var taskId int
+	var skippedInvalidCount int
 	var err error
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if err := suppression.AcquireTx(ctx, tx); err != nil {
@@ -518,16 +524,21 @@ func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addTyp
 			}
 			if suppression.Enabled() {
 				if _, err := suppression.Normalize("email", contact.Email); err != nil {
-					return &suppression.RecipientError{Recipient: contact.Email, Reason: err.Error()}
+					skippedInvalidCount++
+					continue
 				}
 			}
 			if e := gvalid.New().Rules("email").Data(contact.Email).Run(ctx); e != nil {
+				skippedInvalidCount++
 				g.Log().Debug(ctx, "Skip erroneous email addresses:", contact.Email, " Error:", e)
 				continue
 			}
 			filteredContacts = append(filteredContacts, contact)
 		}
 		if len(filteredContacts) == 0 {
+			if suppression.Enabled() && skippedInvalidCount > 0 {
+				return &suppression.RecipientError{Reason: public.LangCtx(ctx, "No valid contacts remain after skipping invalid addresses")}
+			}
 			return gerror.New(public.LangCtx(ctx, "No valid contacts found after filtering"))
 		}
 
@@ -554,10 +565,10 @@ func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addTyp
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return CreateTaskResult{}, err
 	}
 
-	return taskId, nil
+	return CreateTaskResult{ID: taskId, SkippedInvalidCount: skippedInvalidCount}, nil
 }
 
 // GetTaskInfo get task info
