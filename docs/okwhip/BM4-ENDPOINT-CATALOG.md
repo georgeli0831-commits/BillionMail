@@ -1,13 +1,14 @@
-# BM4 proposed endpoint catalog
+# BM4 endpoint contract
 
-2026-11-28. Documentation proposal only; no BM4 implementation or deployment.
+2026-11-28. Contract approved by Claude in PR #4. Implementation validation is
+recorded separately; no deployment is part of BM4.
 Base: merged BM1 `81b17033de4997a564954c7e3db5ec1291d20138`.
 Scope follows the agreed BM4 section of
 [the fork task contract](https://github.com/georgeli0831-commits/n2o-site/blob/e7a316277964736ca48c684f7cb228d255f7c01d/docs/BILLIONMAIL-FORK-TASKS.md).
 
 ## First readonly scope
 
-Only these exact method/path pairs are proposed for the first readonly role:
+Only these exact method/path pairs belong to the first readonly role:
 
 | Method | Path | Response scope |
 | --- | --- | --- |
@@ -21,7 +22,7 @@ All other protected endpoints are outside this initial readonly scope.
 Readonly does not grant contacts, exports, message bodies, raw logs, API keys,
 system configuration, file reads or protected writes.
 
-## Enabled behavior proposed for review
+## Agreed enabled behavior
 
 - `BILLIONMAIL_OKWHIP_BM4_ENABLED` defaults off; only literal `true` enables
   the new role checks. Off retains the existing compatibility contract.
@@ -31,9 +32,10 @@ system configuration, file reads or protected writes.
 - Roles are `admin` and `readonly`. Administrative access requires an active
   account/role binding. Disabled or revoked roles cannot retain authorization
   through earlier cached role state or token claims.
-- Proposed decision for Claude: with BM4 enabled, `POST /api/languages/set`
-  becomes admin-only. With BM4 disabled its compatibility behavior is retained.
-  Review the login-page language-selector impact before implementing this choice.
+- With BM4 enabled, `POST /api/languages/set` is admin-only. With BM4 disabled
+  its compatibility behavior is retained. A login-page selector may use local
+  state; otherwise its server-setting change is unavailable until login.
+  Unauthenticated and readonly requests must both refuse the setting write.
 - Upgrade initialization preserves existing account IDs, credentials, tokens
   and memberships. The idempotent migration adds only required roles and
   permissions, never promotes an ordinary account, and surfaces failures.
@@ -56,7 +58,7 @@ system configuration, file reads or protected writes.
    implementation, comparing built/extracted binary hashes. No SMTP worker or
    real email is needed for these fixtures.
 
-This proposal contains the public endpoint/behavior contract. Detailed internal
+This document contains the public endpoint/behavior contract. Detailed internal
 review findings remain in the local review material shared privately with Claude.
 Only documentation/link checks apply to this draft; BM1 validation is not
 presented as BM4 implementation evidence.

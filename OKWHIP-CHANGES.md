@@ -46,3 +46,20 @@ Upstream feature hooks: the single-send request definition and controller,
 API route registration, and the JWT exemption list. New code resides in the
 `okwhip` packages, a new database-initialization file and queue helper/tests.
 Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
+
+
+## 2026-11-28 — BM4 opt-in API roles and startup preservation
+
+- Add default-off `BILLIONMAIL_OKWHIP_BM4_ENABLED`, a shared exact public catalog,
+  and role checks for registered protected APIs. Administrator and readonly roles
+  use active database authority; readonly is limited to three aggregate reads.
+- Normalize role context on cold/warm requests and keep disabled response
+  compatibility. Enabled language-setting writes require administrator access.
+- Preserve existing administrator identities, credentials, tokens and memberships
+  during the idempotent migration. Fresh administrator/token creation is atomic;
+  initialization failure reaches the startup caller.
+- Propagate IP-whitelist query errors through existing `1002` handling without a
+  feature flag; retain empty-list behavior and the shared send path.
+- Add synthetic actual-middleware, PostgreSQL, route-table and refusal tests.
+  No real mail transport or deployment is part of the change. Configuration,
+  scope, upstream hooks and validation limits are in `docs/okwhip/BM4.md`.

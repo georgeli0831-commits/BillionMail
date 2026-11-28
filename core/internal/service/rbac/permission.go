@@ -110,8 +110,11 @@ func (s *permissionService) Delete(ctx context.Context, permissionId int64) erro
 // Check checks permission for an account
 func (s *permissionService) Check(ctx context.Context, accountId int64, module, action, resource string) (bool, error) {
 	count, err := g.DB().Model("permission").
-		LeftJoin("role_permission", "permission.id=role_permission.permission_id").
+		LeftJoin("role_permission", "permission.permission_id=role_permission.permission_id").
 		LeftJoin("account_role", "role_permission.role_id=account_role.role_id").
+		LeftJoin("role", "role_permission.role_id=role.role_id").
+		LeftJoin("account", "account_role.account_id=account.account_id").
+		Where("permission.status = 1 AND role.status = 1 AND account.status = 1").
 		Where("account_role.account_id = ?", accountId).
 		Where("permission.module = ?", module).
 		Where("permission.action = ?", action).

@@ -1,15 +1,13 @@
 package middlewares
 
 import (
-	"billionmail-core/internal/service/public"
+	"billionmail-core/internal/service/okwhip/authz"
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/text/gregex"
-	"github.com/gogf/gf/v2/util/gconv"
 
 	"billionmail-core/internal/service/rbac"
 )
@@ -53,76 +51,60 @@ func PathToRouteInfo(path string) (module, action, resource string) {
 // RBACMiddleware handles permission verification for HTTP requests
 type RBACMiddleware struct {
 	PermissionService rbac.IPermission
+	Catalog           authz.Catalog
 }
 
 // NewRBACMiddleware creates a new RBACMiddleware
-func NewRBACMiddleware() *RBACMiddleware {
+func NewRBACMiddleware(catalogs ...authz.Catalog) *RBACMiddleware {
+	catalog := authz.Catalog{}
+	if len(catalogs) > 0 {
+		catalog = catalogs[0]
+	}
 	return &RBACMiddleware{
 		PermissionService: rbac.Permission(),
+		Catalog:           catalog,
 	}
 }
 
 // PermissionCheck checks if the current user has the required permission
 func (m *RBACMiddleware) PermissionCheck(r *ghttp.Request) {
-	// Skip permission check for authentication-related routes
-	if r.URL.Path == "/api/v1/login" ||
-		r.URL.Path == "/api/v1/refresh-token" {
+	if !authz.Enabled() {
 		r.Middleware.Next()
 		return
 	}
-
-	// Extract account ID from context
-	accountIdVar := r.GetCtxVar("accountId")
-	if accountIdVar == nil {
-		r.Response.WriteJson(public.CodeMap[401])
-		r.Exit()
+	if authz.Exempt(r.Method, r.URL.Path) {
+		r.Middleware.Next()
 		return
 	}
-	accountId := gconv.Int64(accountIdVar)
-
-	// Get roles from context
+	deny := func() {
+		r.Response.WriteHeader(403)
+		r.Response.WriteJson(g.Map{"code": 403, "msg": "Insufficient permissions"})
+		r.Exit()
+	}
+	if !m.Catalog.Contains(r.Method, r.URL.Path) {
+		deny()
+		return
+	}
+	accountID := r.GetCtxVar("accountId").Int64()
 	roles := r.GetCtxVar("roles", []string{}).Strings()
-
-	// Check for admin role (has all permissions)
-	for _, role := range roles {
-		if role == "admin" {
-			r.Middleware.Next()
-			return
-		}
+	if accountID <= 0 {
+		deny()
+		return
 	}
-
-	// Extract module, action, and resource from request path
-	module, action, resource := PathToRouteInfo(r.URL.Path)
-
-	// If we couldn't determine the module, action, or resource, log it and allow the request
-	if module == "" || action == "" || resource == "" {
-		g.Log().Warning(context.Background(),
-			fmt.Sprintf("Could not determine permission components for path: %s, allowing access", r.URL.Path))
+	if authz.HasRole(roles, "admin") {
 		r.Middleware.Next()
 		return
 	}
-
-	// Check if user has the required permission
-	hasPermission, err := m.PermissionService.Check(r.GetCtx(), accountId, module, action, resource)
-	if err != nil {
-		g.Log().Error(r.GetCtx(), "Permission check error:", err)
-		r.Response.WriteJson(g.Map{
-			"code": 500,
-			"msg":  "Error checking permissions",
-		})
-		r.Exit()
+	if !authz.HasRole(roles, "readonly") || !authz.IsReadonly(r.Method, r.URL.Path) {
+		deny()
 		return
 	}
-
-	if !hasPermission {
-		r.Response.WriteJson(g.Map{
-			"code": 403,
-			"msg":  "Insufficient permissions",
-		})
-		r.Exit()
+	module, action, resource := authz.Permission(authz.Endpoint{Method: r.Method, Path: r.URL.Path})
+	allowed, err := m.PermissionService.Check(r.GetCtx(), accountID, module, action, resource)
+	if err != nil || !allowed {
+		deny()
 		return
 	}
-
 	r.Middleware.Next()
 }
 

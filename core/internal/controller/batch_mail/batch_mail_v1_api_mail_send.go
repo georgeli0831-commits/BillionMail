@@ -208,7 +208,10 @@ func CheckClientIP(ctx context.Context, Id int, clientIP string) error {
 
 	ipcount, err := g.DB().Model("api_ip_whitelist").
 		Where("api_id", Id).Count()
-	if err == nil && ipcount > 0 {
+	if err != nil {
+		return err
+	}
+	if ipcount > 0 {
 
 		count, err := g.DB().Model("api_ip_whitelist").
 			Where("api_id", Id).

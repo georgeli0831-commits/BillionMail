@@ -2,32 +2,14 @@ package cmd
 
 import (
 	"billionmail-core/internal/consts"
-	"billionmail-core/internal/controller/abnormal_recipient"
-	"billionmail-core/internal/controller/askai"
-	"billionmail-core/internal/controller/batch_mail"
 	"billionmail-core/internal/controller/campaign"
-	"billionmail-core/internal/controller/contact"
-	"billionmail-core/internal/controller/dockerapi"
-	"billionmail-core/internal/controller/domains"
-	"billionmail-core/internal/controller/email_template"
-	"billionmail-core/internal/controller/files"
-	"billionmail-core/internal/controller/languages"
-	"billionmail-core/internal/controller/mail_boxes"
-	"billionmail-core/internal/controller/mail_services"
 	"billionmail-core/internal/controller/middleware"
-	okwhipController "billionmail-core/internal/controller/okwhip"
-	"billionmail-core/internal/controller/operation_log"
-	"billionmail-core/internal/controller/overview"
-	"billionmail-core/internal/controller/rbac"
-	"billionmail-core/internal/controller/relay"
-	"billionmail-core/internal/controller/settings"
-	"billionmail-core/internal/controller/subscribe_list"
-	"billionmail-core/internal/controller/tags"
 	"billionmail-core/internal/service/database_initialization"
 	docker "billionmail-core/internal/service/dockerapi"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/middlewares"
-	okwhipService "billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
 	rbac2 "billionmail-core/internal/service/rbac"
@@ -223,6 +205,14 @@ var (
 				)
 			})
 
+			apiControllers := routes.Controllers()
+			var apiCatalog authz.Catalog
+			if authz.Enabled() {
+				apiCatalog, err = authz.FromControllers(apiControllers...)
+				if err != nil {
+					return err
+				}
+			}
 			// Register Apis
 			s.Group("/api", func(group *ghttp.RouterGroup) {
 				// Add CORS middleware
@@ -238,37 +228,14 @@ var (
 				group.Middleware(rbac2.JWT().JWTAuthMiddleware)
 
 				// Add RBAC middleware
-				// group.Middleware(middlewares.NewRBACMiddleware().PermissionCheck)
+				group.Middleware(middlewares.NewRBACMiddleware(apiCatalog).PermissionCheck)
 
 				// group.Middleware(ghttp.MiddlewareHandlerResponse)
 
 				// Add response middleware
 				group.Middleware(middlewares.HandleApiResponse)
 
-				group.Bind(
-					rbac.NewV1(),
-					domains.NewV1(),
-					mail_boxes.NewV1(),
-					overview.NewV1(),
-					dockerapi.NewV1(),
-					contact.NewV1(),
-					email_template.NewV1(),
-					batch_mail.NewV1(),
-					files.NewV1(),
-					abnormal_recipient.NewV1(),
-					languages.NewV1(),
-					mail_services.NewV1(),
-					relay.NewV1(),
-					settings.NewV1(),
-					subscribe_list.NewV1(),
-					operation_log.NewV1(),
-					askai.NewV1(),
-					tags.NewV1(),
-				)
-				// Okwhip modification, 2026-11-28: no BM1 endpoint when disabled.
-				if okwhipService.Enabled() {
-					group.Bind(okwhipController.NewV1())
-				}
+				group.Bind(apiControllers...)
 			})
 
 			// Add PHP-FPM middleware

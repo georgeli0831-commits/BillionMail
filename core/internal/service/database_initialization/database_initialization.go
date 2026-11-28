@@ -61,17 +61,7 @@ func InitDatabase() (err error) {
 		return fmt.Errorf("database connection test failed after 10 attempts")
 	}
 
-	// Execute registered handlers
-	for _, handler := range registeredHandlers {
-		if handler != nil {
-			handler()
-		}
-	}
-
-	// Empty the registered handlers
-	registeredHandlers = registeredHandlers[:0]
-
-	return nil
+	return runRegisteredHandlers()
 }
 
 // registerHandler registers a handler for the database initialization
