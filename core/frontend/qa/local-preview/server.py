@@ -21,6 +21,7 @@ POLICY = ("default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
 class PreviewServer(ThreadingHTTPServer):
     daemon_threads = True
     language = 'zh'
+    u1_preview = None
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
@@ -64,6 +65,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 
     def api(self, params):
         path = urlsplit(self.path).path
+        if self.server.u1_preview is not None:
+            result = self.server.u1_preview.api(self.command, path, params,
+                                                self.headers.get('Authorization'))
+            if result is not None:
+                self.reply(*result)
+                return
         if self.command == 'GET' and path == '/api/languages/get':
             self.reply(200, {'current_language': self.server.language,
                              'available_languages': LANGUAGES})
@@ -157,6 +164,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=4360)
     parser.add_argument('--dist', type=Path, default=FRONTEND / 'dist-local-preview')
+    parser.add_argument('--u1', action='store_true',
+                        help='启用仅存于内存、仅接受 example.invalid 的合成禁止联系演示')
     args = parser.parse_args()
     root = args.dist.resolve()
     root.relative_to(FRONTEND)
@@ -164,6 +173,9 @@ def main():
         parser.error('先构建独立 dist-local-preview；不运行默认上游开发代理')
     handler = functools.partial(PreviewHandler, directory=str(root))
     with PreviewServer(('127.0.0.1', args.port), handler) as server:
+        if args.u1:
+            from u1_fixture import SuppressionPreview
+            server.u1_preview = SuppressionPreview()
         print(f'仅本机合成预览：http://127.0.0.1:{args.port}；无真实邮件/AI/客户数据', flush=True)
         server.serve_forever()
 

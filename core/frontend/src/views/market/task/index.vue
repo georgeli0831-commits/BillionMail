@@ -47,6 +47,7 @@ import type { Task, TaskParams } from './interface'
 
 import TaskDetail from './components/TaskDetail.vue'
 import TaskStatus from './components/TaskStatus.vue'
+import { suppressionCount } from '@/views/outreach/suppressions/state'
 const { t } = useI18n()
 
 const { loading, tableParams, tableList, tableTotal, getTableData } = useTableData<
@@ -64,7 +65,7 @@ const { loading, tableParams, tableList, tableTotal, getTableData } = useTableDa
 })
 
 // Table columns
-const columns = ref<DataTableColumns<Task>>([
+const baseColumns = ref<DataTableColumns<Task>>([
 	{
 		key: 'create_time',
 		title: t('market.task.columns.time'),
@@ -261,6 +262,21 @@ const columns = ref<DataTableColumns<Task>>([
 		),
 	},
 ])
+
+// Omitted by the server when U1 is off: preserve the original table in that case.
+const columns = computed<DataTableColumns<Task>>(() => {
+	if (!tableList.value.some(row => suppressionCount(row.suppressed_count) !== undefined)) {
+		return baseColumns.value
+	}
+	const result = [...baseColumns.value]
+	result.splice(6, 0, {
+		key: 'suppressed_count',
+		title: t('outreach.suppressions.suppressedCount'),
+		minWidth: 100,
+		render: row => suppressionCount(row.suppressed_count) ?? '--',
+	})
+	return result
+})
 
 const router = useRouter()
 

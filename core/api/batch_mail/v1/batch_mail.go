@@ -57,6 +57,7 @@ type GroupInfo struct {
 }
 
 type TaskDetail struct {
+	SuppressedCount *int `json:"suppressed_count,omitempty" dc:"U1 terminal suppressions; absent when U1 is disabled"`
 	EmailTask
 	Groups       GroupInfo `json:"groups"         dc:"groups"`
 	SentCount    int       `json:"sent_count"     dc:"sent count"`
@@ -165,13 +166,14 @@ type CreateTaskRes struct {
 }
 
 type TaskSendCountData struct {
-	TaskId        int         `json:"task_id"         dc:"Task ID"`
-	StartTime     int64       `json:"start_time"      dc:"Start time (unix timestamp)"`
-	EndTime       int64       `json:"end_time"        dc:"End time (unix timestamp)"`
-	TotalSent     int         `json:"total_sent"      dc:"Total sent count in time range"`
-	MaxPerMinute  int         `json:"max_per_minute"  dc:"Maximum emails sent per minute"`
-	AvgPerMinute  float64     `json:"avg_per_minute"  dc:"Average emails sent per minute"`
-	MinuteDetails interface{} `json:"minute_details"  dc:"Details of emails sent per minute"`
+	SuppressedCount *int        `json:"suppressed_count,omitempty" dc:"U1 terminal suppressions in the selected time range; absent when U1 is disabled"`
+	TaskId          int         `json:"task_id"         dc:"Task ID"`
+	StartTime       int64       `json:"start_time"      dc:"Start time (unix timestamp)"`
+	EndTime         int64       `json:"end_time"        dc:"End time (unix timestamp)"`
+	TotalSent       int         `json:"total_sent"      dc:"Total sent count in time range"`
+	MaxPerMinute    int         `json:"max_per_minute"  dc:"Maximum emails sent per minute"`
+	AvgPerMinute    float64     `json:"avg_per_minute"  dc:"Average emails sent per minute"`
+	MinuteDetails   interface{} `json:"minute_details"  dc:"Details of emails sent per minute"`
 }
 
 // TaskLogItem Task log item

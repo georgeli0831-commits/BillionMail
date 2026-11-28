@@ -3,6 +3,7 @@ package subscribe_list
 import (
 	"billionmail-core/internal/service/contact_activity"
 	"billionmail-core/internal/service/domains"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -28,6 +29,16 @@ func (c *ControllerV1) SubscribeConfirm(ctx context.Context, req *v1.SubscribeCo
 		return
 	}
 
+	if suppression.Enabled() {
+		if policyErr := suppression.Check(ctx, g.DB(), email); policyErr != nil {
+			res.Code = 1005
+			if suppression.IsSuppressed(policyErr) {
+				res.Code = 1003
+			}
+			res.SetError(policyErr)
+			return res, nil
+		}
+	}
 	// 1. Find subscription group
 	group, err := getGroupByToken(groupToken)
 	if err != nil {
@@ -73,7 +84,7 @@ func (c *ControllerV1) SubscribeConfirm(ctx context.Context, req *v1.SubscribeCo
 			group.WelcomeSubject = "Welcome Aboard!"
 		}
 		gtimer.AddOnce(500*time.Millisecond, func() {
-			err = SendMail(ctx, group.WelcomeHtml, email, group.WelcomeSubject, "")
+			err = SendSubscriptionMail(ctx, group.WelcomeHtml, email, group.WelcomeSubject, "")
 			if err != nil {
 				g.Log().Error(ctx, "Failed to send welcome email: {}", err)
 				return

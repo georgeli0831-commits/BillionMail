@@ -18,6 +18,10 @@ export function getTaskOverview(params: { task_id: number; start_time: number; e
 	return instance.get('/batch_mail/task/stat_chart', { params })
 }
 
+export function getTaskSendCount(params: { task_id: number; start_time: number; end_time: number }) {
+	return instance.get('/batch_mail/task/send_count', { params })
+}
+
 /**
  * 获取任务详情
  */

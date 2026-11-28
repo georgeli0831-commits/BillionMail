@@ -48,8 +48,11 @@ func TestLivePostgresSendContractAndLegacyRegression(t *testing.T) {
 		_, _ = admin.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`)
 		_ = admin.Close(ctx)
 	})
+	// api_name exists in production. Keep it in this sparse fixture too: the
+	// pinned pgsql driver's field introspection spans same-name tables in sibling
+	// schemas, including the BM2 API-template fixture during parallel package runs.
 	for _, statement := range []string{
-		`CREATE TABLE api_templates(id SERIAL PRIMARY KEY,api_key VARCHAR(64),active INT,template_id INT,addresser TEXT,group_id INT)`,
+		`CREATE TABLE api_templates(id SERIAL PRIMARY KEY,api_key VARCHAR(64),api_name TEXT,active INT,template_id INT,addresser TEXT,group_id INT)`,
 		`CREATE TABLE email_templates(id SERIAL PRIMARY KEY)`,
 		`CREATE TABLE api_ip_whitelist(id SERIAL PRIMARY KEY,api_id INT,ip TEXT)`,
 		`CREATE TABLE bm_contact_groups(id SERIAL PRIMARY KEY,name TEXT UNIQUE,description TEXT,create_time INT,update_time INT)`,

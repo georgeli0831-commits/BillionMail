@@ -10,6 +10,7 @@ import (
 	"billionmail-core/internal/service/middlewares"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
@@ -47,7 +48,10 @@ var (
 				return nil
 			}
 
-			// Fail enabled BM2 configuration before database jobs or log parsing.
+			// Validate opt-in policy before database jobs or background workers.
+			if err := suppression.ValidateConfig(); err != nil {
+				return err
+			}
 			webhookConfig, err := webhook.LoadConfig(ctx)
 			if err != nil {
 				return err

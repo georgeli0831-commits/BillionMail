@@ -28,6 +28,7 @@
 		</div>
 
 		<!-- Data Details Area -->
+		<task-suppressed-count :task-id="id" :time="dateRange" />
 		<div class="detail-row">
 			<!-- Left: Mail Provider Table -->
 			<n-card class="provider-table-card" :title="$t('overview.mailProviders')">
@@ -56,6 +57,7 @@ import MetricCard from '@/views/overview/components/MetricCard.vue'
 import ProviderTable from '@/views/overview/components/ProviderTable.vue'
 import SendTodayStats from '@/views/overview/components/SendTodayStats.vue'
 import RateChartPanel from '@/views/overview/components/RateChartPanel.vue'
+import TaskSuppressedCount from './components/TaskSuppressedCount.vue'
 
 const route = useRoute()
 

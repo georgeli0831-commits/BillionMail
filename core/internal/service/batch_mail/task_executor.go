@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/warmup"
 	"context"
@@ -95,8 +96,8 @@ func ProcessEmailTasks(ctx context.Context) {
 	// get pending tasks
 	var tasks []*entity.EmailTask
 	err := g.DB().Model("email_tasks").
-		Where("task_process IN (0,1)"). // not started or running
-		Where("pause", 0). // not paused
+		Where("task_process IN (0,1)").              // not started or running
+		Where("pause", 0).                           // not paused
 		Where("start_time <= ?", time.Now().Unix()). // start time has arrived
 		Order("id ASC").
 		Scan(&tasks)
@@ -155,8 +156,9 @@ type TaskExecutor struct {
 	rateController *SimpleRateController
 
 	// worker pool
-	pool *ants.Pool
-	wg   sync.WaitGroup
+	pool          *ants.Pool
+	senderFactory func(string) (*mail_service.EmailSender, error)
+	wg            sync.WaitGroup
 
 	// metrics
 	sentCount   atomic.Int64
@@ -290,7 +292,7 @@ func (e *TaskExecutor) ProcessTask(ctx context.Context) error {
 			g.Log().Error(ctx, "Worker panic: %v", p)
 		}),
 		ants.WithMaxBlockingTasks(poolSize*100), // allow more waiting tasks
-		ants.WithNonblocking(false)) // blocking submit can improve stability
+		ants.WithNonblocking(false))             // blocking submit can improve stability
 
 	if err != nil {
 		g.Log().Error(ctx, "failed to create worker pool: %v", err)
@@ -651,6 +653,16 @@ func (e *TaskExecutor) processTaskRecipients(ctx context.Context, task *entity.E
 
 		// process this batch of recipients
 		if err := e.processRecipientBatch(ctx, task, recipients, emailContent); err != nil {
+			var lookup *suppression.LookupError
+			if errors.As(err, &lookup) {
+				lastId = 0
+				select {
+				case <-time.After(time.Second):
+					continue
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
 			return err
 		}
 
@@ -701,6 +713,9 @@ func (e *TaskExecutor) getNextRecipientBatch(ctx context.Context, taskId, lastId
 
 // processRecipientBatch
 func (e *TaskExecutor) processRecipientBatch(ctx context.Context, task *entity.EmailTask, recipients []*entity.RecipientInfo, emailContent string) error {
+	if suppression.Enabled() {
+		return e.processRecipientBatchU1(ctx, task, recipients, emailContent)
+	}
 	// create result channel, buffer size same as recipient count
 	resultChan := make(chan *SendResult, len(recipients))
 
@@ -892,7 +907,8 @@ func (e *TaskExecutor) processRecipientBatch(ctx context.Context, task *entity.E
 }
 
 // processSendResults
-func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan *SendResult) {
+func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan *SendResult) error {
+	var deferredErr error
 	const batchSize = 50
 	const flushInterval = 200 * time.Millisecond
 
@@ -989,9 +1005,18 @@ func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan
 			if !ok {
 				// channel closed, process remaining results
 				flushUpdates()
-				return
+				return deferredErr
 			}
 
+			if policySendError(result.Error) {
+				if !suppression.IsSuppressed(result.Error) {
+					deferredErr = result.Error
+					if err := retryFetched(ctx, []int{result.RecipientID}); err != nil {
+						deferredErr = &suppression.LookupError{Err: err}
+					}
+				}
+				continue
+			}
 			if result.Success {
 				successResults = append(successResults, result)
 			} else {
@@ -1013,7 +1038,7 @@ func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan
 		case <-ctx.Done():
 			// context canceled, process remaining results
 			flushUpdates()
-			return
+			return deferredErr
 		}
 	}
 }
@@ -1165,6 +1190,9 @@ func (e *TaskExecutor) restoreErrorVariables(content string) string {
 
 // sendEmail send email
 func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, recipient *entity.RecipientInfo, content string) *SendResult {
+	if suppression.Enabled() && ctx.Err() != nil {
+		return &SendResult{RecipientID: recipient.Id, Error: &suppression.LookupError{Err: ctx.Err()}}
+	}
 	// check if context is canceled
 	select {
 	case <-ctx.Done():
@@ -1177,6 +1205,17 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 		// continue execution
 	}
 
+	if suppression.Enabled() {
+		lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := suppression.CheckDispatch(lookupCtx, g.DB(), "campaign", int64(recipient.Id), recipient.Recipient)
+		if err != nil {
+			err = persistSuppressed(lookupCtx, "campaign", int64(recipient.Id), recipient.Recipient, err)
+		}
+		cancel()
+		if err != nil {
+			return &SendResult{RecipientID: recipient.Id, Error: err}
+		}
+	}
 	currentTask := task
 	if e.taskConfig != nil {
 		currentTask = e.taskConfig
@@ -1185,7 +1224,7 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 	// get rendered content and subject
 	renderedContent, renderedSubject := e.personalizeEmail(ctx, content, currentTask, recipient)
 
-	sender, err := mail_service.NewEmailSenderWithLocal(currentTask.Addresser)
+	sender, err := e.dispatchSender(currentTask.Addresser)
 	if err != nil {
 		g.Log().Error(ctx, "create email sender failed: %v", err)
 		return &SendResult{
@@ -1219,7 +1258,11 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 	//	currentTask.Addresser, currentTask.FullName, renderedSubject, recipient.Recipient)
 
 	// send email
-	err = sender.Send(message, []string{recipient.Recipient})
+	err = sender.SendWithContext(ctx, message, []string{recipient.Recipient})
+	if policySendError(err) {
+		err = persistSuppressed(ctx, "campaign", int64(recipient.Id), recipient.Recipient, err)
+		return &SendResult{RecipientID: recipient.Id, Error: err}
+	}
 	if err != nil {
 		g.Log().Error(ctx, "send email to %s failed: %v", recipient.Recipient, err)
 		return &SendResult{
@@ -1393,11 +1436,13 @@ func (e *TaskExecutor) isTaskComplete(ctx context.Context, taskId int) (bool, er
 	}
 
 	var result CountResult
+	// Historical U1 terminal rows remain complete after the feature is disabled.
+	terminalStates := "is_sent IN (1,3)"
 
 	err := g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 
 		err := tx.Model("recipient_info").
-			Fields("COUNT(1) as total_count, SUM(CASE WHEN is_sent = 1 THEN 1 ELSE 0 END) as sent_count").
+			Fields("COUNT(1) as total_count, SUM(CASE WHEN "+terminalStates+" THEN 1 ELSE 0 END) as sent_count").
 			Where("task_id", taskId).
 			Scan(&result)
 		return err

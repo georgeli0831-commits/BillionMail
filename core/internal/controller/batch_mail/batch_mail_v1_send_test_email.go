@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/batch_mail"
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"database/sql"
 	"strings"
 
@@ -21,6 +22,16 @@ import (
 func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailReq) (res *v1.SendTestEmailRes, err error) {
 
 	res = &v1.SendTestEmailRes{}
+	if suppression.Enabled() {
+		if policyErr := suppression.Check(ctx, g.DB(), req.Recipient); policyErr != nil {
+			res.Code = 1005
+			if suppression.IsSuppressed(policyErr) {
+				res.Code = 1003
+			}
+			res.SetError(policyErr)
+			return res, nil
+		}
+	}
 	sender, err := mail_service.NewEmailSenderWithLocal(req.Addresser)
 	if err != nil {
 		res.Code = 400
@@ -81,8 +92,14 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 	message.SetMessageID(sender.GenerateMessageID())
 
 	// send email
-	err = sender.Send(message, []string{req.Recipient})
+	err = sender.SendWithContext(ctx, message, []string{req.Recipient})
 	if err != nil {
+		if suppression.Enabled() {
+			res.Code = 1005
+			if suppression.IsSuppressed(err) {
+				res.Code = 1003
+			}
+		}
 		res.SetError(gerror.New(public.LangCtx(ctx, "send email to {} failed: {}", req.Recipient, err)))
 		return
 	}

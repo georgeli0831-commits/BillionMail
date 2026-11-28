@@ -305,12 +305,23 @@ func (e *EmailSender) GenerateMessageID() string {
 
 // Send sends an email to specified recipients
 func (e *EmailSender) Send(message Message, recipients []string) error {
+	return e.sendWithGuard(message, recipients, nil)
+}
+
+func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard func() error) error {
 	if len(recipients) == 0 {
 		return fmt.Errorf("no recipients specified")
 	}
 
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
+
+	// Policy failures never enter SMTP or its automatic reconnect retry.
+	if guard != nil {
+		if err := guard(); err != nil {
+			return err
+		}
+	}
 
 	// Make sure we have a connection
 	if !e.connected || e.client == nil {
@@ -322,6 +333,12 @@ func (e *EmailSender) Send(message Message, recipients []string) error {
 		e.mutex.Lock()
 	}
 
+	// Re-check immediately before each SMTP envelope, including reconnect retries.
+	if guard != nil {
+		if err := guard(); err != nil {
+			return err
+		}
+	}
 	// Try to send the message, with reconnect on failure
 	err := e.doSend(message, recipients)
 	if err != nil {
@@ -342,6 +359,11 @@ func (e *EmailSender) Send(message Message, recipients []string) error {
 		e.mutex.Lock()
 
 		// Try sending again after reconnect
+		if guard != nil {
+			if err := guard(); err != nil {
+				return err
+			}
+		}
 		return e.doSend(message, recipients)
 	}
 

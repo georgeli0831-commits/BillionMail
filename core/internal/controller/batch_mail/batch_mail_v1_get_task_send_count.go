@@ -2,6 +2,7 @@ package batch_mail
 
 import (
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"time"
 
@@ -107,6 +108,17 @@ func (c *ControllerV1) GetTaskSendCount(ctx context.Context, req *v1.GetTaskSend
 		MinuteDetails: statList,
 	}
 
+	if suppression.Enabled() {
+		count, lookupErr := g.DB().GetCount(ctx, `SELECT COUNT(*) FROM okwhip_suppressed_dispatch s
+ JOIN recipient_info r ON r.id=s.item_id WHERE s.kind='campaign' AND r.task_id=?
+ AND s.created_at BETWEEN ? AND ?`, req.TaskId, startTime, endTime)
+		if lookupErr != nil {
+			res.Code = 500
+			res.SetError(lookupErr)
+			return res, nil
+		}
+		res.Data.SuppressedCount = &count
+	}
 	res.SetSuccess(public.LangCtx(ctx, "Get task send count successfully"))
 	return
 }

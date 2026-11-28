@@ -4,6 +4,7 @@ import (
 	"billionmail-core/api/subscribe_list/v1"
 	"billionmail-core/internal/service/contact_activity"
 	"billionmail-core/internal/service/domains"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -16,6 +17,16 @@ import (
 func (c *ControllerV1) SubscribeSubmit(ctx context.Context, req *v1.SubscribeSubmitReq) (res *v1.SubscribeSubmitRes, err error) {
 	res = &v1.SubscribeSubmitRes{}
 
+	if suppression.Enabled() {
+		if policyErr := suppression.Check(ctx, g.DB(), req.Email); policyErr != nil {
+			res.Code = 1005
+			if suppression.IsSuppressed(policyErr) {
+				res.Code = 1003
+			}
+			res.SetError(policyErr)
+			return res, nil
+		}
+	}
 	group, err := getGroupByToken(req.Token)
 	if err != nil || group.Id == 0 {
 		g.RequestFromCtx(ctx).Response.RedirectTo("/invalid.html", 302)
@@ -81,7 +92,7 @@ func (c *ControllerV1) SubscribeSubmit(ctx context.Context, req *v1.SubscribeSub
 			group.ConfirmSubject = "Confirm Your Subscription"
 		}
 		gtimer.AddOnce(500*time.Millisecond, func() {
-			err = SendMail(ctx, group.ConfirmHtml, req.Email, group.ConfirmSubject, confirmUrl)
+			err = SendSubscriptionMail(ctx, group.ConfirmHtml, req.Email, group.ConfirmSubject, confirmUrl)
 			if err != nil {
 				g.Log().Error(ctx, "Failed to send confirm email: {}", err)
 				return
@@ -117,7 +128,7 @@ func (c *ControllerV1) SubscribeSubmit(ctx context.Context, req *v1.SubscribeSub
 				group.WelcomeSubject = "Welcome Aboard!"
 			}
 			gtimer.AddOnce(500*time.Millisecond, func() {
-				err = SendMail(ctx, group.WelcomeHtml, req.Email, group.WelcomeSubject, "")
+				err = SendSubscriptionMail(ctx, group.WelcomeHtml, req.Email, group.WelcomeSubject, "")
 				if err != nil {
 					g.Log().Error(ctx, "Failed to send welcome email: {}", err)
 					return

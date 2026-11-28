@@ -1,0 +1,37 @@
+{
+  "production_build": {
+    "exit": 0
+  },
+  "fixture_build": {
+    "exit": 0
+  },
+  "node_tests": {
+    "pass": 8,
+    "fail": 0
+  },
+  "python_loopback_tests": {
+    "pass": 13,
+    "fail": 0
+  },
+  "changed_source_eslint": {
+    "exit": 0
+  },
+  "typescript": {
+    "original_baseline_diagnostics": 58,
+    "baseline_with_identical_ambient_declaration_move": 7,
+    "current_diagnostics": 7,
+    "current_exit": 2,
+    "exact_diagnostic_output_equal": true,
+    "new_business_type_diagnostics": 0,
+    "note": "Existing wildcard Vue declaration moved unchanged into a standalone ambient file; no ignore or weaker type."
+  },
+  "browser": {
+    "add_search_cancel_confirm_remove": true,
+    "synthetic_test_entry_removed": true,
+    "task_list_detail_analytics_suppression_separate": true,
+    "off_menu_hidden_direct_disabled": true,
+    "shared_close_hitarea_px": 28,
+    "actual_close_dialog_count_after": 0,
+    "smtp_mcp_production_verified_by_preview": false
+  }
+}

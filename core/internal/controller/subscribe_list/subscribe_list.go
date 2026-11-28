@@ -11,6 +11,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_boxes"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
@@ -49,6 +50,9 @@ func getContactByEmailAndGroup(email string, groupId int) (*entity.Contact, erro
 }
 
 func addOrUpdateContact(email string, groupId int, attribs map[string]string, status int) error {
+	if suppression.Enabled() {
+		return upsertSubscriptionU1(email, groupId, attribs, status)
+	}
 
 	// If exists, update; otherwise, insert
 	var contact entity.Contact
@@ -101,6 +105,9 @@ func addOrUpdateContact(email string, groupId int, attribs map[string]string, st
 
 // Update contact status: confirm (0,1), subscribe = 1
 func updateContactStatus(email string, groupId int, status int) error {
+	if suppression.Enabled() {
+		return activateSubscriptionU1(email, groupId, status)
+	}
 	_, err := g.DB().Model("bm_contacts").
 		Data(g.Map{"status": status, "active": 1}).
 		Where("email", email).
@@ -170,6 +177,21 @@ func GetDefaultTemplate(emailType int) (html string, txt string) {
 
 // Send email
 func SendMail(ctx context.Context, emailHtml, email, subject, confirmUrl string) error {
+	return sendMail(ctx, emailHtml, email, subject, confirmUrl, false)
+}
+
+// SendSubscriptionMail protects confirmation/welcome mail; SendMail stays the
+// exemption used for the unsubscribe confirmation to that same consumer.
+func SendSubscriptionMail(ctx context.Context, emailHtml, email, subject, confirmUrl string) error {
+	return sendMail(ctx, emailHtml, email, subject, confirmUrl, true)
+}
+
+func sendMail(ctx context.Context, emailHtml, email, subject, confirmUrl string, protected bool) error {
+	if protected && suppression.Enabled() {
+		if err := suppression.Check(ctx, g.DB(), email); err != nil {
+			return err
+		}
+	}
 	// 1. Load template
 	if emailHtml == "" {
 		return gerror.New(public.LangCtx(ctx, "The email template is empty"))
@@ -226,7 +248,11 @@ func SendMail(ctx context.Context, emailHtml, email, subject, confirmUrl string)
 	message.SetRealName("noreply")
 
 	// 8. Send email
-	err = sender.Send(message, []string{email})
+	if protected {
+		err = sender.SendWithContext(ctx, message, []string{email})
+	} else {
+		err = sender.Send(message, []string{email})
+	}
 	if err != nil {
 		return gerror.New(public.LangCtx(ctx, "Failed to send email: {}", err))
 	}

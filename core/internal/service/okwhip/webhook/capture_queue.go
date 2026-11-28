@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"fmt"
 
@@ -42,21 +43,33 @@ func QueueAPILogs(ctx context.Context, db gdb.DB, rows []g.Map) error {
 		return fmt.Errorf("webhook queue hook requires enabled configuration")
 	}
 	return db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		for _, data := range rows {
-			templateID := g.NewVar(data["api_id"]).Int64()
-			groupID, err := QueueTemplateGroupTx(ctx, tx, templateID)
-			if err != nil {
-				return err
-			}
-			id, err := tx.Model("api_mail_logs").Data(data).InsertAndGetId()
-			if err != nil {
-				return err
-			}
-			ref := APIRef{LogID: id, MessageID: g.NewVar(data["message_id"]).String(), Recipient: g.NewVar(data["recipient"]).String(), APITemplateID: templateID, GroupID: groupID}
-			if err := SnapshotAPIRefTx(ctx, tx, ref); err != nil {
-				return err
-			}
-		}
-		return nil
+		return QueueAPILogsTx(ctx, tx, rows)
 	})
+}
+
+// QueueAPILogsTx joins the caller's contact transaction. Suppression is checked
+// again here at the queue boundary and its lock is held until the outer commit.
+func QueueAPILogsTx(ctx context.Context, tx gdb.TX, rows []g.Map) error {
+	if err := suppression.AcquireTx(ctx, tx); err != nil {
+		return err
+	}
+	for _, data := range rows {
+		if err := suppression.CheckTx(ctx, tx, g.NewVar(data["recipient"]).String()); err != nil {
+			return err
+		}
+		templateID := g.NewVar(data["api_id"]).Int64()
+		groupID, err := QueueTemplateGroupTx(ctx, tx, templateID)
+		if err != nil {
+			return err
+		}
+		id, err := tx.Model("api_mail_logs").Data(data).InsertAndGetId()
+		if err != nil {
+			return err
+		}
+		ref := APIRef{LogID: id, MessageID: g.NewVar(data["message_id"]).String(), Recipient: g.NewVar(data["recipient"]).String(), APITemplateID: templateID, GroupID: groupID}
+		if err := SnapshotAPIRefTx(ctx, tx, ref); err != nil {
+			return err
+		}
+	}
+	return nil
 }

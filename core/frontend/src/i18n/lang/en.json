@@ -1693,5 +1693,45 @@
 			"button": "Button",
 			"divider": "Divider"
 		}
+	},
+	"outreach": {
+		"title": "Customer development",
+		"suppressions": {
+			"title": "Do not contact",
+			"add": "Add to list",
+			"retryAdd": "Retry adding",
+			"remove": "Remove from list",
+			"removeTitle": "Confirm removal from do not contact list",
+			"confirmRemove": "Confirm removal",
+			"retryRemove": "Retry removal",
+			"kind": "Type",
+			"email": "Email address",
+			"domain": "Domain and subdomains",
+			"value": "Email address or domain",
+			"reason": "Reason",
+			"source": "Original source",
+			"createdAt": "First added",
+			"createdBy": "Added by",
+			"search": "Search email address or domain",
+			"reasonPlaceholder": "For example: the contact asked us to stop",
+			"invalidValue": "Enter a valid email address or domain without a URL path, up to 320 bytes.",
+			"invalidReason": "Enter a reason of up to 500 UTF-8 bytes.",
+			"firstRecord": "Recorded as admin_ui. Adding an existing entry preserves its original source and time.",
+			"help": "An email rule matches that address; a domain rule also matches its subdomains. Only the owner confirms removal here; MCP cannot remove entries.",
+			"scope": "Checks cover this system’s single and multiple API sends, batches, campaigns, template tests, subscription confirmations and welcome mail. Unsubscribe confirmations and operator alerts are exempt.",
+			"smtp": "Mail sent directly through Roundcube or external SMTP bypasses this check. Mail already handed to SMTP cannot be recalled; queued mail is checked again before dispatch.",
+			"disabled": "Do not contact is currently disabled. The list and actions are unavailable.",
+			"capabilityFailed": "Unable to read feature status. Check your session or the service, then refresh. The list and actions are unavailable.",
+			"loadFailed": "Unable to load the list. Check your access or the service, then retry.",
+			"writeFailed": "The operation did not complete. Check your access or the service, then retry. Unchanged content reuses the same operation key.",
+			"empty": "The list is empty. Add an email address or domain that must not be contacted.",
+			"noMatch": "No matches. Change the email address or domain and search again.",
+			"removeWarning": "Removing this rule allows future contact unless another rule matches. Removal does not send any mail.",
+			"removeConsent": "I have checked this rule and confirm its removal as the owner.",
+			"suppressedCount": "Suppressed",
+			"rangeCount": "Suppressed in selected time range",
+			"countHelp": "Counted separately from sent and failed mail.",
+			"countFailed": "Unable to load suppressions in this time range. Refresh to retry."
+		}
 	}
 }

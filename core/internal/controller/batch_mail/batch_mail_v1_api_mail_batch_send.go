@@ -3,6 +3,7 @@ package batch_mail
 import (
 	"billionmail-core/internal/service/contact"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
@@ -64,9 +65,13 @@ func (c *ControllerV1) ApiMailBatchSend(ctx context.Context, req *v1.ApiMailBatc
 
 	validRecipients := make([]string, 0, len(req.Recipients))
 	for _, recipient := range req.Recipients {
-		// remove extra spaces
-		recipient = strings.TrimSpace(recipient)
-		if recipient != "" && strings.Contains(recipient, "@") {
+		// Preserve the original recipient for U1/BM2 attribution; trim only
+		// its validation/lookup key. The default-off path stays upstream.
+		valid := strings.TrimSpace(recipient)
+		if valid != "" && strings.Contains(valid, "@") {
+			if !suppression.Enabled() {
+				recipient = valid
+			}
 			validRecipients = append(validRecipients, recipient)
 		}
 	}
@@ -80,6 +85,10 @@ func (c *ControllerV1) ApiMailBatchSend(ctx context.Context, req *v1.ApiMailBatc
 	addresser := req.Addresser
 	if addresser == "" {
 		addresser = apiTemplate.Addresser
+	}
+
+	if suppression.Enabled() {
+		return submitBatchU1(ctx, apiTemplate, req, validRecipients, addresser)
 	}
 
 	batchData := make([]g.Map, 0, len(validRecipients))

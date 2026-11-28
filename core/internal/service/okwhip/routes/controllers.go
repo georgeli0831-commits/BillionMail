@@ -14,6 +14,7 @@ import (
 	"billionmail-core/internal/controller/mail_boxes"
 	"billionmail-core/internal/controller/mail_services"
 	okwhipController "billionmail-core/internal/controller/okwhip"
+	"billionmail-core/internal/controller/okwhip_suppression"
 	"billionmail-core/internal/controller/operation_log"
 	"billionmail-core/internal/controller/overview"
 	"billionmail-core/internal/controller/rbac"
@@ -22,12 +23,16 @@ import (
 	"billionmail-core/internal/controller/subscribe_list"
 	"billionmail-core/internal/controller/tags"
 	"billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/okwhip/suppression"
 )
 
 func Controllers() []interface{} {
 	controllers := []interface{}{rbac.NewV1(), domains.NewV1(), mail_boxes.NewV1(), overview.NewV1(), dockerapi.NewV1(), contact.NewV1(), email_template.NewV1(), batch_mail.NewV1(), files.NewV1(), abnormal_recipient.NewV1(), languages.NewV1(), mail_services.NewV1(), relay.NewV1(), settings.NewV1(), subscribe_list.NewV1(), operation_log.NewV1(), askai.NewV1(), tags.NewV1()}
 	if okwhip.Enabled() {
 		controllers = append(controllers, okwhipController.NewV1())
+	}
+	if suppression.Enabled() {
+		controllers = append(controllers, okwhip_suppression.NewV1())
 	}
 	return controllers
 }

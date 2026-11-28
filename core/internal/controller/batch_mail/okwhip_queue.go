@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"errors"
 	"strings"
@@ -24,8 +25,10 @@ func concurrentContactCreation(err error) bool {
 }
 
 func recordBM1Log(ctx context.Context, apiTemplate *entity.ApiTemplates, req *v1.ApiMailSendReq, externalID string) (okwhip.Identifiers, bool, error) {
-	// Do not hold an advisory transaction while these legacy helpers acquire their
-	// own database connections. Duplicate checks are repeated atomically by Enqueue.
+	if suppression.Enabled() {
+		return recordBM1LogU1(ctx, apiTemplate, req, externalID)
+	}
+	// Keep the default-off sender validation and queue path unchanged.
 	sender, err := mail_service.NewEmailSenderWithLocal(req.Addresser)
 	if err != nil {
 		return okwhip.Identifiers{}, false, err

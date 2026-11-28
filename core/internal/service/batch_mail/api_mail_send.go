@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
+
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -92,6 +93,9 @@ func (p *WorkerPool) worker(ctx context.Context) {
 
 // Process a single email
 func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
+	if err := apiDispatchGuard(ctx, log); err != nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, SendTimeout*time.Second)
 	defer cancel()
 
@@ -141,6 +145,9 @@ func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
 	// Send email
 	err := sendApiMail(ctx, &apiTemplate, subject, content, log)
 	if err != nil {
+		if policySendError(err) {
+			return
+		}
 		updateLogStatus(ctx, log.Id, StatusFailed, fmt.Sprintf("Failed to send email: %v", err))
 		return
 	}
@@ -215,6 +222,18 @@ func ProcessApiMailQueue(ctx context.Context) {
 			break
 		}
 
+		// Check queued items before any sender setup can mark them as failed.
+		pending := mailLogs[:0]
+		for _, log := range mailLogs {
+			if err := apiDispatchGuard(ctx, log); err == nil {
+				pending = append(pending, log)
+			}
+		}
+		if len(pending) == 0 {
+			break
+		}
+		mailLogs = pending
+
 		// Group by sender
 		addresserMap := make(map[string][]ApiMailLog)
 		for _, log := range mailLogs {
@@ -267,6 +286,9 @@ func ProcessApiMailQueue(ctx context.Context) {
 					go func(batch []ApiMailLog, sender *mail_service.EmailSender) {
 						defer innerWg.Done()
 						for _, log := range batch {
+							if err := apiDispatchGuard(ctx, log); err != nil {
+								continue
+							}
 							apiTemplate, ok := cache.ApiTemplates[log.ApiId]
 							if !ok {
 								err := g.DB().Model("api_templates").Where("id", log.ApiId).Ctx(ctx).Scan(&apiTemplate)
@@ -297,6 +319,9 @@ func ProcessApiMailQueue(ctx context.Context) {
 							content, subject := processMailContentAndSubject(ctx, emailTemplate.Content, apiTemplate.Subject, &apiTemplate, contact, log)
 							err := sendApiMailWithSender(ctx, &apiTemplate, subject, content, log, sender)
 							if err != nil {
+								if policySendError(err) {
+									continue
+								}
 								updateLogStatus(ctx, log.Id, StatusFailed, "Failed to send email: "+err.Error())
 								continue
 							}
@@ -329,6 +354,9 @@ func ProcessApiMailQueue(ctx context.Context) {
 
 // Use the sender that has been created
 func sendApiMailWithSender(ctx context.Context, apiTemplate *entity.ApiTemplates, subject string, content string, log ApiMailLog, sender *mail_service.EmailSender) error {
+	if err := apiDispatchGuard(ctx, log); err != nil {
+		return err
+	}
 	// generate message ID
 	messageId := "<" + log.MessageId + ">"
 	//baseURL := domains.GetBaseURLBySender(log.Addresser)
@@ -349,8 +377,8 @@ func sendApiMailWithSender(ctx context.Context, apiTemplate *entity.ApiTemplates
 		message.SetRealName(apiTemplate.FullName)
 	}
 
-	if err := sender.Send(message, []string{log.Recipient}); err != nil {
-		return err
+	if err := sender.SendWithContext(ctx, message, []string{log.Recipient}); err != nil {
+		return persistSuppressed(ctx, "api", log.Id, log.Recipient, err)
 	}
 	return nil
 }
@@ -417,6 +445,9 @@ func preloadData(ctx context.Context, logs []ApiMailLog) (*CacheData, error) {
 
 // send email
 func sendApiMail(ctx context.Context, apiTemplate *entity.ApiTemplates, subject string, content string, log ApiMailLog) error {
+	if err := apiDispatchGuard(ctx, log); err != nil {
+		return err
+	}
 
 	// create email sender
 	sender, err := mail_service.NewEmailSenderWithLocal(log.Addresser)
@@ -448,8 +479,11 @@ func sendApiMail(ctx context.Context, apiTemplate *entity.ApiTemplates, subject 
 	}
 	// send email
 
-	err = sender.Send(message, []string{log.Recipient})
+	err = sender.SendWithContext(ctx, message, []string{log.Recipient})
 	if err != nil {
+		if policySendError(err) {
+			return persistSuppressed(ctx, "api", log.Id, log.Recipient, err)
+		}
 		errorMessage := public.LangCtx(ctx, "Failed to send email: {}", err.Error())
 		updateLogStatus(ctx, log.Id, 3, errorMessage)
 		return err

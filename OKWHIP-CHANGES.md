@@ -87,8 +87,27 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
   unconfigured console without overwriting a saved language from browser headers.
 - Preserve original editor data and email content, all five language choices
   and existing English fallback; add a visible downstream source-code link.
+- Retain English fallback on the exact public API-key send routes when no
+  explicit language is set; verify legacy response bytes with real language
+  packs and the original v4.9 function, while keeping the console default zh.
 - Rebuild checked-in production assets and provide a strictly local synthetic
   preview, real browser before/after screenshots and language regression tests.
 - Document inherited TypeScript/lint failures and the original 1100px minimum
   width honestly. No new customer search/MCP, production deployment, real mail
   or AI generation is claimed. See `docs/okwhip/UI-CN.md` and validation notes.
+
+## 2026-11-29 — U1 opt-in global suppression
+
+- Add a PostgreSQL email/domain policy with normalized lookup keys, original
+  recipient preservation and atomic, idempotent provenance/audit records.
+- Guard prospect-facing Go submission and final SMTP paths; preserve explicit
+  unsubscribe/admin exemptions and document direct Postfix paths outside scope.
+- Keep blocked queued work in a separate permanent terminal state, failed
+  lookups retryable, and suppressed counts separate from sent/success/failure.
+- Campaign completion recognizes persisted `recipient_info.is_sent=3` after U1
+  is disabled using only the original recipient-table completion query. These
+  historical decisions are never counted as SMTP sent/success/failure; disabled
+  response fields and statistics formulas stay unchanged.
+- Add administrator APIs and a Chinese list page within the original console.
+  U1 requires BM4 and is disabled by default. No deployment, real mail, migration
+  of real D1 data or MCP takeover is claimed. See `docs/okwhip/U1.md`.

@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/contact"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/public"
 	"context"
@@ -98,6 +99,10 @@ func SendSingle(ctx context.Context, req *v1.ApiMailSendReq) (res *v1.ApiMailSen
 				return res, nil
 			}
 		}
+	}
+
+	if suppression.Enabled() {
+		return submitSingleU1(ctx, apiTemplate, req, externalID)
 	}
 
 	// 4. process contact and group
