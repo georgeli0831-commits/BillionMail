@@ -2,9 +2,9 @@
 
 Date: 2026-11-29. **Design draft; no implementation or worker is enabled.**
 Base: `6f9f6653cb97889da7965c2c79fd140011f9b31a`. The contract is BM2 in
-`n2o-site/docs/BILLIONMAIL-FORK-TASKS.md` at `42eee6f` (PR106).
-The three event-semantic decisions below are agreed. The remaining narrow
-template-association question is explicit; this document does not implement them.
+`n2o-site/docs/BILLIONMAIL-FORK-TASKS.md` at `2e758bc` (PR107).
+The event-semantic and template-association decisions below are agreed.
+Implementation belongs to a separate PR; this document enables no worker.
 
 ## Scope and activation
 
@@ -242,12 +242,12 @@ not this docs-only PR.
    resubscribe→unsubscribe creates a new transition generation. Arbitrary
    external SQL changes are not claimed without a separate DB-level design.
 
-### One narrow association question
+### Template association agreed in PR107
 
-When more than one API template currently references the same group, which
-`api_template_id` should a single contact/group transition carry? Proposed
-safe behavior is to snapshot exact template/group associations and hold an
-ambiguous association without emitting or choosing a template. Claude can
-instead explicitly approve one group-level event per matching template, with
-separate stable dedupe keys. This is template association only, not attribution
-to individual messages or a change to the agreed null log/message fields.
+When one group explicitly matches multiple API templates, create one group-level
+`unsubscribed` event for each matching template. The stable dedupe key includes
+`api_template_id + group_id + contact_id + transition_generation`. Snapshot the
+exact associations in the transition transaction. A group with no API-template
+association emits no event. This is template/group fan-out, not one event per
+historical message; all three mail identifiers remain null and the receiver
+suppresses by recipient. Never select an arbitrary single template.
