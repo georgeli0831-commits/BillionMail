@@ -29,6 +29,7 @@
 						{{ $t('common.actions.preview') }}
 					</n-button>
 				</n-form-item>
+				<template-unsubscribe-warning :template-id="form.template_id" :content="form.template_content" />
 				<n-form-item :label="$t('api.form.status')">
 					<n-switch v-model:value="form.active" :checked-value="1" :unchecked-value="0"></n-switch>
 				</n-form-item>
@@ -92,6 +93,7 @@ import TemplateForm from '@/views/template/components/TemplateForm.vue'
 import FromSelect from '@/views/market/task/components/FromSelect.vue'
 import GroupSelect from '@/views/market/task/components/GroupSelect.vue'
 import TemplateSelect from '@/views/market/task/components/TemplateSelect.vue'
+import TemplateUnsubscribeWarning from '@/views/market/task/components/TemplateUnsubscribeWarning.vue'
 import TemplatePreview from '@/views/market/template/components/TemplatePreview.vue'
 
 

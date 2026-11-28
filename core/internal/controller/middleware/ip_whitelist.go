@@ -2,7 +2,10 @@ package middleware
 
 import (
 	"billionmail-core/internal/service/public"
+	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"strings"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -20,6 +23,7 @@ var ExcludedPaths = map[string]struct{}{
 	"/api/unsubscribe/user_group":    {},
 	"/api/unsubscribe":               {},
 	"/api/unsubscribe_new":           {},
+	"/api/okwhip/unsubscribe":        {},
 	"/api/batch_mail/api/send":       {},
 	"/api/batch_mail/api/batch_send": {},
 	"/api/subscribe/submit":          {},
@@ -101,6 +105,24 @@ func isIPWhitelistEnabled(envMap map[string]string) bool {
 }
 
 func IPWhitelist(r *ghttp.Request) {
+	// Public acceptance is available even when the console whitelist is enabled.
+	// Bound the body before GoFrame request binding parses or buffers form data.
+	if IsPublicUnsubscribeRequest(r.Method, r.URL.Path) {
+		r.Response.Header().Set("Cache-Control", "no-store")
+		r.Response.Header().Set("Referrer-Policy", "no-referrer")
+		r.Response.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		if r.Method == http.MethodPost {
+			raw, readErr := io.ReadAll(io.LimitReader(r.Body, 2049))
+			if readErr != nil || len(raw) > 2048 {
+				r.Response.WriteStatus(http.StatusRequestEntityTooLarge, "Use an email-only unsubscribe form of at most 2KB.")
+				r.ExitAll()
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		}
+		r.Middleware.Next()
+		return
+	}
 
 	envMap, err := public.LoadEnvFile()
 	if err != nil {

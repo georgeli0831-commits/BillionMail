@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
+	"billionmail-core/internal/service/okwhip/unsubscribe"
 
 	"billionmail-core/internal/service/public"
 	"context"
@@ -127,7 +128,7 @@ func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
 	}
 
 	contact, ok := p.cache.Contacts[log.Recipient]
-	if !ok {
+	if !ok && !unsubscribe.Enabled() {
 		err := g.DB().Model("bm_contacts").
 			Where("email", log.Recipient).
 			Ctx(ctx).
@@ -139,11 +140,19 @@ func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
 		p.cache.Contacts[log.Recipient] = contact
 	}
 
+	contact, err := apiContactForIssuance(ctx, apiTemplate, contact, log.Recipient)
+	if err != nil {
+		if !apiHandledSendError(err) {
+			updateLogStatus(ctx, log.Id, StatusFailed, err.Error())
+		}
+		return
+	}
+
 	// Process email content and subject
 	content, subject := processMailContentAndSubject(ctx, emailTemplate.Content, apiTemplate.Subject, &apiTemplate, contact, log)
 
 	// Send email
-	err := sendApiMail(ctx, &apiTemplate, subject, content, log)
+	err = sendApiMail(ctx, &apiTemplate, subject, content, log)
 	if err != nil {
 		if apiHandledSendError(err) {
 			return
@@ -308,7 +317,7 @@ func ProcessApiMailQueue(ctx context.Context) {
 								cache.EmailTemplates[apiTemplate.TemplateId] = emailTemplate
 							}
 							contact, ok := cache.Contacts[log.Recipient]
-							if !ok {
+							if !ok && !unsubscribe.Enabled() {
 								err := g.DB().Model("bm_contacts").Where("email", log.Recipient).Ctx(ctx).Scan(&contact)
 								if err != nil {
 									updateLogStatus(ctx, log.Id, StatusFailed, "Failed to get contact info: "+err.Error())
@@ -316,16 +325,15 @@ func ProcessApiMailQueue(ctx context.Context) {
 								}
 								cache.Contacts[log.Recipient] = contact
 							}
-							content, subject := processMailContentAndSubject(ctx, emailTemplate.Content, apiTemplate.Subject, &apiTemplate, contact, log)
-							err := sendApiMailWithSender(ctx, &apiTemplate, subject, content, log, sender)
+							contact, err := apiContactForIssuance(ctx, apiTemplate, contact, log.Recipient)
 							if err != nil {
-								if apiHandledSendError(err) {
-									continue
+								if !apiHandledSendError(err) {
+									updateLogStatus(ctx, log.Id, StatusFailed, err.Error())
 								}
-								updateLogStatus(ctx, log.Id, StatusFailed, "Failed to send email: "+err.Error())
 								continue
 							}
-							updateLogStatus(ctx, log.Id, StatusSuccess, "")
+							content, subject := processMailContentAndSubject(ctx, emailTemplate.Content, apiTemplate.Subject, &apiTemplate, contact, log)
+							deliverQueuedAPI(ctx, &apiTemplate, subject, content, log, sender)
 						}
 					}(batch, sender)
 				}
@@ -357,6 +365,11 @@ func sendApiMailWithSender(ctx context.Context, apiTemplate *entity.ApiTemplates
 	if err := apiDispatchGuard(ctx, log); err != nil {
 		return err
 	}
+	oneClickURL, err := issueAPIOneClick(ctx, apiTemplate, log)
+	if err != nil {
+		return err
+	}
+	content = oneClickBody(content, oneClickURL)
 	// generate message ID
 	messageId := "<" + log.MessageId + ">"
 	//baseURL := domains.GetBaseURLBySender(log.Addresser)
@@ -373,6 +386,7 @@ func sendApiMailWithSender(ctx context.Context, apiTemplate *entity.ApiTemplates
 
 	message := mail_service.NewMessage(subject, content)
 	message.SetMessageID(messageId)
+	setOneClickHeaders(&message, oneClickURL)
 	if apiTemplate.FullName != "" {
 		message.SetRealName(apiTemplate.FullName)
 	}
@@ -416,13 +430,16 @@ func preloadData(ctx context.Context, logs []ApiMailLog) (*CacheData, error) {
 	}
 	// Batch query contacts
 	var contacts []entity.Contact
-	err = g.DB().Model("bm_contacts").
-		WhereIn("email", recipientEmails).
-		Ctx(ctx).
-		Scan(&contacts)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load contacts: %v", err)
+	if !unsubscribe.Enabled() {
+		err = g.DB().Model("bm_contacts").
+			WhereIn("email", recipientEmails).
+			Ctx(ctx).
+			Scan(&contacts)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load contacts: %v", err)
+		}
 	}
+
 	// Build cache
 	cache := &CacheData{
 		ApiTemplates:   make(map[int]entity.ApiTemplates),
@@ -449,6 +466,13 @@ func sendApiMail(ctx context.Context, apiTemplate *entity.ApiTemplates, subject 
 		return err
 	}
 
+	oneClickURL, err := issueAPIOneClick(ctx, apiTemplate, log)
+	if err != nil {
+		return err
+	}
+
+	content = oneClickBody(content, oneClickURL)
+
 	// create email sender
 	sender, err := mail_service.NewEmailSenderWithLocal(log.Addresser)
 	if err != nil {
@@ -472,6 +496,7 @@ func sendApiMail(ctx context.Context, apiTemplate *entity.ApiTemplates, subject 
 	// create email message
 	message := mail_service.NewMessage(subject, content)
 	message.SetMessageID(messageId)
+	setOneClickHeaders(&message, oneClickURL)
 
 	// set sender display name
 	if apiTemplate.FullName != "" {
@@ -521,18 +546,23 @@ func processMailContentAndSubject(ctx context.Context, content, subject string, 
 			content = public.AddUnsubscribeButton(content)
 		}
 
-		domain := domains.GetBaseURL()
+		if unsubscribe.Enabled() {
+			content = strings.ReplaceAll(content, "__UNSUBSCRIBE_URL__", "{{ UnsubscribeURL . }}")
+		}
+		unsubscribeJumpURL := oneClickBodyPlaceholder
+		if !unsubscribe.Enabled() {
+			domain := domains.GetBaseURL()
 
-		jwtToken, _ := GenerateUnsubscribeJWT(log.Recipient, apiTemplate.TemplateId, apiTemplate.Id, contact.GroupId)
-		var unsubscribeJumpURL string
-		if contact.GroupId > 0 {
-			unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe_new.html?jwt=%s",
-				domain, jwtToken)
+			jwtToken, _ := GenerateUnsubscribeJWT(log.Recipient, apiTemplate.TemplateId, apiTemplate.Id, contact.GroupId)
+			if contact.GroupId > 0 {
+				unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe_new.html?jwt=%s",
+					domain, jwtToken)
 
-		} else {
-			unsubscribeURL := fmt.Sprintf("%s/api/unsubscribe", domain)
-			groupURL := fmt.Sprintf("%s/api/unsubscribe/user_group", domain)
-			unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe.html?jwt=%s&email=%s&url_type=%s&url_unsubscribe=%s", domain, jwtToken, log.Recipient, groupURL, unsubscribeURL)
+			} else {
+				unsubscribeURL := fmt.Sprintf("%s/api/unsubscribe", domain)
+				groupURL := fmt.Sprintf("%s/api/unsubscribe/user_group", domain)
+				unsubscribeJumpURL = fmt.Sprintf("%s/unsubscribe.html?jwt=%s&email=%s&url_type=%s&url_unsubscribe=%s", domain, jwtToken, log.Recipient, groupURL, unsubscribeURL)
+			}
 		}
 
 		if contact.Id > 0 {

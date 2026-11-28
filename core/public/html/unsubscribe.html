@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
     <title>Unsubscribe</title>
     <style>
         body {
@@ -105,6 +107,8 @@
         <label><input type="checkbox" id="selectAll" />Select All</label>
     </div>
     <button onclick="confirmUnsubscribe()">Sure</button>
+    <p><a href="/api/okwhip/unsubscribe">Unsubscribe with your email address</a></p>
+    <p>You can also reply to your original email for help.</p>
 </div>
 <script>
     function showSuccess(value) {
@@ -140,7 +144,7 @@
     var params;
     window.onload = function () {
         params = getQueryParams();
-        requestType({ email: this.params.email });
+        requestType({ jwt: this.params.jwt });
     };
 
     function renderType(data) {
@@ -174,14 +178,19 @@
     function requestType(reqData) {
         document.getElementById('loading').style.display = 'flex';
 
-        fetch(params.url_type, {
+        fetch('/api/unsubscribe/user_group', {
             method: 'POST',
+            credentials: 'omit',
             headers: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(reqData),
         })
             .then(response => {
+                if (response.headers.get('X-Unsubscribe-Scope') === 'all-marketing') {
+                    document.querySelector('h2').textContent = 'Stop all marketing emails from this sender?';
+                    document.querySelector('#container button').textContent = 'Stop all marketing emails';
+                }
                 return response.json();
             })
             .then(data => {
@@ -206,8 +215,9 @@
             group_id: value,
         };
 
-        fetch(params.url_unsubscribe, {
+        fetch('/api/unsubscribe', {
             method: 'POST',
+            credentials: 'omit',
             headers: {
                 'Content-Type': 'application/json',
             },

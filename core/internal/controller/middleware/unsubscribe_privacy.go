@@ -1,0 +1,42 @@
+package middleware
+
+import (
+	"github.com/gogf/gf/v2/net/ghttp"
+	"net/http"
+)
+
+// UnsubscribePrivacy removes bearer links from framework access/error logs only
+// after handlers finish reading them. Install with the AfterServe hook for static pages.
+func UnsubscribePrivacy(r *ghttp.Request) {
+	if IsUnsubscribePath(r.URL.Path) {
+		defer RedactUnsubscribeRequest(r)
+	}
+	r.Middleware.Next()
+}
+
+// RedactUnsubscribeRequest also serves as an AfterServe hook because GoFrame
+// serves static files before executing server middleware.
+func RedactUnsubscribeRequest(r *ghttp.Request) {
+	if !IsUnsubscribePath(r.URL.Path) {
+		return
+	}
+	r.URL.RawQuery = ""
+	r.URL.ForceQuery = false
+	r.RequestURI = r.URL.Path
+	r.Header.Del("Referer")
+	r.Header.Set("User-Agent", "public-unsubscribe")
+}
+
+func IsUnsubscribePath(path string) bool {
+	switch path {
+	case "/api/okwhip/unsubscribe", "/api/unsubscribe", "/api/unsubscribe_new", "/api/unsubscribe/user_group", "/unsubscribe.html", "/unsubscribe_new.html", "/unsubscribe_success.html":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsPublicUnsubscribeRequest is shared by safe-path and IP-console guards.
+func IsPublicUnsubscribeRequest(method, path string) bool {
+	return path == "/api/okwhip/unsubscribe" && (method == http.MethodGet || method == http.MethodPost)
+}

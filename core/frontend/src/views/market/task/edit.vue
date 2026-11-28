@@ -60,6 +60,7 @@
 									{{ t('common.actions.create') }}
 								</n-button>
 							</n-form-item>
+							<template-unsubscribe-warning :template-id="form.template_id" :content="templateContent" />
 							<n-form-item v-if="false" :label="$t('market.task.edit.saveOutbox')">
 								<n-switch v-model:value="form.is_record" :checked-value="1" :unchecked-value="0">
 								</n-switch>
@@ -177,6 +178,7 @@ import FromSelect from './components/FromSelect.vue'
 import GroupSelect from './components/GroupSelect.vue'
 import TagSelect from './components/TagSelect.vue'
 import TemplateSelect from './components/TemplateSelect.vue'
+import TemplateUnsubscribeWarning from './components/TemplateUnsubscribeWarning.vue'
 
 const { t } = useI18n()
 

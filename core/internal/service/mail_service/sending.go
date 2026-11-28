@@ -1,6 +1,7 @@
 package mail_service
 
 import (
+	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"bytes"
 	"context"
@@ -358,10 +359,16 @@ func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard 
 		}
 		e.mutex.Lock()
 
-		// Try sending again after reconnect
+		// Try sending again after reconnect. A prior SMTP attempt may already
+		// have handed off DATA. A retry lookup outage cannot turn that outcome
+		// back into unstarted/pending work at the queue boundary.
 		if guard != nil {
-			if err := guard(); err != nil {
-				return err
+			if guardErr := guard(); guardErr != nil {
+				var unavailable *suppression.LookupError
+				if errors.As(guardErr, &unavailable) {
+					return err
+				}
+				return guardErr
 			}
 		}
 		return e.doSend(message, recipients)

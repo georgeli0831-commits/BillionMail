@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"database/sql"
 	"strings"
 
@@ -58,12 +59,7 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 
 	content := strings.ReplaceAll(template.Content, "__UNSUBSCRIBE_URL__", "{{ UnsubscribeURL . }}")
 
-	jwtToken, _ := batch_mail.GenerateUnsubscribeJWT(req.Recipient, req.TemplateId, 0, 0)
-	domain := domains.GetBaseURL()
-	unsubscribeURL := fmt.Sprintf("%s/api/unsubscribe", domain)
-	groupURL := fmt.Sprintf("%s/api/unsubscribe/user_group", domain)
-	unsubscribeJumpURL := fmt.Sprintf("%s/unsubscribe.html?jwt=%s&email=%s&url_type=%s&url_unsubscribe=%s",
-		domain, jwtToken, req.Recipient, groupURL, unsubscribeURL)
+	unsubscribeJumpURL := testEmailUnsubscribeURL(req.Recipient, req.TemplateId)
 
 	var contact entity.Contact
 	subject := req.Subject
@@ -86,6 +82,10 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 			res.SetError(gerror.New(public.LangCtx(ctx, "failed to render email subject: {}", err)))
 			return
 		}
+	}
+
+	if unsubscribe.Enabled() && contact.Id == 0 {
+		content = strings.ReplaceAll(content, "{{ UnsubscribeURL . }}", unsubscribeJumpURL)
 	}
 
 	message := mail_service.NewMessage(subject, content)
@@ -111,4 +111,16 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 
 	res.SetSuccess(public.LangCtx(ctx, "send email successfully"))
 	return
+}
+
+func testEmailUnsubscribeURL(recipient string, templateID int) string {
+	// Preview links are deliberately inert and never create an opt-out token.
+	if unsubscribe.Enabled() {
+		return "https://unsubscribe-preview.invalid/preview"
+	}
+	jwtToken, _ := batch_mail.GenerateUnsubscribeJWT(recipient, templateID, 0, 0)
+	domain := domains.GetBaseURL()
+	unsubscribeURL := fmt.Sprintf("%s/api/unsubscribe", domain)
+	groupURL := fmt.Sprintf("%s/api/unsubscribe/user_group", domain)
+	return fmt.Sprintf("%s/unsubscribe.html?jwt=%s&email=%s&url_type=%s&url_unsubscribe=%s", domain, jwtToken, recipient, groupURL, unsubscribeURL)
 }
