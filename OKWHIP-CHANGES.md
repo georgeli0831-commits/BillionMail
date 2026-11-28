@@ -55,6 +55,7 @@ Configuration, test instructions and deployment limits: `docs/okwhip/BM1.md`.
   use active database authority; readonly is limited to three aggregate reads.
 - Normalize role context on cold/warm requests and keep disabled response
   compatibility. Enabled language-setting writes require administrator access.
+  The cold-cache role-context omission is also fixed with BM4 disabled; legacy response fields and bytes remain unchanged.
 - Preserve existing administrator identities, credentials, tokens and memberships
   during the idempotent migration. Fresh administrator/token creation is atomic;
   initialization failure reaches the startup caller.
