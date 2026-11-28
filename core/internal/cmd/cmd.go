@@ -15,6 +15,7 @@ import (
 	"billionmail-core/internal/controller/mail_boxes"
 	"billionmail-core/internal/controller/mail_services"
 	"billionmail-core/internal/controller/middleware"
+	okwhipController "billionmail-core/internal/controller/okwhip"
 	"billionmail-core/internal/controller/operation_log"
 	"billionmail-core/internal/controller/overview"
 	"billionmail-core/internal/controller/rbac"
@@ -26,6 +27,7 @@ import (
 	docker "billionmail-core/internal/service/dockerapi"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/middlewares"
+	okwhipService "billionmail-core/internal/service/okwhip"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
 	rbac2 "billionmail-core/internal/service/rbac"
@@ -263,6 +265,10 @@ var (
 					askai.NewV1(),
 					tags.NewV1(),
 				)
+				// Okwhip modification, 2026-11-28: no BM1 endpoint when disabled.
+				if okwhipService.Enabled() {
+					group.Bind(okwhipController.NewV1())
+				}
 			})
 
 			// Add PHP-FPM middleware

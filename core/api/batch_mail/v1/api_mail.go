@@ -153,6 +153,7 @@ type ApiMailSendReq struct {
 	Addresser     string            `json:"addresser" dc:"addresser"`
 	Recipient     string            `json:"recipient" dc:"recipient"`
 	Attribs       map[string]string `json:"attribs" dc:"Custom properties"`
+	ExternalID    interface{}       `json:"external_id" dc:"Optional BM1 caller message identifier; ignored when BM1 is disabled"`
 }
 
 type ApiMailSendRes struct {

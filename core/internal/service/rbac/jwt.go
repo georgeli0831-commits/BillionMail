@@ -2,6 +2,7 @@ package rbac
 
 import (
 	"billionmail-core/internal/consts"
+	"billionmail-core/internal/service/okwhip"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -187,6 +188,11 @@ func (s *JWTService) IsTokenBlacklisted(token *JWTCustomClaims) bool {
 
 // JWTAuthMiddleware provides JWT authentication middleware
 func (s *JWTService) JWTAuthMiddleware(r *ghttp.Request) {
+	// Okwhip modification, 2026-11-28: shared send path still checks x-api-key/IP.
+	if okwhip.Enabled() && r.URL.Path == "/api/okwhip/v1/send_many" {
+		r.Middleware.Next()
+		return
+	}
 	// Skip authentication for login and refresh token endpoints
 	if r.URL.Path == "/api/login" ||
 		r.URL.Path == "/api/refresh-token" ||
