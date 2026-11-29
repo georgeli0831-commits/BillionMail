@@ -1,1 +1,0 @@
-"use strict";(self.webpackChunkfrontend=self.webpackChunkfrontend||[]).push([["7237"],{77839:function(e,n,a){a.r(n),a.d(n,{default:()=>u});var t=a(91226);let u=(0,a(47611).default)({},[["render",function(e,n){return(0,t.wg)(),(0,t.iD)("div",null,"aaaaa")}]])}}]);
