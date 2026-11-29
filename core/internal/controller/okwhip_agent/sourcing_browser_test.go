@@ -19,6 +19,12 @@ func TestU3BrowserPreview(t *testing.T) {
 		t.Skip("manual original-UI Go/PG fixture")
 	}
 	t.Setenv("BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "true")
+	if os.Getenv("W2_BROWSER_PREVIEW") == "true" {
+		t.Setenv("BILLIONMAIL_OKWHIP_W2_ENABLED", "true")
+		t.Setenv("BILLIONMAIL_OKWHIP_W1_ENABLED", "true")
+		t.Setenv("BILLIONMAIL_OKWHIP_U5_ENABLED", "true")
+		t.Setenv("BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "false")
+	}
 	if os.Getenv("U5_BROWSER_PREVIEW") == "true" {
 		t.Setenv("BILLIONMAIL_OKWHIP_U5_ENABLED", "true")
 		t.Setenv("BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "false")
@@ -32,6 +38,9 @@ func TestU3BrowserPreview(t *testing.T) {
 	}
 	if os.Getenv("W1_BROWSER_PREVIEW") == "true" {
 		seedBrowserWhatsAppCompany(t, f)
+	}
+	if os.Getenv("W2_BROWSER_PREVIEW") == "true" {
+		seedBrowserAcquisition(t, f)
 	}
 	f.exec(t, `INSERT INTO bm_contact_groups VALUES(201,'合成食品服务客户组')`)
 	directory := os.Getenv("U3_PREVIEW_ARTIFACT_DIR")
@@ -90,6 +99,10 @@ func TestU3BrowserPreview(t *testing.T) {
 			counts["whatsapp_drafts"] = f.count(t, `SELECT COUNT(*) FROM okwhip_whatsapp_drafts`)
 			counts["whatsapp_events"] = f.count(t, `SELECT COUNT(*) FROM okwhip_whatsapp_events`)
 			counts["whatsapp_provider_connected"] = false
+		}
+		if os.Getenv("W2_BROWSER_PREVIEW") == "true" {
+			counts["whatsapp_acquisition_runs"] = f.count(t, `SELECT COUNT(*) FROM okwhip_whatsapp_acquire_runs`)
+			counts["whatsapp_acquisition_transfers"] = f.count(t, `SELECT COUNT(*) FROM okwhip_whatsapp_acquisition_transfers`)
 		}
 		raw, _ := json.MarshalIndent(counts, "", "  ")
 		_ = os.WriteFile(status, raw, 0600)

@@ -19,6 +19,10 @@ func (c *ControllerV1) GetVersion(ctx context.Context, req *v1.GetVersionReq) (r
 	res = &v1.GetVersionRes{}
 
 	res.Data.Version = g.Cfg().MustGet(ctx, "server.version", "0.1").String()
+	if authz.WhatsAppAcquisitionAvailable() {
+		enabled := true
+		res.Data.OkwhipW2Enabled = &enabled
+	}
 	if authz.WhatsAppAvailable() {
 		enabled := true
 		res.Data.OkwhipW1Enabled = &enabled

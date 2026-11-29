@@ -12,6 +12,9 @@ import (
 )
 
 func requiredFields(j job) []string {
+	if j.Input.TargetChannel == targetWhatsApp {
+		return []string{"company_type", "entity_role", "products", "whatsapp_url", "phone"}
+	}
 	if len(j.Strategy.Config.RequiredFields) > 0 {
 		return j.Strategy.Config.RequiredFields
 	}
@@ -34,7 +37,7 @@ func filled(detail sourcing.CompanyDetail, field string) bool {
 }
 func complete(detail sourcing.CompanyDetail, j job) bool {
 	for _, field := range requiredFields(j) {
-		if !filled(detail, field) {
+		if !filledForTarget(detail, field, j.Input.TargetChannel) {
 			return false
 		}
 	}
@@ -136,12 +139,15 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 			result.UnchangedPages++
 			continue
 		}
-		request, promptPages, err := fitPrompt(model, detail.Company.Name, []sourcingweb.Page{page}, budget)
+		request, promptPages, err := fitPromptForTarget(model, detail.Company.Name, []sourcingweb.Page{page}, budget, j.Input.TargetChannel)
 		if err != nil {
 			return result, err
 		}
 		reservation, err := s.reserveModel(ctx, j, request)
 		if err != nil {
+			return result, err
+		}
+		if err := s.alive(ctx, j); err != nil {
 			return result, err
 		}
 		response, callErr := s.modelCall(ctx, model, request)
@@ -155,14 +161,14 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 		if usageErr != nil {
 			return result, usageErr
 		}
-		findings, err := validateOutput(response.Content, promptPages)
+		findings, err := validateOutputForTarget(response.Content, promptPages, j.Input.TargetChannel, detail.Company.Domain)
 		if err != nil {
 			return result, err
 		}
 		for index, finding := range findings {
 			critical := sourcing.HasExplicitMisuseEvidence([]sourcing.Evidence{{EvidenceInput: sourcing.EvidenceInput{Field: finding.Field, Value: finding.Value, Label: finding.Label}}})
 			identityReview := finding.Field == "entity_role" && (finding.Value == "forwarder" || finding.Value == "broker")
-			if finding.Label != "unknown" && filled(detail, finding.Field) && !critical && !identityReview {
+			if finding.Label != "unknown" && filledForTarget(detail, finding.Field, j.Input.TargetChannel) && !critical && !identityReview {
 				continue
 			}
 			updated, applied, err := s.addFinding(ctx, j, detail, finding, result.PagesUsed*10+index)
@@ -198,6 +204,10 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 }
 
 func fitPrompt(model modelConfig, name string, pages []sourcingweb.Page, budget Budget) (modelRequest, []sourcingweb.Page, error) {
+	return fitPromptForTarget(model, name, pages, budget, "")
+}
+
+func fitPromptForTarget(model modelConfig, name string, pages []sourcingweb.Page, budget Budget, target string) (modelRequest, []sourcingweb.Page, error) {
 	output := model.MaxOutput
 	if output > 1024 {
 		output = 1024
@@ -214,7 +224,7 @@ func fitPrompt(model modelConfig, name string, pages []sourcingweb.Page, budget 
 		for index := range copyPages {
 			copyPages[index].Text = cutBytes(pages[index].Text, cap)
 		}
-		request := modelPrompt(name, copyPages, output)
+		request := modelPromptForTarget(name, copyPages, output, target)
 		raw, _ := json.Marshal(request.Messages)
 		if len(raw) <= available {
 			return request, copyPages, nil

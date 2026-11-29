@@ -1,0 +1,126 @@
+{
+  "scope": "all W2, W1, U5 and inherited packages",
+  "checks": [
+    {
+      "check": "go-build",
+      "exit": 0,
+      "seconds": 3.3
+    },
+    {
+      "check": "go-vet",
+      "exit": 0,
+      "seconds": 0.89
+    },
+    {
+      "check": "go-test",
+      "exit": 0,
+      "seconds": 85.11
+    }
+  ],
+  "pass_events": 649,
+  "passing_packages": 35,
+  "fail_events": [],
+  "skips": [
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPLookupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUnsubscribeUnitFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM2ApplicationCaptureFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPHTTPPostgresFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SubmissionFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU0APIKeyLanguageFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SuppressedCountFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1InvalidGroupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1TemplateFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMSharedConsoleFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsQueryFaultFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsControllerWireFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestUMDesktopAcceptance"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestU3BrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_unsubscribe",
+      "test": "TestU2PublicBrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4ExistingAdminInitializationFixture"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4FreshAdminTokenFixture"
+    }
+  ],
+  "initial_attempt": {
+    "pass_events": 643,
+    "checks": [
+      {
+        "check": "go-build",
+        "exit": 0,
+        "seconds": 3.13
+      },
+      {
+        "check": "go-vet",
+        "exit": 0,
+        "seconds": 1.02
+      },
+      {
+        "check": "go-test",
+        "exit": 1,
+        "seconds": 93.48
+      }
+    ],
+    "fail_events": [
+      {
+        "package": "billionmail-core/internal/service/okwhip/sourcingai",
+        "test": "TestFocusedPGResearchContinuesPastEmailAndOnlyAddsContactEvidence"
+      },
+      {
+        "package": "billionmail-core/internal/service/okwhip/sourcingai",
+        "test": null
+      }
+    ],
+    "cause": "The focused asynchronous fixture did not freeze company ordering; an intended older snapshot could race a preceding mutation. The corrected deterministic fixture proves the stale snapshot is VERSION_CONFLICT. Original failed logs remain local; final full run independently passes."
+  },
+  "raw_final_log_sha256": "2108769d9dd2885f3a57be79010d66958aba51f70c7a1f4b60f8104f838fb41a",
+  "raw_initial_log_sha256": "725ad06c532f3e606bafb7e66564c42aa3230e95db069c792d91d75e92a6f013"
+}

@@ -248,4 +248,7 @@ export class WhatsAppSession {
 		this.paging++
 		this.pending.clear()
 	}
+	async refreshList() {
+		if (this.lastList) await this.list(this.lastList, false)
+	}
 }

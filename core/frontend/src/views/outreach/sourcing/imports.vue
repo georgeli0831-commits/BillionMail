@@ -74,6 +74,10 @@
 					>自动映射只是建议，请逐项核对。缺少的列留空；身份与类型使用规范代码，不从名称猜测。邮箱来源与邮箱有效性分开，文件中的“已验证”声明不会直接生效。</n-alert
 				>
 				<mapping-editor v-model="mapping" :columns="parsed.columns" :disabled="busy" />
+				<n-alert type="info" class="my-12px"
+					>电话、WhatsApp 链接与来源网址按文件声明保存，未抓取或独立核验公开性。普通电话不代表
+					WhatsApp 账号、平台验证或营销许可。</n-alert
+				>
 				<n-button type="primary" :disabled="!ready || busy" :loading="previewing" @click="preview"
 					>校验并预览</n-button
 				>

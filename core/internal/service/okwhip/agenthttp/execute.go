@@ -11,6 +11,7 @@ import (
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/strictjson"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/okwhip/whatsappacquire"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -57,6 +58,9 @@ func execute(ctx context.Context, db gdb.DB, identity agent.Identity, tool strin
 }
 
 func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	if authz.IsWhatsAppAcquisitionAction(authz.Action(tool)) {
+		return executeAcquisition(ctx, db, principal, call, authz.Action(tool), raw)
+	}
 	if authz.IsWhatsAppAction(authz.Action(tool)) {
 		return executeWhatsApp(ctx, db, principal, call, authz.Action(tool), raw)
 	}
@@ -140,16 +144,16 @@ func code(err error) string {
 	}
 	var invalid *suppression.ValidationError
 	var sourcingInvalid *sourcing.ValidationError
-	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) || errors.Is(err, sourcingsearch.ErrNotFound) || errors.Is(err, sourcingai.ErrInvalid) || errors.Is(err, sourcingai.ErrNotFound) {
+	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) || errors.Is(err, sourcingsearch.ErrNotFound) || errors.Is(err, sourcingai.ErrInvalid) || errors.Is(err, sourcingai.ErrNotFound) || errors.Is(err, whatsappacquire.ErrNotFound) {
 		return "INVALID_ARGUMENT"
 	}
-	if errors.Is(err, sourcing.ErrConflict) || errors.Is(err, sourcingsearch.ErrConflict) || errors.Is(err, sourcingai.ErrConflict) {
+	if errors.Is(err, sourcing.ErrConflict) || errors.Is(err, sourcingsearch.ErrConflict) || errors.Is(err, sourcingai.ErrConflict) || errors.Is(err, whatsappacquire.ErrConflict) {
 		return "CONFLICT"
 	}
 	if errors.Is(err, authz.ErrActionDenied) {
 		return "FORBIDDEN"
 	}
-	if errors.Is(err, sourcing.ErrDisabled) || errors.Is(err, sourcingsearch.ErrDisabled) || errors.Is(err, sourcingai.ErrDisabled) {
+	if errors.Is(err, sourcing.ErrDisabled) || errors.Is(err, sourcingsearch.ErrDisabled) || errors.Is(err, sourcingai.ErrDisabled) || errors.Is(err, whatsappacquire.ErrDisabled) {
 		return "UNAVAILABLE"
 	}
 	if errors.Is(err, sourcingsearch.ErrNotConfigured) || errors.Is(err, sourcingai.ErrNotConfigured) {

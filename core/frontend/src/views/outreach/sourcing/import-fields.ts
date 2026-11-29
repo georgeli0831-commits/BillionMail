@@ -1,4 +1,5 @@
-export const importFields = [
+import type { ImportMappingField } from '@/types/sourcing'
+export const importFields: { value: ImportMappingField; label: string; aliases: string[] }[] = [
 	{
 		value: 'name',
 		label: '公司名称（必填）',
@@ -48,6 +49,62 @@ export const importFields = [
 		aliases: ['emailsourceurl', '邮箱来源', '邮箱来源网址'],
 	},
 	{ value: 'contact_name', label: '联系人姓名', aliases: ['contactname', '联系人', '联系人姓名'] },
+	{
+		value: 'phone',
+		label: '普通电话原值（不推断国家码或 WhatsApp 账号）',
+		aliases: [
+			'phone',
+			'telephone',
+			'tel',
+			'phonenumber',
+			'mobile',
+			'电话',
+			'电话号',
+			'电话号码',
+			'联系电话',
+			'手机',
+			'手机号',
+			'手机号码',
+			'国际电话',
+		],
+	},
+	{
+		value: 'phone_source_url',
+		label: '电话来源网址（文件声明，未抓取）',
+		aliases: [
+			'phonesourceurl',
+			'telephonesourceurl',
+			'电话来源',
+			'电话来源网址',
+			'电话来源链接',
+			'电话号码来源',
+		],
+	},
+	{
+		value: 'whatsapp_url',
+		label: 'WhatsApp 链接原值（未平台核验）',
+		aliases: [
+			'whatsappurl',
+			'whatsapplink',
+			'whatsapp',
+			'waurl',
+			'walink',
+			'whatsapp链接',
+			'whatsapp网址',
+		],
+	},
+	{
+		value: 'whatsapp_source_url',
+		label: 'WhatsApp 来源网址（文件声明，未抓取）',
+		aliases: [
+			'whatsappsourceurl',
+			'whatsapplinksourceurl',
+			'whatsapp来源',
+			'whatsapp来源网址',
+			'whatsapp链接来源',
+			'whatsapp链接来源网址',
+		],
+	},
 ]
 export function suggestMapping(columns: string[]): Record<string, number | null> {
 	const normalized = columns.map(item => item.toLowerCase().replace(/[\s_\-/.]/g, ''))

@@ -33,6 +33,7 @@ WHATSAPP_ACTIONS = {
     'identities/update', 'identities/consent', 'identities/block', 'notes/add',
     'drafts/save', 'tasks/save', 'tasks/complete', 'timeline/list',
     'drafts/list', 'tasks/list',
+    'acquisition/start', 'acquisition/get', 'acquisition/results', 'acquisition/transfer',
 }
 WORKSPACE_PATHS = {SOURCE_PREFIX: SOURCE_ACTIONS, WHATSAPP_PREFIX: WHATSAPP_ACTIONS}
 BODY_LIMIT = 4 * 1024 * 1024
@@ -71,6 +72,7 @@ class Handler(base.AcceptanceHandler):
                 'okwhip_search_enabled': os.environ.get('BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED') == 'true',
                 'okwhip_u5_enabled': os.environ.get('BILLIONMAIL_OKWHIP_U5_ENABLED') == 'true',
                 'okwhip_w1_enabled': os.environ.get('BILLIONMAIL_OKWHIP_W1_ENABLED') == 'true',
+                'okwhip_w2_enabled': os.environ.get('BILLIONMAIL_OKWHIP_W2_ENABLED') == 'true',
             }, LABEL)
         return super().api(params)
 

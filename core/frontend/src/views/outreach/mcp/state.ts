@@ -1,4 +1,5 @@
 import { WHATSAPP_SCOPES } from '../../whatsapp/scopes.ts'
+import { ACQUISITION_SCOPES } from '../../whatsapp/acquisition/scopes.ts'
 export const MCP_SCOPES = [
 	'suppression_check',
 	'suppression_add',
@@ -30,6 +31,7 @@ export const MCP_SCOPES = [
 	'sourcing_ai_cancel',
 	'sourcing_ai_metadata',
 	...WHATSAPP_SCOPES,
+	...ACQUISITION_SCOPES,
 ] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
 export type ClientId = 'codex-desktop' | 'claude-desktop'

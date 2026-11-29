@@ -12,7 +12,7 @@ import (
 )
 
 func validateStart(input StartInput) error {
-	if input.StrategyID <= 0 || input.StrategyVersion < 1 || len(input.CompanyIDs) < 1 || len(input.CompanyIDs) > 50 || input.Mode != "research" && input.Mode != "screen" || len(input.URLs) > 50 {
+	if input.StrategyID <= 0 || input.StrategyVersion < 1 || len(input.CompanyIDs) < 1 || len(input.CompanyIDs) > 50 || input.Mode != "research" && input.Mode != "screen" || len(input.URLs) > 50 || input.TargetChannel != "" && input.TargetChannel != targetWhatsApp {
 		return ErrInvalid
 	}
 	if input.Mode == "screen" && (input.SupplierName != "" || input.ModelID != "" || len(input.URLs) > 0) {
@@ -56,7 +56,7 @@ func includes(values []string, expected string) bool {
 }
 
 func (s *Store) Start(ctx context.Context, input StartInput, p authz.Principal, actor sourcing.Actor) (Run, error) {
-	if err := s.authorizeRun(ctx, p, actionStart); err != nil {
+	if err := s.authorizeTarget(ctx, p, actionStart, input.TargetChannel); err != nil {
 		return Run{}, err
 	}
 	if err := validateStart(input); err != nil {
@@ -73,6 +73,9 @@ func (s *Store) Start(ctx context.Context, input StartInput, p authz.Principal, 
 		return Run{}, ErrInvalid
 	}
 	return s.mutate(ctx, "start", input, p, actor, func(ctx context.Context, tx gdb.TX) (Run, error) {
+		if err := s.authorizeTarget(ctx, p, actionStart, input.TargetChannel); err != nil {
+			return Run{}, err
+		}
 		execution := "rules_only"
 		if input.Mode == "research" {
 			if !ResearchEnabled() {
@@ -118,7 +121,7 @@ func (s *Store) Start(ctx context.Context, input StartInput, p authz.Principal, 
 		if httpCap > 1000 {
 			httpCap = 1000
 		}
-		run := Run{ID: id, Version: 1, StrategyID: strategy.ID, StrategyVersion: strategy.Version, Filters: input.Filters, Mode: input.Mode, ExecutionMode: execution, SupplierName: input.SupplierName, ModelID: input.ModelID, Status: "queued", Total: len(companies), Budget: Budget{MaxPages: strategy.Config.MaxPages, MaxHTTPRequests: httpCap, MaxModelCalls: strategy.Config.MaxModelCalls, MaxTokens: strategy.Config.MaxTokens}, CreatedAt: now, UpdatedAt: now}
+		run := Run{ID: id, Version: 1, StrategyID: strategy.ID, StrategyVersion: strategy.Version, Filters: input.Filters, Mode: input.Mode, TargetChannel: input.TargetChannel, ExecutionMode: execution, SupplierName: input.SupplierName, ModelID: input.ModelID, Status: "queued", Total: len(companies), Budget: Budget{MaxPages: strategy.Config.MaxPages, MaxHTTPRequests: httpCap, MaxModelCalls: strategy.Config.MaxModelCalls, MaxTokens: strategy.Config.MaxTokens}, CreatedAt: now, UpdatedAt: now}
 		_, err = tx.Exec(`INSERT INTO okwhip_sourcing_ai_runs(id,status,actor_id,actor_label,actor_source,principal,input,strategy,companies,data,budget,created_at,updated_at) VALUES(?,?,?,?,?,CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),?,?)`, id, "queued", actor.ID, actor.Label, actor.Source, encode(p), encode(input), encode(strategy), encode(companies), encode(run), encode(run.Budget), now, now)
 		return run, err
 	})

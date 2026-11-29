@@ -58,5 +58,8 @@ func Tools() []Tool {
 	if authz.WhatsAppAvailable() {
 		tools = append(tools, whatsappTools()...)
 	}
+	if authz.WhatsAppAcquisitionAvailable() {
+		tools = append(tools, acquisitionTools()...)
+	}
 	return tools
 }

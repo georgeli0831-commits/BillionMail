@@ -5,11 +5,20 @@ import (
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"fmt"
+	"strings"
 )
 
 func (s *Store) addFinding(ctx context.Context, j job, detail sourcing.CompanyDetail, finding Finding, index int) (sourcing.CompanyDetail, Finding, error) {
 	if finding.Label == "unknown" {
 		return detail, finding, nil
+	}
+	if finding.Field == "phone" || finding.Field == "whatsapp_url" {
+		if j.Input.TargetChannel != targetWhatsApp || finding.Label != "fact" || !contactCompanySite(finding.SourceURL, detail.Company.Domain) || finding.RetrievedAt <= 0 || finding.Quote == "" || !strings.Contains(finding.Quote, finding.Value) || !validContactValue(finding.Field, finding.Value) {
+			return detail, finding, ErrInvalid
+		}
+		if err := s.authorizeTarget(ctx, j.Principal, actionStart, j.Input.TargetChannel); err != nil {
+			return detail, finding, err
+		}
 	}
 	if finding.Field == "email" {
 		normalized, err := suppression.Normalize("email", finding.Value)
@@ -50,7 +59,7 @@ func (s *Store) addFinding(ctx context.Context, j job, detail sourcing.CompanyDe
 		id = sameEvidence(detail, input)
 	}
 	finding.EvidenceID = id
-	if finding.Field == "email" {
+	if finding.Field == "email" && j.Input.TargetChannel == "" {
 		contact := sourcing.ContactInput{Email: finding.Value, EmailSourceURL: finding.SourceURL, EmailSourceKind: "company_site", VerificationStatus: "none"}
 		for _, existing := range detail.Contacts {
 			if existing.Email == contact.Email {

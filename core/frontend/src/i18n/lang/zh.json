@@ -1835,7 +1835,10 @@
 				"whatsapp_tasks_complete": "完成 WhatsApp 人工待办",
 				"whatsapp_timeline_list": "分页读取 WhatsApp 人工时间线",
 				"whatsapp_drafts_list": "分页读取 WhatsApp 服务草稿",
-				"whatsapp_tasks_list": "分页读取 WhatsApp 跟进待办"
+				"whatsapp_tasks_list": "分页读取 WhatsApp 跟进待办",
+				"whatsapp_acquisition_start": "筛选 WhatsApp 有引用资料（不创建身份或联系客户）",
+				"whatsapp_acquisition_get": "读取 WhatsApp 获客运行快照",
+				"whatsapp_acquisition_results": "读取 WhatsApp 获客结果分页"
 			}
 		},
 		"sourcing": {

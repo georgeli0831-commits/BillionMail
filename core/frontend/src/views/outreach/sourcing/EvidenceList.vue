@@ -16,12 +16,13 @@
 			{{ item.excerpt || '未提供摘录' }}
 		</blockquote>
 		<a
-			v-if="safeSource(item.source_url)"
+			v-if="safeSource(item.source_url) && (!textOnlyWhatsAppLinks || sourceReferenceURL(item.source_url))"
 			:href="safeSource(item.source_url)"
 			target="_blank"
 			rel="noopener noreferrer"
 			>查看来源网页</a
 		>
+		<span v-else-if="textOnlyWhatsAppLinks && item.source_url">原始来源地址（仅文本）：{{ item.source_url }}</span>
 		<span v-else-if="item.import_batch_id"
 			>导入批次 #{{ item.import_batch_id }} · 客户端声明行号 {{ item.import_row }}</span
 		><span v-else>来源待补齐</span>
@@ -36,5 +37,6 @@
 <script setup lang="ts">
 import type { Evidence } from '@/types/sourcing'
 import { safeSource, timeText } from './state'
-defineProps<{ evidence: Evidence[] }>()
+import { sourceReferenceURL } from '@/views/whatsapp/acquisition/filter-state'
+defineProps<{ evidence: Evidence[]; textOnlyWhatsAppLinks?: boolean }>()
 </script>

@@ -1,0 +1,5 @@
+Browser tab: 13, Title: "OK Whip 客户开发", URL: "http://127.0.0.1:4360/whatsapp".
+The following is a diff from the previous accessibility tree with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 1247, 1265
+~				923 button 筛选已导入候选
+The focused UI element is 0 AXWebArea OK Whip 客户开发, URL: 127.0.0.1:4360/whatsapp

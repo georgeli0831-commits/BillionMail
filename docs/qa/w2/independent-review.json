@@ -1,0 +1,19 @@
+{
+  "tsc_exit": 2,
+  "tsc_errors": 7,
+  "baseline_byte_identical": true,
+  "tests": 177,
+  "tests_failed": 0,
+  "eslint_files": 39,
+  "eslint_exit": 0,
+  "actual_sfc_runtime": "review-assessment-sfc.log; compiled setup/effectScope, no DOM/browser visual check",
+  "open_high": 0,
+  "open_medium": 0,
+  "resolved_medium": [
+    "four import mapping fields",
+    "import declaration/publicness copy",
+    "manual recovery after failed assessment entry",
+    "historical WhatsApp run/result text-only protection in email form"
+  ],
+  "note": "Independent intermediate UI pass was 177; final frozen source received 181 complete tests. Actual SFC setup assertions do not replace browser visual acceptance."
+}

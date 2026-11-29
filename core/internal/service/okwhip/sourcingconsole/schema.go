@@ -31,7 +31,9 @@ func typeSchema(t reflect.Type) map[string]any {
 			schema := typeSchema(f.Type)
 			boundSchema(t.Name(), name, schema)
 			properties[name] = schema
-			required = append(required, name)
+			if !strings.Contains(","+f.Tag.Get("json")+",", ",omitempty,") {
+				required = append(required, name)
+			}
 		}
 		return map[string]any{"type": "object", "additionalProperties": false, "properties": properties, "required": required}
 	case reflect.Slice:
@@ -49,6 +51,25 @@ func typeSchema(t reflect.Type) map[string]any {
 
 func boundSchema(owner, name string, s map[string]any) {
 	switch name {
+	case "target_channel":
+		s["enum"] = []string{"", "whatsapp"}
+		s["maxLength"] = 32
+	case "availability":
+		if owner == "ChannelFilters" {
+			s["enum"] = []string{"any", "whatsapp_link", "phone_only", "missing"}
+		}
+	case "provenance":
+		if owner == "ChannelFilters" {
+			s["enum"] = []string{"any", "sourced", "missing"}
+		}
+	case "identity":
+		if owner == "ChannelFilters" {
+			s["enum"] = []string{"any", "linked", "unlinked"}
+		}
+	case "followup":
+		if owner == "ChannelFilters" {
+			s["enum"] = []string{"any", "open", "overdue", "none"}
+		}
 	case "id", "company_id", "contact_id", "strategy_id", "group_id":
 		s["minimum"] = 1
 		if owner == "CompanyListArgs" && name == "strategy_id" {
@@ -105,7 +126,7 @@ func boundSchema(owner, name string, s map[string]any) {
 		s["const"] = "owner"
 	case "terms_confirmed", "confirm":
 		s["const"] = true
-	case "source_url", "email_source_url":
+	case "source_url", "email_source_url", "phone_source_url", "whatsapp_source_url":
 		s["maxLength"] = 2048
 	case "excerpt":
 		s["maxLength"] = 1000
@@ -136,7 +157,7 @@ func boundSchema(owner, name string, s map[string]any) {
 	case "mapping":
 		s["additionalProperties"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 59}
 		s["required"] = []string{"name"}
-		s["propertyNames"] = map[string]any{"enum": []string{"name", "domain", "country", "state", "entity_role", "company_type", "industry", "size_band", "products", "hs_codes", "shipment_date", "shipment_count", "notes", "email", "email_source_url", "contact_name"}}
+		s["propertyNames"] = map[string]any{"enum": []string{"name", "domain", "country", "state", "entity_role", "company_type", "industry", "size_band", "products", "hs_codes", "shipment_date", "shipment_count", "notes", "email", "email_source_url", "contact_name", "phone", "phone_source_url", "whatsapp_url", "whatsapp_source_url"}}
 	case "entity_role":
 		s["enum"] = []string{"buyer", "forwarder", "broker", "unknown"}
 	case "company_type":

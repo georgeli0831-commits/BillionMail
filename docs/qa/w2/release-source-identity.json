@@ -1,0 +1,12 @@
+{
+  "source_commit": "48de0d29aa65e6e2ab7ee2742895af0c826ba9fa",
+  "release_product_commit": "d90263d2be888ad2b556ab055aef5f6f021c1d18",
+  "actual_main_base": "c9415a395cd1db6cc958f84eccc26bee737bc492",
+  "validated_go_module_files": 790,
+  "checked_runner_archive_and_release_all_sha_equal": true,
+  "validated_go_manifest_sha256": "3bc385cd0ccb7c242262fae094a7993dee9340317ce017f3e875ed3bd0d9b588",
+  "full_go_pass_events": 649,
+  "passing_packages": 35,
+  "frontend_production_files_equal": 280,
+  "original_build_config_dependencies_and_dockerfile_unchanged": true
+}

@@ -14,6 +14,7 @@ var importFields = map[string]bool{
 	"entity_role": true, "company_type": true, "industry": true, "size_band": true,
 	"products": true, "hs_codes": true, "shipment_date": true, "shipment_count": true,
 	"notes": true, "email": true, "email_source_url": true, "contact_name": true,
+	"phone": true, "phone_source_url": true, "whatsapp_url": true, "whatsapp_source_url": true,
 }
 
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -103,6 +104,9 @@ func parseImportRow(mapping map[string]int, row []string, number int, sourceKind
 	values := map[string]string{}
 	for field, index := range mapping {
 		values[field] = strings.TrimSpace(row[index])
+		if (field == "phone" || field == "whatsapp_url") && values[field] != "" {
+			values[field] = row[index]
+		}
 	}
 	company := CompanyInput{Name: values["name"], Domain: values["domain"], Country: values["country"], State: values["state"], EntityRole: values["entity_role"], CompanyType: values["company_type"], Industry: values["industry"], SizeBand: values["size_band"], Products: splitValues(values["products"]), HSCodes: splitValues(values["hs_codes"]), ShipmentDate: values["shipment_date"], Notes: values["notes"]}
 	if value := values["shipment_count"]; value != "" {
@@ -117,6 +121,9 @@ func parseImportRow(mapping map[string]int, row []string, number int, sourceKind
 		return parsedImportRow{}, err
 	}
 	entry := parsedImportRow{Number: number, Company: company, Values: values}
+	if err := validateImportChannels(values); err != nil {
+		return parsedImportRow{}, err
+	}
 	if values["email"] != "" {
 		kind := "owner_entered"
 		if sourceKind == "vendor" {

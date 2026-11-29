@@ -133,7 +133,7 @@ export interface ImportBatch {
 	file_name: string
 	client_declared_sha256: string
 	canonical_payload_sha256: string
-	column_mapping: Record<string, number>
+	column_mapping: Partial<Record<ImportMappingField, number>>
 	columns: string[]
 	row_count: number
 	retrieved_at: number
@@ -144,6 +144,27 @@ export interface Page<T> {
 	list: T[]
 	total: number
 }
+export type ImportMappingField =
+	| 'name'
+	| 'domain'
+	| 'country'
+	| 'state'
+	| 'entity_role'
+	| 'company_type'
+	| 'industry'
+	| 'size_band'
+	| 'products'
+	| 'hs_codes'
+	| 'shipment_date'
+	| 'shipment_count'
+	| 'notes'
+	| 'email'
+	| 'email_source_url'
+	| 'contact_name'
+	| 'phone'
+	| 'phone_source_url'
+	| 'whatsapp_url'
+	| 'whatsapp_source_url'
 export interface ImportInput {
 	strategy_id: number
 	strategy_version: number
@@ -154,7 +175,7 @@ export interface ImportInput {
 	file_name: string
 	client_declared_sha256: string
 	columns: string[]
-	mapping: Record<string, number>
+	mapping: Partial<Record<ImportMappingField, number>>
 	rows: string[][]
 	retrieved_at: number
 }

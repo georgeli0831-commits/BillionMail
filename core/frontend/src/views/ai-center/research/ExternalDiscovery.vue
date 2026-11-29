@@ -60,7 +60,12 @@
 		</n-flex>
 		<p class="text-secondary">停止等待或离开页面不会撤销已排队请求；可凭记录编号回来查看。</p>
 	</n-card>
-	<discovery-results v-if="run" :run="run" :busy="busy" @next="nextPage" />
+	<discovery-results
+		v-if="run"
+		:run="run"
+		:busy="busy"
+		:text-only-whats-app-links="textOnlyWhatsAppLinks"
+		@next="nextPage" />
 </template>
 <script setup lang="ts">
 import type { Strategy, SourcingFilters } from '@/types/sourcing'
@@ -69,7 +74,14 @@ import ProviderStatus from './ProviderStatus.vue'
 import DiscoveryResults from './DiscoveryResults.vue'
 import { useDiscovery } from './use-discovery'
 import { copyFilters } from './state'
-const props = defineProps<{ strategy: Strategy | null; filters: SourcingFilters }>()
+const props = withDefaults(
+	defineProps<{
+		strategy: Strategy | null
+		filters: SourcingFilters
+		textOnlyWhatsAppLinks?: boolean
+	}>(),
+	{ textOnlyWhatsAppLinks: false }
+)
 const query = ref(''),
 	count = ref<number | null>(10),
 	searchLang = ref('en'),

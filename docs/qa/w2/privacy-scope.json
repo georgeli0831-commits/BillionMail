@@ -1,0 +1,14 @@
+{
+  "changed_product_files": 169,
+  "public_screenshots": 1,
+  "raw_native_screenshot_policy": "not committed; unrelated tabs/bookmarks remain local only",
+  "dependencies_changed": false,
+  "original_editor_source_changed": false,
+  "source_maps_in_production_dist": 0,
+  "synthetic_fixture_data": "test company names/domains/phone declarations only; no real customers imported",
+  "high_confidence_hardcoded_secret_pattern_hits": 0,
+  "production_source_and_bundle_files_scanned": 118,
+  "private_key_header_placeholder_triage": "settings.common.network.keyPlaceholder is a UI placeholder with no PEM key body; translated source and generated bundle are not private keys",
+  "public_screenshot_policy": "Reviewed viewport-only fresh IAB capture: original console and synthetic fixture data; no browser chrome, personal tabs or bookmarks",
+  "public_screenshot_sha256": "f8c04b3c832cad5d166fd2a55a1e3ca15854c3c13d6c9fb71b5f58bcc3251e98"
+}

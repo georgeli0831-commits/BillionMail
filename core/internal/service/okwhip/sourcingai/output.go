@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/okwhip/strictjson"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type modelFinding struct {
@@ -20,6 +21,10 @@ type modelOutput struct {
 }
 
 func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
+	return validateOutputForTarget(raw, pages, "", "")
+}
+
+func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domain string) ([]Finding, error) {
 	var output modelOutput
 	if len(raw) > 64<<10 || strictjson.DecodeNested([]byte(raw), &output) != nil || len(output.Findings) > 8 {
 		return nil, ErrInvalid
@@ -30,11 +35,19 @@ func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
 	}
 	findings := []Finding{}
 	seen := map[string]bool{}
+	allowed := []string{"company_type", "entity_role", "industry", "products", "email", "food_fit_reason", "purchase_signal_reason"}
+	if target == targetWhatsApp {
+		allowed = append(allowed, "phone", "whatsapp_url")
+	}
 	for _, item := range output.Findings {
-		if !includes([]string{"company_type", "entity_role", "industry", "products", "email", "food_fit_reason", "purchase_signal_reason"}, item.Field) || seen[item.Field] || !bounded(item.Value, 0, 1000) || !bounded(item.Quote, 0, 1000) || !includes([]string{"fact", "inference", "unknown"}, item.Label) {
+		if !includes(allowed, item.Field) || seen[item.Field] || !bounded(item.Value, 0, 1000) || !bounded(item.Quote, 0, 1000) || !includes([]string{"fact", "inference", "unknown"}, item.Label) {
 			return nil, ErrInvalid
 		}
 		seen[item.Field] = true
+		contact := item.Field == "phone" || item.Field == "whatsapp_url"
+		if contact && item.Label != "fact" {
+			return nil, ErrInvalid
+		}
 		finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
 		if item.Label == "unknown" {
 			if item.Value != "" || item.Quote != "" || item.SourceURL != "" {
@@ -48,6 +61,11 @@ func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
 			return nil, ErrInvalid
 		}
 		finding.RetrievedAt = page.RetrievedAt
+		if contact {
+			if !strings.Contains(item.Quote, item.Value) || !contactCompanySite(item.SourceURL, domain) || page.RetrievedAt <= 0 || page.RetrievedAt > time.Now().Add(5*time.Minute).Unix() || !validContactValue(item.Field, item.Value) {
+				return nil, ErrInvalid
+			}
+		}
 		if item.Label == "fact" && !strings.Contains(strings.ToLower(item.Quote), strings.ToLower(item.Value)) {
 			return nil, ErrInvalid
 		}

@@ -40,6 +40,12 @@ func (s *Store) read(ctx context.Context, id string, p authz.Principal, a authz.
 		return nil, Run{}, ErrNotFound
 	}
 	run, err := runFromRow(row)
+	if err == nil {
+		err = s.authorizeTarget(ctx, p, a, run.TargetChannel)
+	}
+	if err != nil {
+		return nil, Run{}, err
+	}
 	return row, run, err
 }
 func (s *Store) Get(ctx context.Context, id string, p authz.Principal) (Run, error) {
@@ -72,6 +78,9 @@ func (s *Store) Cancel(ctx context.Context, id string, version int, p authz.Prin
 	if !runPattern.MatchString(id) || version < 1 {
 		return Run{}, ErrInvalid
 	}
+	if _, _, err := s.read(ctx, id, p, actionCancel); err != nil {
+		return Run{}, err
+	}
 	input := struct {
 		ID      string
 		Version int
@@ -86,6 +95,9 @@ func (s *Store) Cancel(ctx context.Context, id string, version int, p authz.Prin
 		}
 		run, err := runFromRow(row)
 		if err != nil {
+			return Run{}, err
+		}
+		if err := s.authorizeTarget(ctx, p, actionCancel, run.TargetChannel); err != nil {
 			return Run{}, err
 		}
 		if run.Version != version {

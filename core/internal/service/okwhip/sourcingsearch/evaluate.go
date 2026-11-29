@@ -37,6 +37,10 @@ func keywordCondition(field string, keyword sourcing.Keyword, text corpus) Condi
 }
 
 func evaluate(r record, filters sourcing.Filters, requiredFields []string) Hit {
+	return evaluateWithEmailPolicy(r, filters, requiredFields, true)
+}
+
+func evaluateWithEmailPolicy(r record, filters sourcing.Filters, requiredFields []string, emailPolicy bool) Hit {
 	company := r.company
 	hit := Hit{CompanyID: company.ID, CompanyVersion: company.Version, Name: company.Name, Domain: company.Domain, Country: company.Country, State: company.State, EntityRole: company.EntityRole, CompanyType: company.CompanyType, CompanyStatus: company.Status, DomainSuppressed: company.DomainSuppressed, Classification: "matched", Conditions: []Condition{}}
 	blockedContacts := 0
@@ -46,7 +50,7 @@ func evaluate(r record, filters sourcing.Filters, requiredFields []string) Hit {
 			blockedContacts++
 		}
 	}
-	if company.Status == "excluded" || company.DomainSuppressed || company.EntityRole == "forwarder" || company.EntityRole == "broker" || len(r.contacts) > 0 && blockedContacts == len(r.contacts) || sourcing.HasExplicitMisuseEvidence(r.evidence) {
+	if company.Status == "excluded" || company.DomainSuppressed || company.EntityRole == "forwarder" || company.EntityRole == "broker" || emailPolicy && len(r.contacts) > 0 && blockedContacts == len(r.contacts) || sourcing.HasExplicitMisuseEvidence(r.evidence) {
 		hit.Classification = "excluded"
 		hit.Conditions = append(hit.Conditions, condition("policy", "", "failed", company.EntityRole, "禁止联系、已排除、非买方身份或明确滥用证据优先阻止进入结果", nil))
 		return hit
@@ -60,7 +64,7 @@ func evaluate(r record, filters sourcing.Filters, requiredFields []string) Hit {
 	if company.EntityRole == "unknown" || company.EntityRole == "" {
 		add(condition("entity_role", "buyer", "unknown", "", "买方身份尚未确认，需审核", nil))
 	}
-	if blockedContacts > 0 {
+	if emailPolicy && blockedContacts > 0 {
 		add(condition("contacts.suppression", "", "unknown", "", "部分已记录邮箱禁止联系，须人工选择可联系地址", nil))
 	}
 	text := r.text()

@@ -43,6 +43,9 @@ func IsSourcingAction(action Action) bool {
 func AvailableAgentActions() []Action {
 	actions := []Action{}
 	for _, action := range AgentActions() {
+		if IsWhatsAppAcquisitionAction(action) && !WhatsAppAcquisitionAvailable() {
+			continue
+		}
 		if IsWhatsAppAction(action) && !WhatsAppAvailable() {
 			continue
 		}
