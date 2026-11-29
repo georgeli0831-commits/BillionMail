@@ -1,12 +1,15 @@
 package okwhip_agent_test
 
 import (
+	searchcontroller "billionmail-core/internal/controller/okwhip_search"
 	sourcingcontroller "billionmail-core/internal/controller/okwhip_sourcing"
+	suppressioncontroller "billionmail-core/internal/controller/okwhip_suppression"
 	"billionmail-core/internal/service/middlewares"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/rbac"
 	"fmt"
 	"github.com/gogf/gf/v2/frame/g"
@@ -31,6 +34,11 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 	for _, statement := range sourcing.SchemaStatements() {
 		f.exec(t, statement)
 	}
+	if sourcingsearch.Enabled() {
+		for _, statement := range append(sourcingsearch.SchemaStatements(), sourcingsearch.DiscoverySchemaStatements()...) {
+			f.exec(t, statement)
+		}
+	}
 	signing := &rbac.JWTService{Secret: "synthetic-um-owner-http-signing-key", AccessExpiry: time.Hour}
 	catalog, err := authz.FromControllers(routes.Controllers()...)
 	if err != nil {
@@ -47,6 +55,10 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 	server.Group("/api", func(group *ghttp.RouterGroup) {
 		group.Middleware(signing.JWTAuthMiddleware, middlewares.NewRBACMiddleware(catalog).PermissionCheck, middlewares.HandleApiResponse)
 		group.Bind(sourcingcontroller.NewV1())
+		group.Bind(suppressioncontroller.NewV1())
+		if sourcingsearch.Enabled() {
+			group.Bind(searchcontroller.NewV1())
+		}
 	})
 	if server.Start() != nil {
 		t.Fatal("U3 listener failed")

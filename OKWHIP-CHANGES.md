@@ -1,5 +1,24 @@
 # Downstream change notices
 
+## 2026-11-30 — Keyword prospecting and owner branding
+
+- Add an AI Center entry in the original Chinese console with versioned,
+  explainable keyword/parameter searches over imported candidate companies.
+  Keep unknown records separate and disclose unsupported conditions.
+- Add bounded official Brave discovery jobs, with API configuration and confirmed
+  storage rights required before queueing. Idempotent retries never repeat an
+  uncertain external attempt; provider results never automatically become leads.
+- Add six opt-in search MCP scopes using the same Go services, permissions,
+  transactions and snapshots as the UI. Existing credentials gain no scopes.
+- At the owner's explicit 2026-11-30 request, replace console/login branding and
+  favicon with the existing authorized OK Whip vector. Original navigation,
+  editor modules, upstream attribution, AGPL licence and source link remain.
+- Show MCP import rights as an agent declaration, not owner authorization.
+  The server-persisted import source determines the displayed declaration type.
+- Default search and MCP flags remain OFF. Live provider calls, production host
+  deployment and actual dual-desktop MCP verification are separate acceptance.
+  See `docs/okwhip/SOURCING-SEARCH.md` and `SOURCING-DISCOVERY.md`.
+
 ## 2026-11-29 — Original-console return navigation
 
 - Preserve the original Chinese console, logo, complete navigation and authoring;

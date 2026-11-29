@@ -1738,7 +1738,7 @@
 		"mcp": {
 			"title": "MCP connection",
 			"help": "Issue separate restricted credentials for Codex desktop or Claude desktop. An active owner administrator must manage access; the server validates every action.",
-			"limitations": "基础工具支持禁止联系查询/加入及只读统计。启用客户开发后，可另行勾选策略、候选公司、证据、联系人和规范行导入准备工具。确认入库、发送、排期、移出禁联、删除和密钥设置仍由业主操作；旧密钥不会自动获得新增权限。",
+			"limitations": "基础工具支持禁止联系查询/加入及只读统计。启用客户开发后，可另行勾选策略、候选公司、证据、联系人和规范行导入准备工具。启用关键词搜索后，可单独授权本地筛选和搜索记录读取。确认入库、发送、排期、移出禁联、删除和密钥设置仍由业主操作；旧密钥不会自动获得新增权限。",
 			"historyOnly": "Last successful call is historical evidence of a completed business call. It is not online status or verification of both desktop clients.",
 			"disabled": "MCP access is disabled and also requires do-not-contact to be enabled. Issuance and revocation are unavailable.",
 			"capabilityFailed": "Cannot confirm whether MCP access is enabled. Refresh to retry; issuance and revocation are unavailable.",
@@ -1799,7 +1799,13 @@
 				"sourcing_evidence_add": "添加来源证据",
 				"sourcing_contacts_add": "准备有来源的联系人",
 				"sourcing_import_preview": "预览规范行导入",
-				"sourcing_import_commit": "确认规范行导入候选池"
+				"sourcing_import_commit": "确认规范行导入候选池",
+				"sourcing_search_start": "运行候选池关键词筛选",
+				"sourcing_search_get": "读取搜索快照",
+				"sourcing_search_results": "读取搜索结果分页",
+				"sourcing_search_provider_status": "读取外部搜索配置状态",
+				"sourcing_search_discover": "启动外部关键词发现（消耗搜索额度）",
+				"sourcing_search_discovery_get": "读取外部发现记录与结果"
 			}
 		},
 		"sourcing": {
@@ -1810,4 +1816,8 @@
 			"prospects": "潜客台账"
 		}
 	}
-}
+,
+	"aiCenter": {
+		"title": "AI Center",
+		"research": "Keyword prospecting"
+	}}

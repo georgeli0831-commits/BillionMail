@@ -55,6 +55,7 @@ import useSuppressionStore from '@/store/modules/suppression'
 import useUnsubscribeStore from '@/store/modules/unsubscribe'
 import useMcpStore from '@/store/modules/mcp'
 import useSourcingStore from '@/store/modules/sourcing'
+import useAICenterStore from '@/store/modules/ai-center'
 
 defineProps({
 	top: {
@@ -72,6 +73,7 @@ const suppressionStore = useSuppressionStore()
 const unsubscribeStore = useUnsubscribeStore()
 const mcpStore = useMcpStore()
 const sourcingStore = useSourcingStore()
+const aiCenterStore = useAICenterStore()
 
 const globalStore = useGlobalStore()
 const { isCollapse, langList } = storeToRefs(globalStore)
@@ -133,6 +135,7 @@ const getVersion = async () => {
 		unsubscribeStore.setVersion(res)
 		mcpStore.setVersion(res)
 		sourcingStore.setVersion(res)
+		aiCenterStore.setVersion(res)
 		if (isObject<{ version: string }>(res)) {
 			version.value = `v${res.version}`
 		}
@@ -141,6 +144,7 @@ const getVersion = async () => {
 		unsubscribeStore.unavailable()
 		mcpStore.unavailable()
 		sourcingStore.unavailable()
+		aiCenterStore.unavailable()
 	}
 }
 

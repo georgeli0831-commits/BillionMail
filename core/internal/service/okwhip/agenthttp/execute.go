@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/okwhip/console"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/strictjson"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
@@ -132,17 +133,23 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 func code(err error) string {
 	var invalid *suppression.ValidationError
 	var sourcingInvalid *sourcing.ValidationError
-	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) {
+	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) || errors.Is(err, sourcingsearch.ErrNotFound) {
 		return "INVALID_ARGUMENT"
 	}
-	if errors.Is(err, sourcing.ErrConflict) {
+	if errors.Is(err, sourcing.ErrConflict) || errors.Is(err, sourcingsearch.ErrConflict) {
 		return "CONFLICT"
 	}
 	if errors.Is(err, authz.ErrActionDenied) {
 		return "FORBIDDEN"
 	}
-	if errors.Is(err, sourcing.ErrDisabled) {
+	if errors.Is(err, sourcing.ErrDisabled) || errors.Is(err, sourcingsearch.ErrDisabled) {
 		return "UNAVAILABLE"
+	}
+	if errors.Is(err, sourcingsearch.ErrNotConfigured) {
+		return "NOT_CONFIGURED"
+	}
+	if errors.Is(err, sourcingsearch.ErrStorageRightsRequired) {
+		return "STORAGE_RIGHTS_REQUIRED"
 	}
 	if errors.As(err, &invalid) || suppression.IsRecipientError(err) {
 		return "INVALID_ARGUMENT"

@@ -23,6 +23,8 @@ SOURCE_ACTIONS = {
     'companies/list', 'companies/get', 'companies/create', 'companies/update',
     'companies/exclude', 'companies/approve', 'contacts/add', 'evidence/add',
     'imports/preview', 'imports/commit',
+    'search/start', 'search/get', 'search/results', 'search/provider_status',
+    'search/discover', 'search/discovery_get',
 }
 BODY_LIMIT = 4 * 1024 * 1024
 LABEL = 'U3 本机合成验收 · 真 Go / 隔离 PostgreSQL · 不发送邮件'
@@ -57,6 +59,7 @@ class Handler(base.AcceptanceHandler):
                 'version': '4.9 · U3 本机合成验收', 'okwhip_u1_enabled': True,
                 'okwhip_u3_enabled': True, 'okwhip_mcp_enabled': False,
                 'okwhip_u2_enabled': False,
+                'okwhip_search_enabled': os.environ.get('BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED') == 'true',
             }, LABEL)
         return super().api(params)
 

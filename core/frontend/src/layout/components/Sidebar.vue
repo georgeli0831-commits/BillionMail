@@ -24,8 +24,8 @@
 		<!-- 应用标志和名称 -->
 		<div class="app-logo" :class="{ collapse: isCollapse }">
 			<a href="/">
-				<img class="icon" src="@/assets/images/logo.png"></img>
-				<span v-show="!isCollapse" class="app-name">BillionMail</span>
+				<img class="icon" src="/okwhip-mark.svg" alt="OK Whip" width="52" height="33" />
+				<span v-show="!isCollapse" class="app-name">OK Whip</span>
 			</a>
 		</div>
 
@@ -62,6 +62,7 @@ import { RouterLink } from 'vue-router'
 import { useMenuStore, useGlobalStore, useUserStore } from '@/store'
 import { menuList } from '@/router/router'
 import useSuppressionStore from '@/store/modules/suppression'
+import useAICenterStore from '@/store/modules/ai-center'
 import { resolveAdminReturnUrl } from '@/utils/admin-return'
 
 const { t } = useI18n()
@@ -76,6 +77,7 @@ const menuStore = useMenuStore()
 const userStore = useUserStore()
 const globalStore = useGlobalStore()
 const suppressionStore = useSuppressionStore()
+const aiCenterStore = useAICenterStore()
 
 const { isCollapse } = storeToRefs(globalStore)
 
@@ -87,7 +89,8 @@ const activeMenuKey = computed(() => {
 // 路由菜单
 const routerMenus = computed(() => {
 	return menuStore.menuList.filter(route => route.meta && !route.meta.hidden &&
-		(!route.meta.requiresSuppression || suppressionStore.enabled))
+		(!route.meta.requiresSuppression || suppressionStore.enabled) &&
+		(!route.meta.requiresAICenter || aiCenterStore.enabled))
 })
 
 // 导航菜单选项
@@ -133,6 +136,7 @@ const iconMap: Record<string, VNodeChild> = {
 	template: <i class="i-mdi-settings-outline"></i>,
 	logs: <i class="i-icon-park-outline:log"></i>,
 	outreach: <i class="i-mdi-account-search-outline"></i>,
+	'ai-center': <i class="i-mdi-creation"></i>,
 	logout: <i class="i-mdi-logout"></i>,
 }
 
@@ -198,7 +202,9 @@ onMounted(() => {
 	}
 
 	.icon {
-		width: 36px;
+		width: 52px;
+		height: 33px;
+		object-fit: contain;
 	}
 	
 	.app-name {

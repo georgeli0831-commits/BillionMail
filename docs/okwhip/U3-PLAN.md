@@ -2,6 +2,11 @@
 
 Authority: owner 2026-11-29 request; Claude messages 156/158. Original Chinese Vue shell, logo, all original modules and editors stay. Postgres owns outreach; no D1 double write. New features default off. No mail is sent by this work.
 
+Owner update 2026-11-30: replace the displayed console/login logo and favicon
+with the existing authorized OK Whip vector; preserve the original layout and
+modules. WhatsApp is a separately requested W1 delivery, not part of the U3b
+search implementation or an already-connected channel.
+
 ## Delivery tasks
 
 1. U3a: versioned strategies; bounded CSV/XLS/XLSX mapping/preview/confirmed candidate import; candidate detail/evidence/contact/identity/exclusion; merge suggestions only; owner-confirmed contact+prospect approval; MCP uses same service. One PR based on fork main, after UM merge.

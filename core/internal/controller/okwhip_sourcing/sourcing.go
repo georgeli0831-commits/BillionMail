@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/okwhip/console"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/strictjson"
 	"context"
 	"errors"
@@ -17,12 +18,22 @@ type ControllerV1 struct{}
 
 func NewV1() *ControllerV1 { return &ControllerV1{} }
 
+// Invoke lets separately feature-gated controllers share the same trusted UI
+// adapter, role checks and bounded public error contract.
+func Invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
+	return invoke(ctx, action)
+}
+
 func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 	request := g.RequestFromCtx(ctx)
 	if request == nil {
 		return nil, nil
 	}
 	if !sourcing.Enabled() {
+		request.Response.WriteStatus(http.StatusNotFound)
+		return nil, nil
+	}
+	if authz.IsSearchAction(action) && !sourcingsearch.Enabled() {
 		request.Response.WriteStatus(http.StatusNotFound)
 		return nil, nil
 	}
@@ -44,15 +55,21 @@ func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 	case errors.Is(err, authz.ErrActionDenied):
 		request.Response.WriteStatus(http.StatusForbidden)
 		return nil, nil
-	case errors.Is(err, sourcing.ErrDisabled):
+	case errors.Is(err, sourcing.ErrDisabled), errors.Is(err, sourcingsearch.ErrDisabled):
 		request.Response.WriteStatus(http.StatusNotFound)
 		return nil, nil
-	case errors.Is(err, sourcing.ErrConflict):
+	case errors.Is(err, sourcing.ErrConflict), errors.Is(err, sourcingsearch.ErrConflict):
 		response.Code = 1006
 		message = "数据版本或操作编号冲突，请刷新后重试"
-	case errors.Is(err, sourcing.ErrNotFound):
+	case errors.Is(err, sourcing.ErrNotFound), errors.Is(err, sourcingsearch.ErrNotFound):
 		response.Code = 1003
 		message = "记录不存在，请刷新列表"
+	case errors.Is(err, sourcingsearch.ErrNotConfigured):
+		response.Code = 1007
+		message = "外部搜索未配置，请先完成搜索服务设置"
+	case errors.Is(err, sourcingsearch.ErrStorageRightsRequired):
+		response.Code = 1007
+		message = "尚未确认搜索结果存储权利，暂不能创建外部发现任务"
 	case errors.Is(err, sourcing.ErrApproval):
 		response.Code = 1003
 		message = "尚不符合入库条件：请核对身份、邮箱来源及验证、禁止联系名单和策略版本"

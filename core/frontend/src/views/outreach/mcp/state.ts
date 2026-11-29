@@ -17,6 +17,12 @@ export const MCP_SCOPES = [
 	'sourcing_contacts_add',
 	'sourcing_import_preview',
 	'sourcing_import_commit',
+	'sourcing_search_start',
+	'sourcing_search_get',
+	'sourcing_search_results',
+	'sourcing_search_provider_status',
+	'sourcing_search_discover',
+	'sourcing_search_discovery_get',
 ] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
 export type ClientId = 'codex-desktop' | 'claude-desktop'

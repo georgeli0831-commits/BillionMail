@@ -18,6 +18,7 @@ func TestU3BrowserPreview(t *testing.T) {
 	if os.Getenv("U3_BROWSER_PREVIEW") != "true" {
 		t.Skip("manual original-UI Go/PG fixture")
 	}
+	t.Setenv("BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "true")
 	f := newSourcingOwnerFixture(t)
 	f.exec(t, `INSERT INTO bm_contact_groups VALUES(201,'合成食品服务客户组')`)
 	directory := os.Getenv("U3_PREVIEW_ARTIFACT_DIR")

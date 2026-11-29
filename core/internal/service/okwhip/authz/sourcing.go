@@ -22,9 +22,9 @@ const (
 // Newly added scopes are never added to an existing token. Token issuance must
 // explicitly select each action; approval remains a UI-only owner action.
 func SourcingAgentActions() []Action {
-	return []Action{SourcingStrategiesList, SourcingStrategiesGet, SourcingStrategiesCreate, SourcingStrategiesUpdate,
+	return append([]Action{SourcingStrategiesList, SourcingStrategiesGet, SourcingStrategiesCreate, SourcingStrategiesUpdate,
 		SourcingCompaniesList, SourcingCompaniesGet, SourcingCompaniesCreate, SourcingCompaniesUpdate,
-		SourcingCompaniesExclude, SourcingEvidenceAdd, SourcingContactsAdd, SourcingImportPreview, SourcingImportCommit}
+		SourcingCompaniesExclude, SourcingEvidenceAdd, SourcingContactsAdd, SourcingImportPreview, SourcingImportCommit}, SearchAgentActions()...)
 }
 
 func IsSourcingAction(action Action) bool {
@@ -42,6 +42,9 @@ func IsSourcingAction(action Action) bool {
 func AvailableAgentActions() []Action {
 	actions := []Action{}
 	for _, action := range AgentActions() {
+		if IsSearchAction(action) && os.Getenv("BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED") != "true" {
+			continue
+		}
 		if !IsSourcingAction(action) || os.Getenv("BILLIONMAIL_OKWHIP_U3_ENABLED") == "true" {
 			actions = append(actions, action)
 		}

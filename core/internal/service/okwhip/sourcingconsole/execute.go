@@ -39,6 +39,9 @@ func Execute(ctx context.Context, db gdb.DB, principal authz.Principal, action a
 		actor.Source = "browser_file"
 	}
 	store := sourcing.NewStore(db)
+	if authz.IsSearchAction(action) {
+		return executeSearch(ctx, db, principal, action, raw, actor)
+	}
 	switch action {
 	case authz.SourcingStrategiesList:
 		var a ListArgs
@@ -155,5 +158,8 @@ func Execute(ctx context.Context, db gdb.DB, principal authz.Principal, action a
 }
 
 func ReadOnly(action authz.Action) bool {
+	if authz.IsSearchAction(action) {
+		return action != authz.SourcingSearchStart && action != authz.SourcingSearchDiscover
+	}
 	return action == authz.SourcingStrategiesList || action == authz.SourcingStrategiesGet || action == authz.SourcingCompaniesList || action == authz.SourcingCompaniesGet || action == authz.SourcingImportPreview
 }

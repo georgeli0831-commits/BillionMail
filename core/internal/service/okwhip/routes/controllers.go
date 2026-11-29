@@ -15,6 +15,7 @@ import (
 	"billionmail-core/internal/controller/mail_services"
 	okwhipController "billionmail-core/internal/controller/okwhip"
 	"billionmail-core/internal/controller/okwhip_agent"
+	"billionmail-core/internal/controller/okwhip_search"
 	"billionmail-core/internal/controller/okwhip_sourcing"
 	"billionmail-core/internal/controller/okwhip_suppression"
 	"billionmail-core/internal/controller/okwhip_unsubscribe"
@@ -28,6 +29,7 @@ import (
 	"billionmail-core/internal/service/okwhip"
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/suppression"
 )
 
@@ -44,6 +46,9 @@ func Controllers() []interface{} {
 	}
 	if sourcing.Enabled() {
 		controllers = append(controllers, okwhip_sourcing.NewV1())
+	}
+	if sourcingsearch.Enabled() {
+		controllers = append(controllers, okwhip_search.NewV1())
 	}
 	return controllers
 }

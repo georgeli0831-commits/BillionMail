@@ -3,11 +3,11 @@
 		<div class="login-card">
 			<div class="logo-container">
 				<div class="logo">
-					<img class="w-full" src="@/assets/images/logo.png" />
+					<img class="w-full" src="/okwhip-mark.svg" alt="OK Whip" />
 				</div>
 			</div>
 
-			<h2 class="login-title">BillionMail</h2>
+			<h2 class="login-title">OK Whip</h2>
 
 			<n-form ref="formRef" size="large" :model="form" :rules="rules">
 				<n-form-item :show-label="false" path="username">

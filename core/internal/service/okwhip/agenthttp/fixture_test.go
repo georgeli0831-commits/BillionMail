@@ -170,7 +170,7 @@ func (f *httpFixture) count(t *testing.T, query string, args ...interface{}) int
 func (f *httpFixture) issue(t *testing.T, client string) agent.IssuedToken {
 	t.Helper()
 	scopes := []string{}
-	for _, action := range authz.AgentActions() {
+	for _, action := range authz.AvailableAgentActions() {
 		scopes = append(scopes, string(action))
 	}
 	issued, err := agent.NewStore(f.db).Issue(context.Background(), f.owner, agent.IssueInput{ClientID: client, Scopes: scopes, Confirm: true, IdempotencyKey: "synthetic-issue-" + client})

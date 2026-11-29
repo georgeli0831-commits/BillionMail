@@ -31,6 +31,10 @@ test('backend refusals expose only closed safe codes and never private errors', 
   t.after(stub.close);
   const core = new CoreClient(stub.origin);
   await assert.rejects(core.catalog(`Bearer ${TOKEN_A}`), error => error.code === 'RATE_LIMITED' && !String(error).includes(secret));
+  for (const known of ['NOT_CONFIGURED', 'STORAGE_RIGHTS_REQUIRED']) {
+    code = known;
+    await assert.rejects(core.call(`Bearer ${TOKEN_A}`, 'sourcing_search_discover', {}), error => error.code === known && !String(error).includes(secret));
+  }
   code = secret;
   await assert.rejects(core.call(`Bearer ${TOKEN_A}`, 'x', {}), error => error.code === 'UNAVAILABLE' && !String(error).includes(secret));
 });
