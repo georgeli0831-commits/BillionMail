@@ -1,0 +1,31 @@
+{
+  "source_head": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+  "basis": [
+    "docs/okwhip/U3-PLAN.md",
+    "docs/okwhip/SOURCING-AI.md",
+    "current owner requests"
+  ],
+  "stage_1": "pass",
+  "stage_2": "pass",
+  "unresolved_high": 0,
+  "unresolved_medium": 0,
+  "fixed_medium": [
+    {
+      "issue": "An inferred buyer identity could enable buyer scores on a company whose recorded identity was unknown.",
+      "fix": "Only recorded company.EntityRole=buyer enables food-fit/purchase-signal scores; inference stays provisional.",
+      "evidence": "core/internal/service/okwhip/sourcingai/screen.go:114; screen_test.go"
+    },
+    {
+      "issue": "Evidence commits did not recheck the research switch and active strategy in their transaction.",
+      "fix": "AfterTx rechecks research/U5 readiness/live authorization, active strategy FOR SHARE, and run/cancel/worker state; failures roll back source writes and step audit.",
+      "evidence": "core/internal/service/okwhip/sourcingai/persist.go:75; commit_guard_test.go"
+    }
+  ],
+  "test_quality_fix": "Commit-guard regression now uses a valid web_page/time input, a successful active-control case, and exact errors.Is checks instead of accepting pre-validation failure.",
+  "review_scope": "sourcingai, sourcingweb/api_client.go, central AI routes/actions/console/MCP/startup and assessment UI; W1 excluded",
+  "limitations": [
+    "Code review is separate from live provider, production deployment and actual desktop-client acceptance.",
+    "Inherited seven TSX diagnostics and 64 frontend audit advisories remain."
+  ],
+  "post_review_change": "Restore generated styles through corrected isolated dependency layout; add emitted-CSS guard and three Chinese labels. No Go source changes."
+}

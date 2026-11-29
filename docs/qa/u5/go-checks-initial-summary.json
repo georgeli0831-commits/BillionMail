@@ -1,0 +1,111 @@
+{
+  "scope": "all staged U5 and inherited packages; future W1 sources absent",
+  "checks": [
+    {
+      "check": "go-build",
+      "exit": 0,
+      "seconds": 4.23
+    },
+    {
+      "check": "go-vet",
+      "exit": 0,
+      "seconds": 1.44
+    },
+    {
+      "check": "go-test",
+      "exit": 1,
+      "seconds": 84.76
+    }
+  ],
+  "pass_events": 522,
+  "passing_packages": 30,
+  "fail_events": [
+    {
+      "package": "billionmail-core/internal/service/okwhip/agenthttp",
+      "test": "TestAIActualSDKGoPostgres"
+    },
+    {
+      "package": "billionmail-core/internal/service/okwhip/agenthttp",
+      "test": "TestUMSDKActualGoPostgres"
+    },
+    {
+      "package": "billionmail-core/internal/service/okwhip/agenthttp",
+      "test": "TestU3SearchSDKActualGoPostgres"
+    },
+    {
+      "package": "billionmail-core/internal/service/okwhip/agenthttp",
+      "test": null
+    }
+  ],
+  "skips": [
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPLookupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUnsubscribeUnitFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM2ApplicationCaptureFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPHTTPPostgresFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SubmissionFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU0APIKeyLanguageFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SuppressedCountFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1InvalidGroupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1TemplateFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMSharedConsoleFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsQueryFaultFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsControllerWireFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestUMDesktopAcceptance"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestU3BrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_unsubscribe",
+      "test": "TestU2PublicBrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4ExistingAdminInitializationFixture"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4FreshAdminTokenFixture"
+    }
+  ],
+  "source_head": "996deed54f2e07ae69ad2cbde0448aac61442f05"
+}
