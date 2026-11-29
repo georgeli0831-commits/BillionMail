@@ -44,7 +44,7 @@
 					></n-flex
 				>
 				<n-spin :show="state.detailLoading || state.sectionLoading">
-					<n-tabs v-if="state.detail" type="line" animated>
+					<n-tabs v-if="state.detail" v-model:value="activePane" type="line" animated>
 						<n-tab-pane name="timeline" tab="人工沟通时间线"
 							><timeline
 								:rows="state.detail.timeline"
@@ -110,6 +110,8 @@ import Drafts from './Drafts.vue'
 import CompanyPane from './CompanyPane.vue'
 import Tasks from './Tasks.vue'
 const { state, session } = useWhatsAppWorkspace()
+// Keep the selected pane when an acknowledged save refreshes and remounts detail.
+const activePane = ref('timeline')
 const available = computed(() => manualWorkspaceAvailable(state.value.metadata))
 const busy = computed(
 	() =>

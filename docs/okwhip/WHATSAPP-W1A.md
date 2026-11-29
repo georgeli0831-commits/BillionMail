@@ -91,3 +91,17 @@ W1_TEST_POSTGRES=true /usr/bin/python3 /Users/lijiaming/Projects/N2O-气体/arti
 ## W1b 独立后续范围
 
 真实官方 Cloud API／BSP 账号配置、平台核验身份、官方模板与状态、Webhook 签名校验及去重、实际收发、会话窗口约束和计费均不属于 W1a。后续应先核对届时官方文档和实际账号条件，再单独设计、配置并验证；不得把人工录入的同意、公司电话或按钮点击视作平台送达、平台认证或发送授权。
+
+## 中央 API、原版入口与 MCP
+
+原版侧栏新增单一 WhatsApp 入口；关闭开关时入口隐藏，直接路由显示不可用且不挂载工作区。版本接口仅报告能力开关，不代表已接通。所有 owner POST 接口位于 `/api/okwhip/v1/whatsapp/`：
+
+- `metadata`；`identities/list|get|create|update|consent|block`。
+- `notes/add`；`drafts/save`；`tasks/save|complete`。
+- `timeline/list`、`drafts/list`、`tasks/list`。
+
+14 个接口均为实时管理员权限；动态关闭 W1 后返回 404。MCP 仅有 13 个显式、可撤销的 WhatsApp scopes，未包含 `identities/update`；旧 token 不自动获得新权限。MCP 仅可记录退出，不能声明营销同意、重新关联公司、发送、解除禁联或配置凭证。工具和网页复用同一 Go 验证、版本、幂等及事务审计，`CONTACT_BLOCKED` 在传输层保持固定安全码。
+
+页面在断网、取消或未知响应后保留原始幂等键及预期版本；服务器明确拒绝（例如版本冲突）则结束本次 intent，刷新当前策略与版本，下一次人工点击才建立新 intent。不会因刷新后继续使用旧版本陷入永久冲突，也不会自动重复写入。
+
+2026-11-30 全量源码验收（`d37f3ebb`）：12 组合成 PostgreSQL 开关，Go build/vet 通过，571 个 pass 事件、33 包、0 fail；前端 122/122，通过实际 SDK HTTP/stdio 各 13 工具。此处是源码和工程传输验证；最终样式产物、浏览器、Ready PR 与实际主线合并应以发布收据为准。真实桌面 MCP、官方 WhatsApp 和生产部署尚未验收。
