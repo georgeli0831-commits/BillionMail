@@ -1,0 +1,25 @@
+{
+  "portal": [
+    {
+      "scrollWidth": 360,
+      "width": 375
+    },
+    {
+      "scrollWidth": 753,
+      "width": 768
+    },
+    {
+      "scrollWidth": 1265,
+      "width": 1280
+    }
+  ],
+  "opened_new_tab": true,
+  "new_tab_url": "http://127.0.0.1:4360/overview",
+  "returned_url": "http://127.0.0.1:4350/admin/overview",
+  "original_template_types": [
+    "HTML",
+    "拖拽",
+    "AI"
+  ],
+  "collapsed_return_accessible": true
+}
