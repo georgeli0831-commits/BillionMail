@@ -36,6 +36,9 @@ export const findingLabel: Record<string, string> = {
 	food_fit_reason: '食品业务匹配依据',
 	purchase_signal_reason: '采购信号依据',
 	web_excerpt: '网页引文',
+	shipment_count: '出货次数',
+	evidence: '来源证据',
+	entity_role_inference: '企业身份推断',
 }
 export function copyFilters(filters: SourcingFilters): SourcingFilters {
 	return JSON.parse(JSON.stringify(filters)) as SourcingFilters
