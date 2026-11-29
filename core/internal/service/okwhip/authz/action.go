@@ -39,7 +39,7 @@ type Principal struct {
 var ErrActionDenied = errors.New("action is not permitted")
 
 func AgentActions() []Action {
-	return []Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}
+	return append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}, SourcingAgentActions()...)
 }
 
 func IsAgentAction(action Action) bool {
@@ -56,7 +56,7 @@ func knownAction(action Action) bool {
 		return true
 	}
 	switch action {
-	case SuppressionList, SuppressionRemove, SuppressionImport, AgentTokenIssue, AgentTokenList, AgentTokenRevoke:
+	case SuppressionList, SuppressionRemove, SuppressionImport, AgentTokenIssue, AgentTokenList, AgentTokenRevoke, SourcingCompaniesApprove:
 		return true
 	}
 	return false
@@ -75,6 +75,9 @@ func hasScope(scopes []string, action Action) bool {
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
 	if !knownAction(action) {
+		return ErrActionDenied
+	}
+	if IsSourcingAction(action) && (os.Getenv("BILLIONMAIL_OKWHIP_U3_ENABLED") != "true" || !Enabled() || os.Getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true") {
 		return ErrActionDenied
 	}
 	if action == AgentTokenIssue || action == AgentTokenList || action == AgentTokenRevoke {

@@ -53,7 +53,9 @@ the clients. The package's synthetic tests are not desktop takeover evidence.
 
 ## Limits and protocol compatibility
 
-Requests/stdio frames are limited to 32 KiB; Go responses to 1 MiB. Fixed Go
+Requests/stdio frames are limited to 4 MiB plus 4096 envelope bytes; Go
+responses to 16 MiB. Individual Go tools enforce smaller business limits.
+HTTP allows at most eight active requests. Fixed Go
 requests have an 8-second deadline, HTTP processing 12 seconds, request headers
 5 seconds and incoming bodies 15 seconds. Redirects, environment proxies and
 arbitrary backend paths are never followed. No raw token, input, response or

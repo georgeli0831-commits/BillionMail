@@ -84,7 +84,7 @@ func TestUMTokenOwnerHashOnlyIdempotencyAndLiveRevocation(t *testing.T) {
 			t.Fatal("non-owner issued", err)
 		}
 	}
-	for _, action := range authz.AgentActions() {
+	for _, action := range authz.AvailableAgentActions() {
 		if err := authz.Authorize(ctx, f.db, identity.Principal, action); err != nil {
 			t.Fatal(action, err)
 		}

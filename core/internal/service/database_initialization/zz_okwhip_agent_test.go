@@ -1,6 +1,7 @@
 package database_initialization
 
 import (
+	"billionmail-core/internal/service/okwhip/authz"
 	"context"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func TestUMInitializationRollbackStopsStartupAndDoesNotIssueAccounts(t *testing.
 		}
 	}
 	count, err := db.GetCount(ctx, `SELECT COUNT(*) FROM role_permission`)
-	if err != nil || count != 5 {
+	if err != nil || count != len(authz.AgentActions()) {
 		t.Fatal("least privilege permission metadata", count, err)
 	}
 }

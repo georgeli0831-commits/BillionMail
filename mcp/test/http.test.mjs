@@ -36,7 +36,7 @@ test('Host and Origin reject independently before contacting Go; path/method/bod
   const response = await rawRequest(server, { method: 'GET' });
   assert.equal(response.status, 405); assert.equal(response.headers.allow, 'POST');
   assert.equal((await rawRequest(server, { path: '/api/okwhip/mcp/extra' })).status, 404);
-  assert.equal((await rawRequest(server, { headers: { 'Content-Length': 33000 }, body: 'x'.repeat(33000) })).status, 413);
+  assert.equal((await rawRequest(server, { headers: { 'Content-Length': 4 * 1024 * 1024 + 8192 }, body: 'x'.repeat(4 * 1024 * 1024 + 8192) })).status, 413);
   assert.equal((await rawRequest(server, { body: 'not-json' })).status, 400);
   assert.equal((await rawRequest(server, { headers: { Authorization: ['Bearer a', 'Bearer b'] } })).status, 400);
   assert.equal(stub.records.length, 0);

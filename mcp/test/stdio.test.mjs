@@ -84,7 +84,7 @@ test('official stdio buffer limit rejects an oversized frame without printing it
   child.stdout.on('data', chunk => { stdout += chunk; });
   child.stderr.on('data', chunk => { stderr += chunk; });
   child.stdin.on('error', () => undefined);
-  child.stdin.end('private-frame-probe-' + 'x'.repeat(33000));
+  child.stdin.end('private-frame-probe-' + 'x'.repeat(4 * 1024 * 1024 + 8192));
   const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(2000) });
   assert.equal(code, 1);
   assert.equal(stdout, '');

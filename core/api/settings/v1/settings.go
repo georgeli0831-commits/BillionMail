@@ -131,6 +131,7 @@ type GetVersionRes struct {
 		OkwhipU1Enabled  *bool  `json:"okwhip_u1_enabled,omitempty" dc:"Global suppression enabled"`
 		OkwhipU2Enabled  *bool  `json:"okwhip_u2_enabled,omitempty" dc:"One-click unsubscribe issuance enabled"`
 		OkwhipMCPEnabled *bool  `json:"okwhip_mcp_enabled,omitempty" dc:"MCP agent service enabled"`
+		OkwhipU3Enabled  *bool  `json:"okwhip_u3_enabled,omitempty" dc:"Customer sourcing service enabled"`
 	} `json:"data" dc:"Data"`
 }
 

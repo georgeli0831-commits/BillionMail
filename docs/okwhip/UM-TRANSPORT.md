@@ -55,12 +55,12 @@ input or credential values.
 
 | Bound | Limit |
 | --- | --- |
-| HTTP body / stdio buffer | 32 KiB |
-| Go response | 1 MiB |
+| HTTP body / stdio buffer | 4 MiB + 4096-byte envelope; individual Go tool limits still apply |
+| Go response | 16 MiB; covers bounded 50-strategy pages and 200-evidence company detail |
 | Go request | 8 s |
 | HTTP processing | 12 s |
 | Request headers / incoming request | 5 s / 15 s |
-| Active processed HTTP requests / connections | 32 / 64 |
+| Active processed HTTP requests / connections | 8 / 64 |
 
 ## Compatibility and cancellation
 

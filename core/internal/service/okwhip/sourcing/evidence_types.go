@@ -1,0 +1,116 @@
+package sourcing
+
+type EvidenceInput struct {
+	Field            string  `json:"field"`
+	Value            string  `json:"value"`
+	Kind             string  `json:"kind"`
+	SourceURL        string  `json:"source_url"`
+	ImportBatchID    int64   `json:"import_batch_id"`
+	ImportRow        int     `json:"import_row"`
+	RetrievedAt      int64   `json:"retrieved_at"`
+	Excerpt          string  `json:"excerpt"`
+	Label            string  `json:"label"`
+	BasisEvidenceIDs []int64 `json:"basis_evidence_ids"`
+}
+
+type Evidence struct {
+	ID        int64 `json:"id"`
+	CompanyID int64 `json:"company_id"`
+	EvidenceInput
+	CreatedAt int64 `json:"created_at"`
+	UpdatedAt int64 `json:"updated_at"`
+}
+
+type ContactInput struct {
+	Name               string `json:"name"`
+	Role               string `json:"role"`
+	Email              string `json:"email"`
+	EmailSourceURL     string `json:"email_source_url"`
+	EmailSourceKind    string `json:"email_source_kind"`
+	VerificationStatus string `json:"verification_status"`
+	Checker            string `json:"checker"`
+	CheckedAt          int64  `json:"checked_at"`
+}
+
+type Contact struct {
+	ID        int64 `json:"id"`
+	CompanyID int64 `json:"company_id"`
+	ContactInput
+	Suppressed bool  `json:"suppressed"`
+	CreatedAt  int64 `json:"created_at"`
+	UpdatedAt  int64 `json:"updated_at"`
+}
+
+type ImportInput struct {
+	StrategyID           int64          `json:"strategy_id"`
+	StrategyVersion      int            `json:"strategy_version"`
+	SourceKind           string         `json:"source_kind"`
+	SourceName           string         `json:"source_name"`
+	TermsNote            string         `json:"terms_note"`
+	TermsConfirmed       bool           `json:"terms_confirmed"`
+	FileName             string         `json:"file_name"`
+	ClientDeclaredSHA256 string         `json:"client_declared_sha256"`
+	Columns              []string       `json:"columns"`
+	Mapping              map[string]int `json:"mapping"`
+	Rows                 [][]string     `json:"rows"`
+	RetrievedAt          int64          `json:"retrieved_at"`
+}
+
+type ImportRowError struct {
+	Row  int    `json:"row"`
+	Code string `json:"code"`
+}
+
+type ImportSample struct {
+	Row     int          `json:"row"`
+	Company CompanyInput `json:"company"`
+	Email   string       `json:"email"`
+}
+
+type DuplicateSuggestion struct {
+	Row       int    `json:"row"`
+	OtherRow  int    `json:"other_row,omitempty"`
+	CompanyID int64  `json:"company_id,omitempty"`
+	Reason    string `json:"reason"`
+}
+
+type ImportPreview struct {
+	Count                         int                   `json:"count"`
+	Samples                       []ImportSample        `json:"samples"`
+	Errors                        []ImportRowError      `json:"errors"`
+	ErrorsTotal                   int                   `json:"errors_total"`
+	ErrorsTruncated               bool                  `json:"errors_truncated"`
+	DuplicateSuggestions          []DuplicateSuggestion `json:"duplicate_suggestions"`
+	DuplicateSuggestionsTruncated bool                  `json:"duplicate_suggestions_truncated"`
+	SuppressedRows                []int                 `json:"suppressed_rows"`
+	CanonicalPayloadSHA256        string                `json:"canonical_payload_sha256"`
+	ClientDeclaredSHA256          string                `json:"client_declared_sha256"`
+}
+
+type ImportResult struct {
+	BatchID                int64   `json:"batch_id"`
+	Count                  int     `json:"count"`
+	CompanyIDs             []int64 `json:"company_ids"`
+	Source                 string  `json:"source"`
+	ClientDeclaredSHA256   string  `json:"client_declared_sha256"`
+	CanonicalPayloadSHA256 string  `json:"canonical_payload_sha256"`
+}
+
+type ImportBatch struct {
+	ID                     int64          `json:"id"`
+	StrategyID             int64          `json:"strategy_id"`
+	StrategyVersion        int            `json:"strategy_version"`
+	Source                 string         `json:"source"`
+	SourceKind             string         `json:"source_kind"`
+	SourceName             string         `json:"source_name"`
+	TermsNote              string         `json:"terms_note"`
+	FileName               string         `json:"file_name"`
+	ClientDeclaredSHA256   string         `json:"client_declared_sha256"`
+	CanonicalPayloadSHA256 string         `json:"canonical_payload_sha256"`
+	ColumnMapping          map[string]int `json:"column_mapping"`
+	Columns                []string       `json:"columns"`
+	RowCount               int            `json:"row_count"`
+	RetrievedAt            int64          `json:"retrieved_at"`
+	CreatedAt              int64          `json:"created_at"`
+	UpdatedAt              int64          `json:"updated_at"`
+}

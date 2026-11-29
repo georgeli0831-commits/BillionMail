@@ -140,7 +140,9 @@ func Handler(db gdb.DB, address string) http.Handler {
 			Tool      string          `json:"tool"`
 			Arguments json.RawMessage `json:"arguments"`
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		// The envelope adds a small fixed overhead to the shared 4MiB canonical
+		// row limit. Each tool still enforces its own smaller argument contract.
+		r.Body = http.MaxBytesReader(w, r.Body, 4*1024*1024+4096)
 		raw, err := io.ReadAll(r.Body)
 		if err != nil || strictjson.Decode(raw, &request) != nil {
 			fail(w, agent.ErrInvalid)
@@ -166,6 +168,12 @@ func fail(w http.ResponseWriter, err error) {
 	status := agent.HTTPStatus(err)
 	if code(err) == "INVALID_ARGUMENT" {
 		status = http.StatusBadRequest
+	}
+	if code(err) == "CONFLICT" {
+		status = http.StatusConflict
+	}
+	if code(err) == "FORBIDDEN" {
+		status = http.StatusForbidden
 	}
 	write(w, status, map[string]interface{}{"error": map[string]string{"code": code(err), "message": "Request could not be completed"}})
 }

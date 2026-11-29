@@ -33,7 +33,7 @@ func validKey(key string) bool {
 }
 
 func normalizeIssue(input IssueInput) (IssueInput, error) {
-	if !input.Confirm || !validKey(input.IdempotencyKey) || !clientPattern.MatchString(input.ClientID) || len(input.Scopes) == 0 || len(input.Scopes) > 5 {
+	if !input.Confirm || !validKey(input.IdempotencyKey) || !clientPattern.MatchString(input.ClientID) || len(input.Scopes) == 0 || len(input.Scopes) > len(authz.AgentActions()) {
 		return input, ErrInvalid
 	}
 	if input.ValidDays == 0 {
@@ -170,7 +170,7 @@ func (s *Store) Authenticate(ctx context.Context, raw string) (Identity, error) 
 	if err != nil || !authz.HasRole(roles, "agent") {
 		return Identity{}, ErrUnauthorized
 	}
-	if len(meta.Scopes) == 0 || len(meta.Scopes) > 5 {
+	if len(meta.Scopes) == 0 || len(meta.Scopes) > len(authz.AgentActions()) {
 		return Identity{}, ErrUnauthorized
 	}
 	for _, scope := range meta.Scopes {

@@ -185,3 +185,7 @@ zero values remain valid. Normal controller HTTP responses are byte-identical
 in 36 comparisons against the original controller implementation; all ten query
 boundaries have fault regressions. This narrow correction was approved with
 Claude review message 139. See `docs/okwhip/UM-SERVICES.md`.
+
+## 2026-11-30 — U3a customs import and candidate preparation
+
+Added versioned sourcing strategies, bounded local CSV/XLS/XLSX mapping and preview, candidate/evidence/contact/review pages, duplicate suggestions and owner-only atomic approval inside the original Chinese UI. Existing menus and editors remain. Thirteen opt-in MCP preparation scopes use the same Go service; existing tokens gain none. U3 defaults off and requires U1/BM4. See docs/okwhip/U3-CUSTOMS.md for boundaries, dependency/license changes and honest acceptance status. This change does not execute AI searches, send mail or deploy.

@@ -54,6 +54,7 @@ import { isObject } from '@/utils'
 import useSuppressionStore from '@/store/modules/suppression'
 import useUnsubscribeStore from '@/store/modules/unsubscribe'
 import useMcpStore from '@/store/modules/mcp'
+import useSourcingStore from '@/store/modules/sourcing'
 
 defineProps({
 	top: {
@@ -70,6 +71,7 @@ const userStore = useUserStore()
 const suppressionStore = useSuppressionStore()
 const unsubscribeStore = useUnsubscribeStore()
 const mcpStore = useMcpStore()
+const sourcingStore = useSourcingStore()
 
 const globalStore = useGlobalStore()
 const { isCollapse, langList } = storeToRefs(globalStore)
@@ -130,6 +132,7 @@ const getVersion = async () => {
 		suppressionStore.setVersion(res)
 		unsubscribeStore.setVersion(res)
 		mcpStore.setVersion(res)
+		sourcingStore.setVersion(res)
 		if (isObject<{ version: string }>(res)) {
 			version.value = `v${res.version}`
 		}
@@ -137,6 +140,7 @@ const getVersion = async () => {
 		suppressionStore.unavailable()
 		unsubscribeStore.unavailable()
 		mcpStore.unavailable()
+		sourcingStore.unavailable()
 	}
 }
 

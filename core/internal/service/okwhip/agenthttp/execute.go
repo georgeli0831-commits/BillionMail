@@ -5,6 +5,9 @@ import (
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/console"
+	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingconsole"
+	"billionmail-core/internal/service/okwhip/strictjson"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"crypto/sha256"
@@ -52,6 +55,11 @@ func execute(ctx context.Context, db gdb.DB, identity agent.Identity, tool strin
 }
 
 func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	if authz.IsSourcingAction(authz.Action(tool)) {
+		return sourcingconsole.Execute(ctx, db, principal, authz.Action(tool), raw, func(ctx context.Context, tx gdb.TX, result any) error {
+			return agent.FinishTx(ctx, tx, call, "sha256:"+hash(result))
+		})
+	}
 	service := console.New(db)
 	switch authz.Action(tool) {
 	case authz.SuppressionCheck:
@@ -123,6 +131,19 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 
 func code(err error) string {
 	var invalid *suppression.ValidationError
+	var sourcingInvalid *sourcing.ValidationError
+	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) {
+		return "INVALID_ARGUMENT"
+	}
+	if errors.Is(err, sourcing.ErrConflict) {
+		return "CONFLICT"
+	}
+	if errors.Is(err, authz.ErrActionDenied) {
+		return "FORBIDDEN"
+	}
+	if errors.Is(err, sourcing.ErrDisabled) {
+		return "UNAVAILABLE"
+	}
 	if errors.As(err, &invalid) || suppression.IsRecipientError(err) {
 		return "INVALID_ARGUMENT"
 	}

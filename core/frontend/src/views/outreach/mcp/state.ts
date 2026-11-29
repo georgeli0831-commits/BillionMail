@@ -4,6 +4,19 @@ export const MCP_SCOPES = [
 	'get_task_overview',
 	'get_api_overview_stats',
 	'get_task_send_count_summary',
+	'sourcing_strategies_list',
+	'sourcing_strategies_get',
+	'sourcing_strategies_create',
+	'sourcing_strategies_update',
+	'sourcing_companies_list',
+	'sourcing_companies_get',
+	'sourcing_companies_create',
+	'sourcing_companies_update',
+	'sourcing_companies_exclude',
+	'sourcing_evidence_add',
+	'sourcing_contacts_add',
+	'sourcing_import_preview',
+	'sourcing_import_commit',
 ] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
 export type ClientId = 'codex-desktop' | 'claude-desktop'

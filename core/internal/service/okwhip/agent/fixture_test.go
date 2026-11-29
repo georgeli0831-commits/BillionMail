@@ -92,7 +92,7 @@ func newAgentFixture(t *testing.T) *agentFixture {
 	if f.count(t, `SELECT COUNT(*) FROM account`) != 0 || f.count(t, `SELECT COUNT(*) FROM account_role`) != 0 || f.count(t, `SELECT COUNT(*) FROM okwhip_agent_tokens`) != 0 {
 		t.Fatal("startup bound or issued an identity")
 	}
-	if f.count(t, `SELECT COUNT(*) FROM role WHERE role_name='agent'`) != 1 || f.count(t, `SELECT COUNT(*) FROM role_permission`) != 5 {
+	if f.count(t, `SELECT COUNT(*) FROM role WHERE role_name='agent'`) != 1 || f.count(t, `SELECT COUNT(*) FROM role_permission`) != len(authz.AgentActions()) {
 		t.Fatal("least privilege role initialization")
 	}
 	f.exec(t, `INSERT INTO role(role_name,status) VALUES ('admin',1),('readonly',1)`)
@@ -127,7 +127,7 @@ func (f *agentFixture) count(t *testing.T, sql string, args ...interface{}) int 
 func (f *agentFixture) issue(t *testing.T, client string) IssuedToken {
 	t.Helper()
 	scopes := []string{}
-	for _, action := range authz.AgentActions() {
+	for _, action := range authz.AvailableAgentActions() {
 		scopes = append(scopes, string(action))
 	}
 	result, err := f.store.Issue(context.Background(), f.owner, IssueInput{ClientID: client, Scopes: scopes, Confirm: true, IdempotencyKey: "fixture-issue-" + client})

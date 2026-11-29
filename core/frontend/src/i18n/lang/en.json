@@ -1738,7 +1738,7 @@
 		"mcp": {
 			"title": "MCP connection",
 			"help": "Issue separate restricted credentials for Codex desktop or Claude desktop. An active owner administrator must manage access; the server validates every action.",
-			"limitations": "The first five tools check or add do-not-contact entries and read task overview, API overview and task send summaries. Sending, removal, imports and credential changes are unavailable.",
+			"limitations": "基础工具支持禁止联系查询/加入及只读统计。启用客户开发后，可另行勾选策略、候选公司、证据、联系人和规范行导入准备工具。确认入库、发送、排期、移出禁联、删除和密钥设置仍由业主操作；旧密钥不会自动获得新增权限。",
 			"historyOnly": "Last successful call is historical evidence of a completed business call. It is not online status or verification of both desktop clients.",
 			"disabled": "MCP access is disabled and also requires do-not-contact to be enabled. Issuance and revocation are unavailable.",
 			"capabilityFailed": "Cannot confirm whether MCP access is enabled. Refresh to retry; issuance and revocation are unavailable.",
@@ -1786,8 +1786,28 @@
 				"suppression_add": "Add do-not-contact",
 				"get_task_overview": "Read task overview",
 				"get_api_overview_stats": "Read API overview",
-				"get_task_send_count_summary": "Read task send summary"
+				"get_task_send_count_summary": "Read task send summary",
+				"sourcing_strategies_list": "读取开发策略列表",
+				"sourcing_strategies_get": "读取开发策略版本",
+				"sourcing_strategies_create": "创建开发策略",
+				"sourcing_strategies_update": "更新开发策略",
+				"sourcing_companies_list": "读取候选公司列表",
+				"sourcing_companies_get": "读取候选公司及证据",
+				"sourcing_companies_create": "准备候选公司",
+				"sourcing_companies_update": "更新候选公司",
+				"sourcing_companies_exclude": "标记排除公司",
+				"sourcing_evidence_add": "添加来源证据",
+				"sourcing_contacts_add": "准备有来源的联系人",
+				"sourcing_import_preview": "预览规范行导入",
+				"sourcing_import_commit": "确认规范行导入候选池"
 			}
+		},
+		"sourcing": {
+			"strategies": "开发策略",
+			"companies": "候选公司",
+			"imports": "数据导入",
+			"review": "待审核",
+			"prospects": "潜客台账"
 		}
 	}
 }

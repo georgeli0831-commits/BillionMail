@@ -12,8 +12,10 @@ so a fresh database has its original role tables first. A runtime registration
 test verifies that order. Migration failure stops the initialization chain and
 rolls back its new schema/role metadata.
 
-Startup creates four `okwhip_agent_` tables plus the `agent` role and five exact
-tool permission records. It never creates accounts, bindings or tokens.
+Startup creates four `okwhip_agent_` tables plus the `agent` role and the exact
+known tool permission records (five base UM tools plus thirteen U3 preparation
+tools). It never creates accounts, bindings or tokens. U3 actions require their
+own feature flag as well as U1/BM4; they are unavailable when U3 is off.
 
 ## Owner-issued tokens
 
@@ -29,7 +31,9 @@ value, so the existing console password verifier cannot log it in. A token has
 or token fragment is used as a database value. A client slug contains up to 32
 lowercase letters, digits, underscores or hyphens and starts with a letter.
 
-The owner chooses a nonempty subset of the five tool scopes. Default validity
+The owner explicitly chooses a nonempty subset of the currently available tool
+scopes; the issuance form starts with none selected. Existing tokens never gain
+new scopes when U3 is enabled. Default validity
 is 30 days, with a 1–90 day bound. One unrevoked token is permitted per client;
 even an expired token must be explicitly revoked before replacement. Replacing
 a token creates a distinct account; old identity metadata remains for audit.
@@ -61,11 +65,17 @@ UI path retains its prior behavior while BM4 is off. New token-management
 actions always require MCP/U1/BM4 enabled and an active UI administrator.
 
 An MCP principal must have an unexpired/unrevoked token, active account, active
-`agent` role, the action in its token scope and an action in the exact five-tool
+`agent` role, the action in its token scope and an action in the exact known-tool
 allowlist. Authentication and actions query current storage; neither JWT claims,
 clientInfo, role caches nor an additional admin role expand MCP permission.
-The application service sets `agent:<verified-client>` provenance. No token,
-owner settings, sending, import, list/remove suppression or deletion tool exists.
+The application service sets trusted channel/client provenance. No token,
+owner settings, sending, approval, list/remove suppression or deletion tool exists.
+U3 adds versioned strategies, candidates, evidence, sourced contacts and bounded
+`mcp_rows` import preview/commit. File upload and owner approval are not MCP tools.
+Both UI and MCP call `sourcingconsole.Execute` and the same sourcing store;
+mutation audit completion is part of its transaction, including replay. See
+[U3 implementation contract](U3-PLAN.md). Historical UM validation reports describe
+the original five-tool baseline; they do not prove actual desktop acceptance.
 
 ## Durable call records and limits
 

@@ -1,0 +1,50 @@
+package authz
+
+import "os"
+
+const (
+	SourcingStrategiesList   Action = "sourcing_strategies_list"
+	SourcingStrategiesGet    Action = "sourcing_strategies_get"
+	SourcingStrategiesCreate Action = "sourcing_strategies_create"
+	SourcingStrategiesUpdate Action = "sourcing_strategies_update"
+	SourcingCompaniesList    Action = "sourcing_companies_list"
+	SourcingCompaniesGet     Action = "sourcing_companies_get"
+	SourcingCompaniesCreate  Action = "sourcing_companies_create"
+	SourcingCompaniesUpdate  Action = "sourcing_companies_update"
+	SourcingCompaniesExclude Action = "sourcing_companies_exclude"
+	SourcingEvidenceAdd      Action = "sourcing_evidence_add"
+	SourcingContactsAdd      Action = "sourcing_contacts_add"
+	SourcingImportPreview    Action = "sourcing_import_preview"
+	SourcingImportCommit     Action = "sourcing_import_commit"
+	SourcingCompaniesApprove Action = "sourcing_companies_approve"
+)
+
+// Newly added scopes are never added to an existing token. Token issuance must
+// explicitly select each action; approval remains a UI-only owner action.
+func SourcingAgentActions() []Action {
+	return []Action{SourcingStrategiesList, SourcingStrategiesGet, SourcingStrategiesCreate, SourcingStrategiesUpdate,
+		SourcingCompaniesList, SourcingCompaniesGet, SourcingCompaniesCreate, SourcingCompaniesUpdate,
+		SourcingCompaniesExclude, SourcingEvidenceAdd, SourcingContactsAdd, SourcingImportPreview, SourcingImportCommit}
+}
+
+func IsSourcingAction(action Action) bool {
+	if action == SourcingCompaniesApprove {
+		return true
+	}
+	for _, known := range SourcingAgentActions() {
+		if known == action {
+			return true
+		}
+	}
+	return false
+}
+
+func AvailableAgentActions() []Action {
+	actions := []Action{}
+	for _, action := range AgentActions() {
+		if !IsSourcingAction(action) || os.Getenv("BILLIONMAIL_OKWHIP_U3_ENABLED") == "true" {
+			actions = append(actions, action)
+		}
+	}
+	return actions
+}

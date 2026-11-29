@@ -1,0 +1,17 @@
+{
+  "source_head": "2cdacf4f0b6db480dd0adc1b0fefaaa079bb109a",
+  "frontend_tests": 44,
+  "new_frontend_tests": 20,
+  "normal_build_files": 266,
+  "normal_copy_sha_equal": true,
+  "source_diff_check": 0,
+  "generated_dist_whitespace": "preserved compiler-generated Naive UI CSS strings; source-only diff check excludes dist",
+  "browser_strategy_save_verified": true,
+  "browser_file_import_approval_verified": false,
+  "desktop_clients_verified": false,
+  "deployed": false,
+  "real_mail_sent": false,
+  "mcp_transport_tests": 16,
+  "mcp_transport_failures": 0,
+  "typescript_inherited_diagnostics": 7
+}

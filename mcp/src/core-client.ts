@@ -1,8 +1,10 @@
 import { request } from 'node:http';
 import { ListToolsResultSchema, type ListToolsResult } from '@modelcontextprotocol/sdk/types.js';
 
-const RESPONSE_LIMIT = 1024 * 1024;
-const REQUEST_LIMIT = 32 * 1024;
+// A legal 50-strategy page or a 200-evidence company can exceed 1MiB.
+// The Go service bounds each field and collection; 16MiB covers those maxima.
+const RESPONSE_LIMIT = 16 * 1024 * 1024;
+const REQUEST_LIMIT = 4 * 1024 * 1024 + 4096;
 const SAFE_CODES = new Set([
   'UNAUTHORIZED', 'FORBIDDEN', 'INVALID_ARGUMENT', 'CONFLICT', 'RATE_LIMITED', 'UNAVAILABLE',
 ]);

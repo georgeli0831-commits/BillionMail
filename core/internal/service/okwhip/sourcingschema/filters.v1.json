@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:okwhip:sourcing-filters:v1",
+  "title": "客户搜索筛选规则 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "include_all", "include_any", "exclude", "countries", "states", "company_types", "industries", "size_bands", "purchase", "website", "public_email", "min_evidence_completeness"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "include_all": {"type": "array","maxItems": 20,"items": {"type": "object","additionalProperties": false,"required": ["term","match"],"properties": {"term": {"type": "string","minLength": 1,"maxLength": 100},"match": {"type": "string","enum": ["exact","fuzzy"]}}}},
+    "include_any": {"type": "array","maxItems": 20,"items": {"type": "object","additionalProperties": false,"required": ["term","match"],"properties": {"term": {"type": "string","minLength": 1,"maxLength": 100},"match": {"type": "string","enum": ["exact","fuzzy"]}}}},
+    "exclude": {"type": "array","maxItems": 20,"items": {"type": "object","additionalProperties": false,"required": ["term","match"],"properties": {"term": {"type": "string","minLength": 1,"maxLength": 100},"match": {"type": "string","enum": ["exact","fuzzy"]}}}},
+    "countries": {"type": "array","maxItems": 20,"items": {"type": "string","minLength": 1,"maxLength": 100}},
+    "states": {"type": "array","maxItems": 20,"items": {"type": "string","minLength": 1,"maxLength": 100}},
+    "company_types": {"type": "array","maxItems": 20,"items": {"type": "string","enum": ["importer","distributor_wholesale","foodservice_supplier","bakery","cafe","restaurant_group","dairy_dessert","other_food"]}},
+    "industries": {"type": "array","maxItems": 20,"items": {"type": "string","minLength": 1,"maxLength": 100}},
+    "size_bands": {"type": "array","maxItems": 20,"items": {"type": "string","minLength": 1,"maxLength": 100}},
+    "purchase": {"type": "object","additionalProperties": false,"required": ["from","to","products","hs_codes","min_shipments"],"properties": {"from": {"anyOf": [{"const": ""},{"type": "string","format": "date","minLength": 10,"maxLength": 10}]},"to": {"anyOf": [{"const": ""},{"type": "string","format": "date","minLength": 10,"maxLength": 10}]},"products": {"type": "array","maxItems": 20,"items": {"type": "string","minLength": 1,"maxLength": 100}},"hs_codes": {"type": "array","maxItems": 20,"items": {"type": "string","minLength": 1,"maxLength": 100}},"min_shipments": {"type": "integer","minimum": 0,"maximum": 1000000000}}},
+    "website": {"type": "string","enum": ["any","required","missing"]},
+    "public_email": {"type": "string","enum": ["any","required","missing"]},
+    "min_evidence_completeness": {"type": "integer","minimum": 0,"maximum": 100}
+  }
+}
