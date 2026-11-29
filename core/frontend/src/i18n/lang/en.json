@@ -84,7 +84,8 @@
 	},
 	"layout": {
 		"header": {
-			"submit": "Submit a Request"
+			"submit": "Submit a Request",
+			"backToAdmin": "Back to admin"
 		},
 		"menu": {
 			"overview": "Overview",

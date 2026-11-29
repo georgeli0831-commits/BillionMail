@@ -14,6 +14,8 @@ export default defineConfig({
 			'import.meta.env': JSON.stringify({
 				SERVER: { https: false, address: origin, host: '127.0.0.1' },
 				API_URL_PREFIX: '',
+				ADMIN_RETURN_URL: 'http://127.0.0.1:4350/admin/overview',
+				ADMIN_RETURN_LOCAL_PREVIEW: true,
 				DEV: false,
 			}),
 		},

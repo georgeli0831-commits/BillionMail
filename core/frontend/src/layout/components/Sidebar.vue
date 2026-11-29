@@ -10,6 +10,17 @@
 			height: '100%',
 			overflow: 'hidden',
 		}">
+		<a
+			v-if="adminReturnUrl"
+			:href="adminReturnUrl"
+			class="admin-return"
+			:class="{ collapse: isCollapse }"
+			:aria-label="t('layout.header.backToAdmin')"
+			:title="t('layout.header.backToAdmin')"
+			rel="noreferrer">
+			<span aria-hidden="true">←</span>
+			<span v-show="!isCollapse">{{ t('layout.header.backToAdmin') }}</span>
+		</a>
 		<!-- 应用标志和名称 -->
 		<div class="app-logo" :class="{ collapse: isCollapse }">
 			<a href="/">
@@ -51,8 +62,13 @@ import { RouterLink } from 'vue-router'
 import { useMenuStore, useGlobalStore, useUserStore } from '@/store'
 import { menuList } from '@/router/router'
 import useSuppressionStore from '@/store/modules/suppression'
+import { resolveAdminReturnUrl } from '@/utils/admin-return'
 
 const { t } = useI18n()
+const adminReturnUrl = resolveAdminReturnUrl(
+	import.meta.env.ADMIN_RETURN_URL,
+	import.meta.env.ADMIN_RETURN_LOCAL_PREVIEW === true
+)
 
 const route = useRoute()
 
@@ -146,6 +162,22 @@ onMounted(() => {
 .n-layout-sider {
 	box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
 	z-index: 1010;
+}
+
+.admin-return {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 10px 24px;
+	border-bottom: 1px solid var(--color-border-1);
+	color: var(--color-text-2);
+	font-size: 14px;
+	text-decoration: none;
+
+	&.collapse { justify-content: center; padding-inline: 12px; }
+	&:hover { text-decoration: underline; }
+	&:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 }
 
 .app-logo {
