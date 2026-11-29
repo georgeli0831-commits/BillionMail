@@ -169,7 +169,7 @@ func fail(w http.ResponseWriter, err error) {
 	if code(err) == "INVALID_ARGUMENT" {
 		status = http.StatusBadRequest
 	}
-	if code(err) == "CONFLICT" {
+	if code(err) == "CONFLICT" || code(err) == "CONTACT_BLOCKED" {
 		status = http.StatusConflict
 	}
 	if code(err) == "FORBIDDEN" {

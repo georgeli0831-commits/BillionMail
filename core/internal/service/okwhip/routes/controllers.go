@@ -20,6 +20,7 @@ import (
 	"billionmail-core/internal/controller/okwhip_sourcing"
 	"billionmail-core/internal/controller/okwhip_suppression"
 	"billionmail-core/internal/controller/okwhip_unsubscribe"
+	"billionmail-core/internal/controller/okwhip_whatsapp"
 	"billionmail-core/internal/controller/operation_log"
 	"billionmail-core/internal/controller/overview"
 	"billionmail-core/internal/controller/rbac"
@@ -29,6 +30,7 @@ import (
 	"billionmail-core/internal/controller/tags"
 	"billionmail-core/internal/service/okwhip"
 	"billionmail-core/internal/service/okwhip/agent"
+	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
@@ -54,6 +56,9 @@ func Controllers() []interface{} {
 	}
 	if sourcingai.Enabled() {
 		controllers = append(controllers, okwhip_ai.NewV1())
+	}
+	if authz.WhatsAppAvailable() {
+		controllers = append(controllers, okwhip_whatsapp.NewV1())
 	}
 	return controllers
 }

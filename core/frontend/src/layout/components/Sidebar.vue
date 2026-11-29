@@ -63,6 +63,7 @@ import { useMenuStore, useGlobalStore, useUserStore } from '@/store'
 import { menuList } from '@/router/router'
 import useSuppressionStore from '@/store/modules/suppression'
 import useAICenterStore from '@/store/modules/ai-center'
+import useWhatsAppStore from '@/store/modules/whatsapp'
 import { resolveAdminReturnUrl } from '@/utils/admin-return'
 
 const { t } = useI18n()
@@ -78,6 +79,7 @@ const userStore = useUserStore()
 const globalStore = useGlobalStore()
 const suppressionStore = useSuppressionStore()
 const aiCenterStore = useAICenterStore()
+const whatsappStore = useWhatsAppStore()
 
 const { isCollapse } = storeToRefs(globalStore)
 
@@ -90,7 +92,8 @@ const activeMenuKey = computed(() => {
 const routerMenus = computed(() => {
 	return menuStore.menuList.filter(route => route.meta && !route.meta.hidden &&
 		(!route.meta.requiresSuppression || suppressionStore.enabled) &&
-		(!route.meta.requiresAICenter || aiCenterStore.enabled))
+		(!route.meta.requiresAICenter || aiCenterStore.enabled) &&
+		(!route.meta.requiresWhatsApp || whatsappStore.enabled))
 })
 
 // 导航菜单选项
@@ -137,6 +140,7 @@ const iconMap: Record<string, VNodeChild> = {
 	logs: <i class="i-icon-park-outline:log"></i>,
 	outreach: <i class="i-mdi-account-search-outline"></i>,
 	'ai-center': <i class="i-mdi-creation"></i>,
+	whatsapp: <i class="i-mdi-whatsapp"></i>,
 	logout: <i class="i-mdi-logout"></i>,
 }
 

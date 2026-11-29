@@ -1,7 +1,7 @@
 """Local U3 browser fixture: original Vue, real JWT/Go/isolated PostgreSQL.
 
-No mail/AI engine is running. Only exact sourcing paths reach Go; original
-non-sourcing pages use the existing read-only synthetic preview inventory.
+External research and messaging are off. Only exact sourcing/WhatsApp paths
+reach Go; other pages use the existing read-only synthetic preview inventory.
 """
 import functools
 import http.client
@@ -27,6 +27,14 @@ SOURCE_ACTIONS = {
     'search/discover', 'search/discovery_get',
     'ai/start', 'ai/get', 'ai/result', 'ai/cancel', 'ai/metadata',
 }
+WHATSAPP_PREFIX = '/api/okwhip/v1/whatsapp/'
+WHATSAPP_ACTIONS = {
+    'metadata', 'identities/list', 'identities/get', 'identities/create',
+    'identities/update', 'identities/consent', 'identities/block', 'notes/add',
+    'drafts/save', 'tasks/save', 'tasks/complete', 'timeline/list',
+    'drafts/list', 'tasks/list',
+}
+WORKSPACE_PATHS = {SOURCE_PREFIX: SOURCE_ACTIONS, WHATSAPP_PREFIX: WHATSAPP_ACTIONS}
 BODY_LIMIT = 4 * 1024 * 1024
 LABEL = 'U3 本机合成验收 · 真 Go / 隔离 PostgreSQL · 不发送邮件'
 
@@ -35,7 +43,7 @@ class Handler(base.AcceptanceHandler):
     def do_POST(self):
         if not self.local_request():
             return
-        if not urlsplit(self.path).path.startswith(SOURCE_PREFIX):
+        if not any(urlsplit(self.path).path.startswith(prefix) for prefix in WORKSPACE_PATHS):
             return super().do_POST()
         lengths = self.headers.get_all('Content-Length', [])
         if len(lengths) != 1 or not re.fullmatch(r'[0-9]+', lengths[0]):
@@ -53,7 +61,7 @@ class Handler(base.AcceptanceHandler):
 
     def api(self, params):
         parsed = urlsplit(self.path)
-        if parsed.path.startswith(SOURCE_PREFIX):
+        if any(parsed.path.startswith(prefix) for prefix in WORKSPACE_PATHS):
             return self.reply(405, None, LABEL)
         if self.command == 'GET' and parsed.path == '/api/settings/get_version':
             return self.reply(200, {
@@ -62,13 +70,16 @@ class Handler(base.AcceptanceHandler):
                 'okwhip_u2_enabled': False,
                 'okwhip_search_enabled': os.environ.get('BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED') == 'true',
                 'okwhip_u5_enabled': os.environ.get('BILLIONMAIL_OKWHIP_U5_ENABLED') == 'true',
+                'okwhip_w1_enabled': os.environ.get('BILLIONMAIL_OKWHIP_W1_ENABLED') == 'true',
             }, LABEL)
         return super().api(params)
 
     def forward_source(self, raw):
         parsed = urlsplit(self.path)
-        action = parsed.path.removeprefix(SOURCE_PREFIX)
-        if (parsed.query or parsed.fragment or action not in SOURCE_ACTIONS or
+        route = next(((prefix, actions) for prefix, actions in WORKSPACE_PATHS.items()
+                      if parsed.path.startswith(prefix)), None)
+        if (route is None or parsed.query or parsed.fragment or
+                parsed.path.removeprefix(route[0]) not in route[1] or
                 len(raw) > BODY_LIMIT or self.command != 'POST'):
             return self.reply(400, None, LABEL)
         headers = {'Content-Type': 'application/json'}

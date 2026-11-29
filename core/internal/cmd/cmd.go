@@ -18,6 +18,7 @@ import (
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/okwhip/webhook"
+	"billionmail-core/internal/service/okwhip/whatsapp"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
 	rbac2 "billionmail-core/internal/service/rbac"
@@ -55,6 +56,9 @@ var (
 			}
 
 			// Validate opt-in policy before database jobs or background workers.
+			if err := whatsapp.ValidateConfig(); err != nil {
+				return err
+			}
 			if err := sourcingai.ValidateConfig(); err != nil {
 				return err
 			}

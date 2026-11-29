@@ -57,6 +57,9 @@ func execute(ctx context.Context, db gdb.DB, identity agent.Identity, tool strin
 }
 
 func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	if authz.IsWhatsAppAction(authz.Action(tool)) {
+		return executeWhatsApp(ctx, db, principal, call, authz.Action(tool), raw)
+	}
 	if authz.IsSourcingAction(authz.Action(tool)) {
 		return sourcingconsole.Execute(ctx, db, principal, authz.Action(tool), raw, func(ctx context.Context, tx gdb.TX, result any) error {
 			return agent.FinishTx(ctx, tx, call, "sha256:"+hash(result))
@@ -132,6 +135,9 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 }
 
 func code(err error) string {
+	if result, ok := whatsappCode(err); ok {
+		return result
+	}
 	var invalid *suppression.ValidationError
 	var sourcingInvalid *sourcing.ValidationError
 	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) || errors.Is(err, sourcingsearch.ErrNotFound) || errors.Is(err, sourcingai.ErrInvalid) || errors.Is(err, sourcingai.ErrNotFound) {

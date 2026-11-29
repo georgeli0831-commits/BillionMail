@@ -88,6 +88,7 @@
 			"backToAdmin": "返回后台"
 		},
 		"menu": {
+			"whatsapp": "WhatsApp",
 			"overview": "概览",
 			"market": "邮件营销",
 			"task": "任务",
@@ -1821,7 +1822,20 @@
 				"sourcing_ai_get": "读取研判状态与预算",
 				"sourcing_ai_result": "读取研判评分、条件与引文",
 				"sourcing_ai_cancel": "取消本客户端后续研究",
-				"sourcing_ai_metadata": "读取可用模型状态（不含凭证）"
+				"sourcing_ai_metadata": "读取可用模型状态（不含凭证）",
+				"whatsapp_metadata": "读取 WhatsApp 未接通状态（不含凭证）",
+				"whatsapp_identities_list": "读取 WhatsApp 人工身份列表",
+				"whatsapp_identities_get": "读取 WhatsApp 身份与沟通资料",
+				"whatsapp_identities_create": "创建独立 WhatsApp 人工参考身份",
+				"whatsapp_identities_consent": "仅登记 WhatsApp 退出（不能授予同意）",
+				"whatsapp_identities_block": "加入 WhatsApp 禁联（不能解除）",
+				"whatsapp_notes_add": "登记 WhatsApp 历史沟通记录",
+				"whatsapp_drafts_save": "保存未发送服务草稿（无营销模板）",
+				"whatsapp_tasks_save": "保存 WhatsApp 人工跟进待办",
+				"whatsapp_tasks_complete": "完成 WhatsApp 人工待办",
+				"whatsapp_timeline_list": "分页读取 WhatsApp 人工时间线",
+				"whatsapp_drafts_list": "分页读取 WhatsApp 服务草稿",
+				"whatsapp_tasks_list": "分页读取 WhatsApp 跟进待办"
 			}
 		},
 		"sourcing": {

@@ -88,6 +88,7 @@
 			"backToAdmin": "Back to admin"
 		},
 		"menu": {
+			"whatsapp": "WhatsApp",
 			"overview": "Overview",
 			"market": "Email Marketing",
 			"task": "Task",
@@ -1810,7 +1811,20 @@
 				"sourcing_ai_get": "读取研判状态与预算",
 				"sourcing_ai_result": "读取研判评分、条件与引文",
 				"sourcing_ai_cancel": "取消本客户端后续研究",
-				"sourcing_ai_metadata": "读取可用模型状态（不含凭证）"
+				"sourcing_ai_metadata": "读取可用模型状态（不含凭证）",
+				"whatsapp_metadata": "Read unconfigured WhatsApp status (no secrets)",
+				"whatsapp_identities_list": "List manual WhatsApp identities",
+				"whatsapp_identities_get": "Read WhatsApp identity and workspace",
+				"whatsapp_identities_create": "Create a manual WhatsApp reference identity",
+				"whatsapp_identities_consent": "Record WhatsApp opt-out only (no opt-in)",
+				"whatsapp_identities_block": "Block WhatsApp identity (no unblock)",
+				"whatsapp_notes_add": "Record manual WhatsApp communication history",
+				"whatsapp_drafts_save": "Save unsent service draft (no marketing templates)",
+				"whatsapp_tasks_save": "Save manual WhatsApp follow-up task",
+				"whatsapp_tasks_complete": "Complete manual WhatsApp task",
+				"whatsapp_timeline_list": "Read manual WhatsApp timeline pages",
+				"whatsapp_drafts_list": "Read WhatsApp service draft pages",
+				"whatsapp_tasks_list": "Read WhatsApp follow-up task pages"
 			}
 		},
 		"sourcing": {
