@@ -66,3 +66,5 @@
 合成 HTTPS 测试验证：未配置/未确认时零请求、页号语义、参数边界、URL 去重、拒绝重定向、429 不重试、超大响应及取消。Go 单元测试还覆盖词边界、有限 fuzzy、OR、unknown、引用与独立核验分离、截断语料及不支持的区间次数。
 
 隔离 PostgreSQL 测试入口：`U3_SEARCH_TEST_POSTGRES=true`，必须经项目 `artifacts/u2-validation/run-fixture.py` 全局租约并使用 `go test -p 1`。覆盖不可变快照、分页篡改/跨运行拒绝、并发幂等、同事务回滚、来源范围、禁止联系、版本和数量上限。实际执行结果由当次 QA 报告给出；本说明本身不是通过证明。
+
+运维确认：`BILLIONMAIL_OKWHIP_SEARCH_BRAVE_STORAGE_RIGHTS_CONFIRMED=true` 仅能在业主本人确认所购具体套餐/协议包含保存搜索结果权利后设置，或依据业主明确书面确认代设。运维记录须写明套餐或协议名称、确认日期、确认人和证据位置；不得为验收或便利而开启。合成测试的临时 seam 不构成生产权利确认。

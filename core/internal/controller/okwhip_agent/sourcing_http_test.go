@@ -1,6 +1,7 @@
 package okwhip_agent_test
 
 import (
+	aicontroller "billionmail-core/internal/controller/okwhip_ai"
 	searchcontroller "billionmail-core/internal/controller/okwhip_search"
 	sourcingcontroller "billionmail-core/internal/controller/okwhip_sourcing"
 	suppressioncontroller "billionmail-core/internal/controller/okwhip_suppression"
@@ -8,6 +9,7 @@ import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/rbac"
@@ -39,6 +41,11 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 			f.exec(t, statement)
 		}
 	}
+	if sourcingai.Enabled() {
+		for _, statement := range sourcingai.SchemaStatements() {
+			f.exec(t, statement)
+		}
+	}
 	signing := &rbac.JWTService{Secret: "synthetic-um-owner-http-signing-key", AccessExpiry: time.Hour}
 	catalog, err := authz.FromControllers(routes.Controllers()...)
 	if err != nil {
@@ -58,6 +65,9 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 		group.Bind(suppressioncontroller.NewV1())
 		if sourcingsearch.Enabled() {
 			group.Bind(searchcontroller.NewV1())
+		}
+		if sourcingai.Enabled() {
+			group.Bind(aicontroller.NewV1())
 		}
 	})
 	if server.Start() != nil {

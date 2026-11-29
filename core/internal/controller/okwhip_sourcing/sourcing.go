@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/console"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/strictjson"
@@ -37,6 +38,10 @@ func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 		request.Response.WriteStatus(http.StatusNotFound)
 		return nil, nil
 	}
+	if authz.IsAIAction(action) && !sourcingai.Enabled() {
+		request.Response.WriteStatus(http.StatusNotFound)
+		return nil, nil
+	}
 	if request.GetCtxVar("accountId").Int64() <= 0 || !authz.HasRole(request.GetCtxVar("roles").Strings(), "admin") {
 		request.Response.WriteStatus(http.StatusForbidden)
 		return nil, nil
@@ -55,25 +60,31 @@ func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 	case errors.Is(err, authz.ErrActionDenied):
 		request.Response.WriteStatus(http.StatusForbidden)
 		return nil, nil
-	case errors.Is(err, sourcing.ErrDisabled), errors.Is(err, sourcingsearch.ErrDisabled):
+	case errors.Is(err, sourcing.ErrDisabled), errors.Is(err, sourcingsearch.ErrDisabled), errors.Is(err, sourcingai.ErrDisabled):
 		request.Response.WriteStatus(http.StatusNotFound)
 		return nil, nil
-	case errors.Is(err, sourcing.ErrConflict), errors.Is(err, sourcingsearch.ErrConflict):
+	case errors.Is(err, sourcing.ErrConflict), errors.Is(err, sourcingsearch.ErrConflict), errors.Is(err, sourcingai.ErrConflict):
 		response.Code = 1006
 		message = "数据版本或操作编号冲突，请刷新后重试"
-	case errors.Is(err, sourcing.ErrNotFound), errors.Is(err, sourcingsearch.ErrNotFound):
+	case errors.Is(err, sourcing.ErrNotFound), errors.Is(err, sourcingsearch.ErrNotFound), errors.Is(err, sourcingai.ErrNotFound):
 		response.Code = 1003
 		message = "记录不存在，请刷新列表"
 	case errors.Is(err, sourcingsearch.ErrNotConfigured):
 		response.Code = 1007
 		message = "外部搜索未配置，请先完成搜索服务设置"
+	case errors.Is(err, sourcingai.ErrNotConfigured):
+		response.Code = 1007
+		message = "AI 研究未配置，请核对模型、网页来源和研究开关"
+	case errors.Is(err, sourcingai.ErrBudget), errors.Is(err, sourcingai.ErrUsage):
+		response.Code = 1008
+		message = "已达到研究限额，或模型用量未能确认，请核对任务预算"
 	case errors.Is(err, sourcingsearch.ErrStorageRightsRequired):
 		response.Code = 1007
 		message = "尚未确认搜索结果存储权利，暂不能创建外部发现任务"
 	case errors.Is(err, sourcing.ErrApproval):
 		response.Code = 1003
 		message = "尚不符合入库条件：请核对身份、邮箱来源及验证、禁止联系名单和策略版本"
-	case errors.As(err, &invalid), errors.Is(err, strictjson.ErrInvalid):
+	case errors.As(err, &invalid), errors.Is(err, strictjson.ErrInvalid), errors.Is(err, sourcingai.ErrInvalid):
 		response.Code = 1003
 		message = "请求参数或导入行无效，请检查字段、映射及数量限制"
 	}

@@ -3,6 +3,7 @@ package agenthttp
 import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 )
 
@@ -50,6 +51,9 @@ func Tools() []Tool {
 	}
 	if sourcingsearch.Enabled() {
 		tools = append(tools, searchTools()...)
+	}
+	if sourcingai.Enabled() {
+		tools = append(tools, aiTools()...)
 	}
 	return tools
 }

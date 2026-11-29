@@ -133,6 +133,7 @@ type GetVersionRes struct {
 		OkwhipMCPEnabled    *bool  `json:"okwhip_mcp_enabled,omitempty" dc:"MCP agent service enabled"`
 		OkwhipU3Enabled     *bool  `json:"okwhip_u3_enabled,omitempty" dc:"Customer sourcing service enabled"`
 		OkwhipSearchEnabled *bool  `json:"okwhip_search_enabled,omitempty" dc:"Customer sourcing search enabled"`
+		OkwhipU5Enabled     *bool  `json:"okwhip_u5_enabled,omitempty" dc:"AI research capability"`
 	} `json:"data" dc:"Data"`
 }
 

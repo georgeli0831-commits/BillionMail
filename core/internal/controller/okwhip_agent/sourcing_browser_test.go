@@ -19,7 +19,14 @@ func TestU3BrowserPreview(t *testing.T) {
 		t.Skip("manual original-UI Go/PG fixture")
 	}
 	t.Setenv("BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "true")
+	if os.Getenv("U5_BROWSER_PREVIEW") == "true" {
+		t.Setenv("BILLIONMAIL_OKWHIP_U5_ENABLED", "true")
+		t.Setenv("BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "false")
+	}
 	f := newSourcingOwnerFixture(t)
+	if os.Getenv("U5_BROWSER_PREVIEW") == "true" {
+		startBrowserAI(t, f)
+	}
 	f.exec(t, `INSERT INTO bm_contact_groups VALUES(201,'合成食品服务客户组')`)
 	directory := os.Getenv("U3_PREVIEW_ARTIFACT_DIR")
 	if !filepath.IsAbs(directory) {
@@ -67,11 +74,16 @@ func TestU3BrowserPreview(t *testing.T) {
 	status := filepath.Join(directory, "public-status.json")
 	writeStatus := func(ready bool) {
 		counts := map[string]any{"ready": ready, "synthetic": true, "desktop_clients_verified": false, "mail_engine_running": false, "companies": f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_companies`), "strategies": f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_strategies`), "original_contacts": f.count(t, `SELECT COUNT(*) FROM bm_contacts`), "prospects": f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_prospects`)}
+		if os.Getenv("U5_BROWSER_PREVIEW") == "true" {
+			counts["ai_rules_runs"] = f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_ai_runs`)
+			counts["ai_results"] = f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_ai_results`)
+			counts["ai_research_enabled"] = false
+		}
 		raw, _ := json.MarshalIndent(counts, "", "  ")
 		_ = os.WriteFile(status, raw, 0600)
 	}
 	writeStatus(true)
-	t.Log("U3_BROWSER_READY: original Vue + real Go/JWT + isolated PG; no mail/AI engine")
+	t.Log("U3_BROWSER_READY: original Vue + real Go/JWT + isolated PG; no mail engine or external AI research")
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {

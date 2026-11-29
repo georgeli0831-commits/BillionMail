@@ -13,6 +13,7 @@ import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
@@ -54,6 +55,9 @@ var (
 			}
 
 			// Validate opt-in policy before database jobs or background workers.
+			if err := sourcingai.ValidateConfig(); err != nil {
+				return err
+			}
 			if err := sourcingsearch.ValidateConfig(); err != nil {
 				return err
 			}
@@ -119,6 +123,12 @@ var (
 				return err
 			}
 			defer stopSearch()
+
+			stopAI, err := startSourcingAI(ctx)
+			if err != nil {
+				return err
+			}
+			defer stopAI()
 
 			// Init Redis
 			err = redis_initialization.InitRedis()

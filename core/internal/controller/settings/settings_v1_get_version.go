@@ -3,6 +3,7 @@ package settings
 import (
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
@@ -17,6 +18,10 @@ func (c *ControllerV1) GetVersion(ctx context.Context, req *v1.GetVersionReq) (r
 	res = &v1.GetVersionRes{}
 
 	res.Data.Version = g.Cfg().MustGet(ctx, "server.version", "0.1").String()
+	if sourcingai.Enabled() {
+		enabled := true
+		res.Data.OkwhipU5Enabled = &enabled
+	}
 	if sourcingsearch.Enabled() {
 		enabled := true
 		res.Data.OkwhipSearchEnabled = &enabled

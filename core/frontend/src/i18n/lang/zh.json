@@ -1749,7 +1749,7 @@
 		"mcp": {
 			"title": "MCP 接入",
 			"help": "为 Codex 桌面或 Claude 桌面单独签发受限密钥。只有当前有效的业主管理员可查看、签发或撤销，最终权限由服务端验证。",
-			"limitations": "基础工具支持禁止联系查询/加入及只读统计。启用客户开发后，可另行勾选策略、候选公司、证据、联系人和规范行导入准备工具。启用关键词搜索后，可单独授权本地筛选和搜索记录读取。确认入库、发送、排期、移出禁联、删除和密钥设置仍由业主操作；旧密钥不会自动获得新增权限。",
+			"limitations": "基础工具支持禁止联系查询/加入及只读统计。启用客户开发后，可另行勾选策略、候选公司、证据、联系人和规范行导入准备工具。启用关键词搜索后，可单独授权本地筛选和搜索记录读取。启用研判后，可另行授权研究任务、结果、取消与模型状态；取消只停止后续工作。确认入库、发送、排期、移出禁联、删除和密钥设置仍由业主操作；旧密钥不会自动获得新增权限。",
 			"historyOnly": "最近成功调用仅表示历史业务调用已成功完成，不表示客户端在线，也不证明 Codex 与 Claude 均已接入。",
 			"disabled": "MCP 接入未启用，且需要先启用禁止联系功能。当前页面不能签发或撤销密钥。",
 			"capabilityFailed": "无法确认 MCP 接入是否启用。请刷新后重试；当前不能签发或撤销密钥。",
@@ -1816,7 +1816,12 @@
 				"sourcing_search_results": "读取搜索结果分页",
 				"sourcing_search_provider_status": "读取外部搜索配置状态",
 				"sourcing_search_discover": "启动外部关键词发现（消耗搜索额度）",
-				"sourcing_search_discovery_get": "读取外部发现记录与结果"
+				"sourcing_search_discovery_get": "读取外部发现记录与结果",
+				"sourcing_ai_start": "创建客户研判任务（网页研究可能消耗模型额度）",
+				"sourcing_ai_get": "读取研判状态与预算",
+				"sourcing_ai_result": "读取研判评分、条件与引文",
+				"sourcing_ai_cancel": "取消本客户端后续研究",
+				"sourcing_ai_metadata": "读取可用模型状态（不含凭证）"
 			}
 		},
 		"sourcing": {
@@ -1826,9 +1831,10 @@
 			"review": "待审核",
 			"prospects": "潜客台账"
 		}
-	}
-,
+	},
 	"aiCenter": {
 		"title": "AI 中心",
-		"research": "关键词搜客"
-	}}
+		"research": "关键词搜客",
+		"assessment": "客户研判"
+	}
+}

@@ -8,6 +8,8 @@
 				<n-flex class="mb-16px"
 					><n-button :loading="loading" @click="load">刷新</n-button
 					><n-button v-if="detail" :disabled="saving" @click="editing = true">修改公司信息</n-button
+					><n-button v-if="detail && aiCenter.aiEnabled" :disabled="saving" @click="openAssessment"
+						>客户研判</n-button
 					><n-tag v-if="detail"
 						>{{ statusLabel[detail.company.status] }} · v{{ detail.company.version }}</n-tag
 					></n-flex
@@ -153,6 +155,7 @@
 </template>
 <script setup lang="ts">
 import type { CompanyDetail, Strategy } from '@/types/sourcing'
+import useAICenterStore from '@/store/modules/ai-center'
 import { getCompany, getStrategy, approveCompany, excludeCompany } from '@/api/modules/sourcing'
 import {
 	roleOptions,
@@ -169,6 +172,16 @@ import EvidenceList from './EvidenceList.vue'
 import CompanyInformation from './CompanyInformation.vue'
 import ImportProvenance from './ImportProvenance.vue'
 import ContactForm from './ContactForm.vue'
+const aiCenter = useAICenterStore(),
+	router = useRouter()
+function openAssessment() {
+	if (!detail.value || !aiCenter.aiEnabled) return
+	show.value = false
+	router.push({
+		name: 'SourcingAssessment',
+		query: { company_id: detail.value.company.id, strategy_id: detail.value.company.strategy_id },
+	})
+}
 const props = defineProps<{ id: number; strategies: Strategy[] }>(),
 	show = defineModel<boolean>('show', { default: false }),
 	emit = defineEmits<{ changed: [] }>()

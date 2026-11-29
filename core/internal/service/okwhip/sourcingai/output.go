@@ -1,0 +1,102 @@
+package sourcingai
+
+import (
+	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingweb"
+	"billionmail-core/internal/service/okwhip/strictjson"
+	"net/url"
+	"strings"
+)
+
+type modelFinding struct {
+	Field     string `json:"field"`
+	Value     string `json:"value"`
+	Label     string `json:"label"`
+	Quote     string `json:"quote"`
+	SourceURL string `json:"source_url"`
+}
+type modelOutput struct {
+	Findings []modelFinding `json:"findings"`
+}
+
+func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
+	var output modelOutput
+	if len(raw) > 64<<10 || strictjson.DecodeNested([]byte(raw), &output) != nil || len(output.Findings) > 8 {
+		return nil, ErrInvalid
+	}
+	sources := map[string]sourcingweb.Page{}
+	for _, page := range pages {
+		sources[page.SourceURL] = page
+	}
+	findings := []Finding{}
+	seen := map[string]bool{}
+	for _, item := range output.Findings {
+		if !includes([]string{"company_type", "entity_role", "industry", "products", "email", "food_fit_reason", "purchase_signal_reason"}, item.Field) || seen[item.Field] || !bounded(item.Value, 0, 1000) || !bounded(item.Quote, 0, 1000) || !includes([]string{"fact", "inference", "unknown"}, item.Label) {
+			return nil, ErrInvalid
+		}
+		seen[item.Field] = true
+		finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
+		if item.Label == "unknown" {
+			if item.Value != "" || item.Quote != "" || item.SourceURL != "" {
+				return nil, ErrInvalid
+			}
+			findings = append(findings, finding)
+			continue
+		}
+		page, ok := sources[item.SourceURL]
+		if !ok || item.Quote == "" || item.Value == "" || !strings.Contains(page.Text, item.Quote) {
+			return nil, ErrInvalid
+		}
+		finding.RetrievedAt = page.RetrievedAt
+		if item.Label == "fact" && !strings.Contains(strings.ToLower(item.Quote), strings.ToLower(item.Value)) {
+			return nil, ErrInvalid
+		}
+		if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
+			return nil, ErrInvalid
+		}
+		if item.Field == "company_type" && !includes([]string{"importer", "distributor_wholesale", "foodservice_supplier", "bakery", "cafe", "restaurant_group", "dairy_dessert", "other_food", "unknown"}, item.Value) {
+			return nil, ErrInvalid
+		}
+		if item.Field == "entity_role" && !includes([]string{"buyer", "forwarder", "broker", "unknown"}, item.Value) {
+			return nil, ErrInvalid
+		}
+		if item.Field == "email" && item.Label != "fact" {
+			return nil, ErrInvalid
+		}
+		findings = append(findings, finding)
+	}
+	return findings, nil
+}
+
+func companySite(raw, domain string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || domain == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	domain = strings.ToLower(domain)
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+func sameEvidence(detail sourcing.CompanyDetail, input sourcing.EvidenceInput) int64 {
+	for _, entry := range detail.Evidence {
+		if entry.Field == input.Field && entry.Value == input.Value && entry.Label == input.Label && entry.SourceURL == input.SourceURL && entry.Excerpt == input.Excerpt {
+			return entry.ID
+		}
+	}
+	return 0
+}
+
+// Seven supported fields form a bounded result, even when three source pages
+// repeat unknowns. Prior successful discoveries are not replaced by unknown.
+func mergeFinding(values []Finding, next Finding) []Finding {
+	for index, current := range values {
+		if current.Field == next.Field {
+			if current.Label == "unknown" || next.Label != "unknown" {
+				values[index] = next
+			}
+			return values
+		}
+	}
+	return append(values, next)
+}

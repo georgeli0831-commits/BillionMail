@@ -25,6 +25,12 @@ const route: RouteRecordRaw = {
 					meta: { title: '关键词搜客', titleKey: 'aiCenter.research', requiresSearch: true },
 					component: () => import('@/views/ai-center/research/index.vue'),
 				},
+				{
+					path: 'assessment',
+					name: 'SourcingAssessment',
+					meta: { title: '客户研判', titleKey: 'aiCenter.assessment', requiresAI: true },
+					component: () => import('@/views/ai-center/assessment/index.vue'),
+				},
 			],
 		},
 	],
