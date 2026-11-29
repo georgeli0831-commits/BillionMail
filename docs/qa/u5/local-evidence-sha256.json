@@ -1,0 +1,30 @@
+{
+  "source_head": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+  "note": "Local log fingerprints; compact result receipts included. Initial MCP build-artifact harness failure is retained and disclosed.",
+  "files": {
+    "go-test.jsonl": "cd58ec8f9a35ceace5f3f9f0707dc03ee62afb15b279ae98d9e9a70b7302c239",
+    "go-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "go-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "go-agenthttp-after-mcp-build.jsonl": "9e1d4a4bf6da5721354c05c3d9ab674c8e1f8845bdfd85ee9c6161db44141721",
+    "actual-sdk.log": "1caf69850826a75aeec83c0c5c5b17a83bc82987bb72eabd2d6bee3cc6da8b75",
+    "central-race.log": "1ce0a6cf45f0ded0f1d50cc03325876a7552775cb702e3146c7975006da5b5c3",
+    "mcp-transport.log": "f27ba7913ebe15e7787965eb9c9b79ee7d4ecbf1032d7d43a50f057c2bdf9a99",
+    "frontend-tests.log": "ec35daee52b28b037281f7ae35d661d2e31255aed78838cf997970ede4801471",
+    "frontend-build.log": "229bafce2ffb21f14dc1d4466265cfef75137c1489c5cc25864404e791a2814f",
+    "frontend-copy.log": "2484b10c618e3331d6f6bf721e95936a180df92cc73787d84db3610cd04c5039",
+    "frontend-typecheck.log": "ed7dc998f6963abf86e33de3fbb2fc9e29b4009324f3519d7381d8f2d11d7e93",
+    "frontend-eslint.log": "eb8aeaece21db11cc56ddb4e7d5f105131fafcbf913917b6a2e728cc36ae0235",
+    "frontend-format.log": "0e0ac9fc68b7eb54953b2b4f4b34fdd91f7b9758116dcf76dbccbff62d030ec7",
+    "frontend-preview-build.log": "ab3524e767bba86b721554a5d2499f6dc653039c94ce610f52cb766630de09c0",
+    "image-build.log": "812b3036f2665673a6ef8d897b5887d3b0625b9e870726506b6b966689195e23",
+    "linux-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "frontend-production-styles.log": "641ab5daf001ca491c84a985027a955fef84e6c354fe9c2c29176409736b5235",
+    "frontend-preview-styles.log": "641ab5daf001ca491c84a985027a955fef84e6c354fe9c2c29176409736b5235",
+    "frontend-style-negative-control.log": "936fa57a278b67477b32a5ffc3262f7fbb0d85d6e5d1b6a2b26955b7af26b32b",
+    "browser-assessment.jpg": "22797c2703e5ee2740562bd296ffd3a2497fea695e8eb5c0474922734a70d8a3",
+    "browser-assessment-top.jpg": "3679699fd91803b9636a6c0c0b728bc58c563e8a81b63c0e36a00ba449af2211",
+    "browser-assessment-styles-fixed.jpg": "a95b8560a822800b8995c1f39a3680dd26770a26c477de22ab00a6aaa2458f8a",
+    "browser-assessment-ax.txt": "511d0679307a96751813ee7d3afac3c281724617215ed9e2732a2fd97bc508ee"
+  },
+  "screenshots_local_only": "Original screenshots include browser tabs/bookmarks; retain locally and fingerprint here instead of publishing them."
+}

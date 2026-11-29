@@ -152,11 +152,13 @@ does not override a failed or unknown keyword/parameter condition.
 
 ## Validation boundary
 
-Tests use isolated PostgreSQL under the global fixture lease with `-p 1`,
-synthetic model/fetch callbacks and a private authorization seam because root
-registers the new scope actions in a later integration step. Separate guarded
-API tests use real local TLS sockets and private resolver/dial/CA test seams.
-None of these constitute real configured provider or real desktop-client use.
+Engine tests use isolated PostgreSQL under the global fixture lease with
+`-p 1`, synthetic model/fetch callbacks and a private authorization seam.
+Central integration tests separately exercise registered actions, actual
+database roles/tokens, UI/JWT routes and official SDK HTTP/stdio clients.
+Guarded API tests use real local TLS sockets and private resolver/dial/CA test
+seams. Results are recorded in `U5-VALIDATION.md`; none of these constitute
+real configured provider or real desktop-client use.
 
 Primary references checked 2026-11-30:
 [existing SDK v1.40.5](https://github.com/sashabaranov/go-openai/tree/v1.40.5),

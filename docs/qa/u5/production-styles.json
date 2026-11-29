@@ -1,0 +1,31 @@
+{
+  "source_head": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+  "base_head": "e1e8778f47fadb39387512bc5e78a5107b1d3530",
+  "base_icon_selectors": 94,
+  "final_icon_selectors": 94,
+  "all_original_icon_selectors_equal": true,
+  "normal_smoke": {
+    "css_files": 44,
+    "checked_selectors": 98,
+    "icon_selectors": 94,
+    "mdi_selectors": 27,
+    "missing_selectors": []
+  },
+  "preview_smoke": {
+    "css_files": 44,
+    "checked_selectors": 98,
+    "icon_selectors": 94,
+    "mdi_selectors": 27,
+    "missing_selectors": []
+  },
+  "negative_control": {
+    "initial_defective_build_exit": 0,
+    "style_smoke_exit": 1,
+    "missing_selectors": 98,
+    "icon_selectors": 0,
+    "meaning": "The smoke rejects the actual initial missing-UnoCSS artifact even though the bundler returned success."
+  },
+  "root_cause": "Whole-directory node_modules symlink changed the realpath of unplugin virtual uno.css, so the virtual-module prefix did not match and emitted CSS was empty.",
+  "repair": "Real node_modules directory with individually linked dependencies; local .virtual and .cache. Original rsbuild and uno configuration unchanged.",
+  "initial_bad_assets_published": false
+}

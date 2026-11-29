@@ -1,0 +1,8 @@
+{
+  "source_head": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+  "scope": "final normal production assets",
+  "files_checked": 276,
+  "unresolved_findings": [],
+  "reviewed_false_positive": "Three abbreviated inherited en/zh/ja keyPlaceholder strings; unchanged source from U3b.",
+  "private_browser_chrome_screenshots_not_published": true
+}

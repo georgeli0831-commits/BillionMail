@@ -1,0 +1,129 @@
+{
+  "scope": "all staged U5 and inherited packages; future W1 sources absent",
+  "checks": [
+    {
+      "check": "go-build",
+      "exit": 0,
+      "seconds": 4.23
+    },
+    {
+      "check": "go-vet",
+      "exit": 0,
+      "seconds": 1.44
+    },
+    {
+      "check": "go-test",
+      "exit": 0,
+      "seconds": 84.76,
+      "mode": "full suite, with agenthttp package retried after building the omitted MCP transport artifact"
+    }
+  ],
+  "pass_events": 525,
+  "passing_packages": 31,
+  "fail_events": [],
+  "skips": [
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPLookupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUnsubscribeUnitFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM2ApplicationCaptureFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPHTTPPostgresFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SubmissionFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU0APIKeyLanguageFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SuppressedCountFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1InvalidGroupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1TemplateFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMSharedConsoleFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsQueryFaultFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsControllerWireFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestUMDesktopAcceptance"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestU3BrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_unsubscribe",
+      "test": "TestU2PublicBrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4ExistingAdminInitializationFixture"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4FreshAdminTokenFixture"
+    }
+  ],
+  "harness_retry": {
+    "initial_exit": 1,
+    "reason": "clean archive MCP dist had not been built; source unchanged",
+    "correction": "Node24 npm run build exit 0, then agenthttp -p1 with all eleven PG flags and actual SDK exit0",
+    "initial_summary": "go-checks-initial-summary.json",
+    "retry_log": "go-agenthttp-after-mcp-build.jsonl"
+  },
+  "source_head": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+  "tested_go_files_identical_to_source_head": 702,
+  "skip_count": 17,
+  "independent_delivery_count_recomputed": true,
+  "environment": {
+    "postgres_groups": [
+      "BM01_TEST_POSTGRES=true",
+      "BM1_TEST_POSTGRES=true",
+      "BM4_TEST_POSTGRES=true",
+      "BM2_TEST_POSTGRES=true",
+      "U0_TEST_POSTGRES=true",
+      "U1_TEST_POSTGRES=true",
+      "U2_TEST_POSTGRES=true",
+      "UM_TEST_POSTGRES=true",
+      "U3_TEST_POSTGRES=true",
+      "U3_SEARCH_TEST_POSTGRES=true",
+      "U5_TEST_POSTGRES=true"
+    ],
+    "UM_TEST_SDK": "true",
+    "node_runtime": "24",
+    "go_test_flags": [
+      "-p",
+      "1",
+      "-json",
+      "-count=1"
+    ]
+  },
+  "tested_functional_source": "996deed54f2e07ae69ad2cbde0448aac61442f05"
+}

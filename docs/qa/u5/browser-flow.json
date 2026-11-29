@@ -1,0 +1,55 @@
+{
+  "synthetic": true,
+  "browser": "native Chrome dedicated QA group; IAB tab CDP focus timed out",
+  "source": "996deed54f2e07ae69ad2cbde0448aac61442f05",
+  "run_id": "a8bc89f83a620a97b41ba4543eb7e732",
+  "run_version": 6,
+  "mode": "screen",
+  "execution_mode": "rules_only",
+  "filters": {
+    "include_all": [
+      {
+        "term": "bakery",
+        "match": "exact"
+      }
+    ],
+    "countries": [
+      "US"
+    ]
+  },
+  "companies": 3,
+  "completed": 3,
+  "observed": [
+    "original Chinese sidebar + authorized OK Whip logo + back-to-admin link",
+    "model not configured; local screening enabled",
+    "strict conditions matched Synthetic Bakery Buyer",
+    "known keyword mismatch stopped Synthetic Unknown Buyer; buyer scores remained unknown",
+    "Synthetic Freight Forwarder excluded"
+  ],
+  "web_requests": 0,
+  "model_calls": 0,
+  "original_contacts": 0,
+  "desktop_clients_verified": false,
+  "actual_supplier_verified": false,
+  "screenshots": [
+    "browser-assessment.jpg",
+    "browser-assessment-top.jpg"
+  ],
+  "cleanup": "stop requested; final fixture completion separate",
+  "style_recheck": {
+    "source": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+    "browser": "native Chrome",
+    "sidebar_header_icons_restored": true,
+    "original_layout_utilities_restored": true,
+    "screenshot": "browser-assessment-styles-fixed.jpg",
+    "style_smoke_selectors": 98,
+    "original_icon_classes": 94,
+    "synthetic_only": true
+  },
+  "fixture_final_completion": {
+    "reported_by": "root QA observed fixture exits",
+    "functional_pass_seconds": 278.39,
+    "style_recheck_pass_seconds": 41.37,
+    "both_fixtures_stopped_and_cleaned": true
+  }
+}

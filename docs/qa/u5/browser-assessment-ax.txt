@@ -1,0 +1,383 @@
+HTML 内容 OK Whip 客户开发, URL: 127.0.0.1:4360/ai-center/assessment
+						39 container
+							40 link 返回后台, Value: 127.0.0.1:4350/admin/overview
+							41 link OK Whip OK Whip, Value: 127.0.0.1:4360/
+							42 菜单 Secondary Actions: Cancel
+								43 概览
+									44 link 概览, Value: 127.0.0.1:4360/overview
+								45 邮件营销
+									46 link 邮件营销, Value: 127.0.0.1:4360/market
+								47 模板
+									48 link 模板, Value: 127.0.0.1:4360/template
+								49 发送接口
+									50 link 发送接口, Value: 127.0.0.1:4360/send
+								51 联系人
+									52 link 联系人, Value: 127.0.0.1:4360/contacts
+								53 域名
+									54 link 域名, Value: 127.0.0.1:4360/domain
+								55 邮箱
+									56 link 邮箱, Value: 127.0.0.1:4360/mailbox
+								57 SMTP
+									58 link SMTP, Value: 127.0.0.1:4360/smtp
+								59 日志
+									60 link 日志, Value: 127.0.0.1:4360/logs
+								61 设置
+									62 link 设置, Value: 127.0.0.1:4360/settings
+								63 客户开发
+									64 link 客户开发, Value: 127.0.0.1:4360/outreach
+								65 AI 中心
+									66 link AI 中心, Value: 127.0.0.1:4360/ai-center
+							67 菜单 Secondary Actions: Cancel
+								68 退出
+							69 container
+								70 按钮
+								71 按钮 提交需求
+								72 link 查看源码, Value: github.com/georgeli0831-commits/BillionMail/tree/okwhip/main
+								73 按钮
+								74 按钮
+								75 按钮
+								76 按钮 v4.9 · U3 本机合成验收
+								77 文本 AI 中心
+								78 container
+									79 文本 关键词搜客
+									80 文本 客户研判
+								81 标题 客户研判, Value: 2
+									82 标题 客户研判, Value: 2
+										83 文本 客户研判
+								84 文本 选择导入池中的公司，用已有证据做规则筛选，或让 AI 从公开网页补充缺失资料并列出依据。此页不会自动批准客户或发送邮件。
+								85 container
+									86 文本 开发策略与版本
+									87 container 选择开发策略
+										88 container
+											89 文本 合成验收 · AI餐饮客户筛选 · v1
+											90 图像 loading
+									91 按钮 (disabled) 上一页
+									92 文本 第 1 / 1 页
+									93 按钮 (disabled) 下一页
+									94 按钮 刷新
+									95 container 读取策略版本
+										96 container
+											97 文本栏 (settable) Value: 1, Placeholder: 请输入
+									98 按钮 读取版本
+									99 container
+										100 文本 本次使用 v1
+									101 文本 研判方式
+									102 container
+										103 单选按钮   本地规则筛选（不调用 AI）, Value: 1
+										104 文本 本地规则筛选（不调用 AI）
+									105 container
+										106 单选按钮   AI 网页研究与研判, Value: 0
+										107 文本 AI 网页研究与研判
+									108 标题 原版模型配置, Value: 2
+										109 标题 原版模型配置, Value: 2
+											110 文本 原版模型配置
+									111 container
+										112 文本 AI 网页研究未配置或未启用。请到
+										113 link 原版 AI 模型设置, Value: 127.0.0.1:4360/settings/ai-model
+										114 文本 配置供应商和模型，并由管理员启用研究。 本地规则筛选仍可使用，不会调用模型。
+									115 按钮 刷新模型状态
+									116 文本 合成验收 · AI餐饮客户筛选 · v1；本次最多 50 家。策略限额：网页 20、模型调用 2、token 100000。
+									117 文本 选择本策略公司（支持翻页）
+									118 container 查找本策略候选公司
+										119 container
+											120 文本栏 (settable) 按公司名或域名查找
+											121 文本 按公司名或域名查找
+									122 按钮 查找 / 刷新
+									123 按钮 清空选择
+									124 container
+										125 复选框 Synthetic Freight Forwarder · 无官网 · 录入策略 v1 候选, Value: 1
+											126 container
+												127 text Synthetic Freight Forwarder · 无官网 · 录入策略 v1  候选
+										128 复选框 Synthetic Unknown Buyer · 无官网 · 录入策略 v1 候选, Value: 1
+											129 container
+												130 text Synthetic Unknown Buyer · 无官网 · 录入策略 v1  候选
+										131 复选框 Synthetic Bakery Buyer · synthetic.example.invalid · 录入策略 v1 候选, Value: 1
+											132 container
+												133 text Synthetic Bakery Buyer · synthetic.example.invalid · 录入策略 v1  候选
+									134 按钮 (disabled) 上一页
+									135 文本 第 1 / 1 页 · 共 3 家
+									136 按钮 (disabled) 下一页
+									137 文本 已选 3 / 50 家；翻页保留选择。排除及禁联公司会由服务端先行排除，不会开展买家研究。
+									138 container
+										139 文本 Synthetic Freight Forwarder
+										140 按钮 close
+									141 container
+										142 文本 Synthetic Unknown Buyer
+										143 按钮 close
+									144 container
+										145 文本 Synthetic Bakery Buyer
+										146 按钮 close
+									147 container
+										148 图像
+										149 文本 关键词与筛选参数
+									150 文本 本次参数会实际用于逐项筛选，并保存到任务快照，不会修改已保存策略。条件按已录入资料判断；AI 推断不会替换严格参数记录值。已知不匹配会停止研究，未知仍可在额度内补充证据，但不能自动认定为客户。
+									151 文本 筛选条件随策略保存并生成新版本。精确匹配忽略大小写；近似匹配按来源支持的词干与近似词规则执行。运行时会列出“已筛选”与“此来源不支持，未筛选”，未知信息保留可见。
+									152 文本 必须全部包含
+									153 container
+										154 container 必须全部包含 1
+											155 文本栏 (settable) Value: bakery, Placeholder: 关键词或短语
+										156 container 必须全部包含 匹配方式
+											157 container
+												158 文本 精确短语
+												159 图像 loading
+										160 按钮 移除必须全部包含 1
+										161 按钮 添加关键词（1/20）
+									162 文本 至少包含一项
+									163 按钮 添加关键词（0/20）
+									164 文本 排除关键词
+									165 按钮 添加关键词（0/20）
+									166 文本 国家 / 地区代码
+									167 container 国家 / 地区代码
+										168 文本输入区 (settable) Value: US, Placeholder: 例如 US、CA，每行一项
+									169 文本 州 / 省
+									170 container 州 / 省
+										171 container
+											172 文本输入区 (settable) 每行一项，也可用逗号分隔
+											173 文本 每行一项，也可用逗号分隔
+									174 文本 企业类型
+									175 container 企业类型
+										176 container
+											177 图像 loading
+											178 文本 请选择
+									179 文本 行业
+									180 container 行业
+										181 container
+											182 文本输入区 (settable) 每行一项，也可用逗号分隔
+											183 文本 每行一项，也可用逗号分隔
+									184 文本 企业规模
+									185 container 企业规模
+										186 container
+											187 文本输入区 (settable) 使用数据源已有的规模字段
+											188 文本 使用数据源已有的规模字段
+									189 文本 相关采购产品
+									190 container 相关采购产品
+										191 container
+											192 文本输入区 (settable) 每行一项，也可用逗号分隔
+											193 文本 每行一项，也可用逗号分隔
+									194 文本 HS 编码
+									195 container HS 编码
+										196 container
+											197 文本输入区 (settable) 填写已核实的编码，不自动推断
+											198 文本 填写已核实的编码，不自动推断
+									199 文本 最少出货次数
+									200 container 最少出货次数
+										201 container
+											202 文本栏 (settable) Value: 0, Placeholder: 请输入
+											203 按钮
+									204 文本 采购开始日期
+									205 container 采购开始日期
+										206 container
+											207 文本栏 (settable) YYYY-MM-DD
+											208 文本 YYYY-MM-DD
+									209 文本 采购结束日期
+									210 container 采购结束日期
+										211 container
+											212 文本栏 (settable) YYYY-MM-DD
+											213 文本 YYYY-MM-DD
+									214 文本 网站
+									215 container 网站要求
+										216 container
+											217 文本 不限
+											218 图像 loading
+									219 文本 公开企业邮箱
+									220 container 公开企业邮箱要求
+										221 container
+											222 文本 不限
+											223 图像 loading
+									224 文本 最低证据完整度（%）
+									225 container 最低证据完整度
+										226 container
+											227 文本栏 (settable) Value: 0, Placeholder: 请输入
+											228 按钮
+								229 按钮 启动本地规则筛选
+								230 文本 按请求数、页面数及保守 token 预留管理，没有未经确认的美元费用上限。
+								231 标题 读取已有研判任务, Value: 2
+									232 标题 读取已有研判任务, Value: 2
+										233 文本 读取已有研判任务
+								234 container 研判任务编号
+									235 文本栏 (settable) Value: a8bc89f83a620a97b41ba4543eb7e732, Placeholder: 32 位任务编号
+								236 按钮 读取 / 刷新任务
+								237 文本 离开页面会停止本页刷新，不会取消后台任务；可用任务编号重新读取。取消请用任务卡片中的按钮。
+								238 标题 任务进度与额度, Value: 2
+									239 标题 任务进度与额度, Value: 2
+										240 文本 任务进度与额度
+								241 container
+									242 文本 已完成
+								243 container
+									244 文本 本地规则筛选 · 无模型调用
+								245 文本 策略 #1 · v1
+								246 文本 任务编号：a8bc89f83a620a97b41ba4543eb7e732 · 版本 6
+								247 进度指示器 100
+								248 文本 已处理 3 / 3 家 · 当前保存状态 · 2026/11/29 17:14:12 UTC
+								249 表格
+									250 row
+										251 列标题 0-1
+											252 文本 网页尝试
+										253 列标题 2-3
+											254 文本 HTTP 请求尝试（含 robots / 跳转）
+									255 row
+										256 单元格 0-1
+											257 文本 0 / 20
+										258 单元格 2-3
+											259 文本 0 / 320
+									260 row
+										261 列标题 0-1
+											262 文本 模型调用
+										263 列标题 2-3
+											264 文本 保守 token 预留
+									265 row
+										266 单元格 0-1
+											267 文本 0 / 2
+										268 单元格 2-3
+											269 文本 0 / 100000
+									270 row
+										271 列标题 0-1
+											272 文本 供应商报告 token
+										273 列标题 2-3
+											274 文本 本次模型
+									275 row
+										276 单元格 0-1
+											277 文本 输入 0 / 输出 0 / 合计 0
+										278 单元格 2-3
+											279 文本 不使用模型
+								280 文本 token 预留按输入字节和输出上限保守计算；供应商报告量另列。这不是所有模型通用的计费保证，也不是美元费用上限。
+								281 container
+									282 文本 查看本次关键词与筛选参数快照
+								283 标题 公司研判结果, Value: 2
+									284 标题 公司研判结果, Value: 2
+										285 文本 公司研判结果
+								286 container
+									287 文本 食品业务匹配、采购信号、证据可信度分别展示；未知不等于零分，没有自动合成的总分。证据可信度不代表邮箱已验证。新增邮箱一律为未验证，仍需人工核实和审批。
+								288 container
+									289 标题 Synthetic Bakery Buyer 查看证据与联系人, Value: 2
+										290 标题 Synthetic Bakery Buyer, Value: 2
+											291 文本 Synthetic Bakery Buyer
+										292 按钮 查看证据与联系人
+									293 文本 本地规则已评估
+									294 text 公司 #1 · 研究前 v1 → 结果 v1 尝试网页 0；来源与研究上下文未变化而跳过重复调用 0 页。
+									295 标题 关键词与参数的实际筛选结果, Value: 2
+										296 标题 关键词与参数的实际筛选结果, Value: 2
+											297 文本 关键词与参数的实际筛选结果
+									298 container
+										299 文本 严格条件匹配 · 仍需审核
+									300 文本 有来源证据完整度 0%
+									301 文本 按已录入资料逐项匹配。AI 推断不会替换严格参数的记录值，三项研判评分也不能覆盖未匹配或未知的条件。
+									302 文本 已执行：排除状态、买方身份、禁止联系、不适合本项目的业务事实、必须全部包含、国家 / 地区
+									303 container
+										304 文本 逐项条件与来源（2）
+									305 标题 食品业务匹配, Value: 2
+										306 标题 食品业务匹配, Value: 2
+											307 文本 食品业务匹配
+									308 文本 未知 / 待核实
+									309 文本 缺少有来源的餐饮业务证据
+									310 container
+										311 文本 客户类型待核实
+									312 标题 采购信号, Value: 2
+										313 标题 采购信号, Value: 2
+											314 文本 采购信号
+									315 文本 未知 / 待核实
+									316 文本 缺少相关产品采购证据
+									317 container
+										318 文本 产品待核实
+									319 container
+										320 文本 shipment_count待核实
+									321 标题 证据可信度, Value: 2
+										322 标题 证据可信度, Value: 2
+											323 文本 证据可信度
+									324 文本 未知 / 待核实
+									325 文本 尚无可核对的来源事实
+									326 container
+										327 文本 evidence待核实
+									328 container
+										329 图像
+										330 文本 本次发现与来源（0）
+								331 container
+									332 标题 Synthetic Unknown Buyer 查看证据与联系人, Value: 2
+										333 标题 Synthetic Unknown Buyer, Value: 2
+											334 文本 Synthetic Unknown Buyer
+										335 按钮 查看证据与联系人
+									336 文本 条件不匹配，已停止研究
+									337 text 公司 #2 · 研究前 v1 → 结果 v1 尝试网页 0；来源与研究上下文未变化而跳过重复调用 0 页。
+									338 文本 已知条件不匹配，已跳过网页研究，未消耗网页或模型额度。
+									339 标题 关键词与参数的实际筛选结果, Value: 2
+										340 标题 关键词与参数的实际筛选结果, Value: 2
+											341 文本 关键词与参数的实际筛选结果
+									342 container
+										343 文本 已知条件不匹配
+									344 文本 有来源证据完整度 0%
+									345 文本 按已录入资料逐项匹配。AI 推断不会替换严格参数的记录值，三项研判评分也不能覆盖未匹配或未知的条件。
+									346 文本 已执行：排除状态、买方身份、禁止联系、不适合本项目的业务事实、必须全部包含、国家 / 地区
+									347 container
+										348 文本 逐项条件与来源（3）
+									349 标题 食品业务匹配, Value: 2
+										350 标题 食品业务匹配, Value: 2
+											351 文本 食品业务匹配
+									352 文本 未知 / 待核实
+									353 文本 企业身份尚未确认，暂不作为买家评分
+									354 container
+										355 文本 企业身份待核实
+									356 标题 采购信号, Value: 2
+										357 标题 采购信号, Value: 2
+											358 文本 采购信号
+									359 文本 未知 / 待核实
+									360 文本 先核对企业是否为采购方
+									361 container
+										362 文本 企业身份待核实
+									363 标题 证据可信度, Value: 2
+										364 标题 证据可信度, Value: 2
+											365 文本 证据可信度
+									366 文本 未知 / 待核实
+									367 文本 尚无可核对的来源事实
+									368 container
+										369 文本 evidence待核实
+									370 container
+										371 图像
+										372 文本 本次发现与来源（0）
+								373 container
+									374 标题 Synthetic Freight Forwarder 查看证据与联系人, Value: 2
+										375 标题 Synthetic Freight Forwarder, Value: 2
+											376 文本 Synthetic Freight Forwarder
+										377 按钮 查看证据与联系人
+									378 文本 已排除
+									379 文本 公司 #3 · 研究前 v1 → 结果 v1
+									380 文本 已排除：货代或报关行，不能当作采购客户
+									381 文本 尝试网页 0；来源与研究上下文未变化而跳过重复调用 0 页。
+									382 标题 关键词与参数的实际筛选结果, Value: 2
+										383 标题 关键词与参数的实际筛选结果, Value: 2
+											384 文本 关键词与参数的实际筛选结果
+									385 container
+										386 文本 已排除 · 不应联系
+									387 文本 有来源证据完整度 0%
+									388 文本 按已录入资料逐项匹配。AI 推断不会替换严格参数的记录值，三项研判评分也不能覆盖未匹配或未知的条件。
+									389 文本 已执行：排除状态、买方身份、禁止联系、不适合本项目的业务事实、必须全部包含、国家 / 地区
+									390 container
+										391 文本 逐项条件与来源（1）
+									392 标题 食品业务匹配, Value: 2
+										393 标题 食品业务匹配, Value: 2
+											394 文本 食品业务匹配
+									395 文本 未知 / 待核实
+									396 文本 缺少有来源的餐饮业务证据
+									397 container
+										398 文本 客户类型待核实
+									399 标题 采购信号, Value: 2
+										400 标题 采购信号, Value: 2
+											401 文本 采购信号
+									402 文本 未知 / 待核实
+									403 文本 缺少相关产品采购证据
+									404 container
+										405 文本 产品待核实
+									406 container
+										407 文本 shipment_count待核实
+									408 标题 证据可信度, Value: 2
+										409 标题 证据可信度, Value: 2
+											410 文本 证据可信度
+									411 文本 未知 / 待核实
+									412 文本 尚无可核对的来源事实
+									413 container
+										414 文本 evidence待核实
+									415 container
+										416 图像
+										417 文本 本次发现与来源（0）
+						418 container 本机合成验收
+							419 文本 本机合成验收 · 隔离数据库 · 不发送邮件
+			420

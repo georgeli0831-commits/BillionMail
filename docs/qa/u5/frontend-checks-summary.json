@@ -1,0 +1,45 @@
+{
+  "node": "v24.14.1",
+  "checks": [
+    {
+      "check": "frontend-tests",
+      "exit": 0,
+      "seconds": 0.65
+    },
+    {
+      "check": "frontend-eslint",
+      "exit": 0,
+      "seconds": 1.28
+    },
+    {
+      "check": "frontend-typecheck",
+      "exit": 2,
+      "seconds": 2.66
+    },
+    {
+      "check": "frontend-format",
+      "exit": 0,
+      "seconds": 0.85
+    }
+  ],
+  "qa_summary": [
+    "\u2139 tests 78",
+    "\u2139 pass 78",
+    "\u2139 fail 0",
+    "\u2139 skipped 0"
+  ],
+  "typecheck_diagnostic_count": 7,
+  "typecheck_diagnostics": [
+    "src/components/utils/message/index.tsx(151,7): error TS2322: Type '{ onClick: () => void; }' is not assignable to type 'IntrinsicAttributes & Partial<{}> & Omit<object & VNodeProps & AllowedComponentProps & ComponentCustomProps, never>'.",
+    "src/features/EmailEditor/components/style/useNormalForm.tsx(66,56): error TS2322: Type '{ \"v-model:value\": unknown; label: string | undefined; }' is not assignable to type 'IntrinsicAttributes & Partial<{}> & Omit<object & VNodeProps & AllowedComponentProps & ComponentCustomProps, never>'.",
+    "src/features/EmailEditor/components/style/useNormalForm.tsx(70,58): error TS2322: Type '{ \"v-model:value\": unknown; label: string | undefined; }' is not assignable to type 'IntrinsicAttributes & Partial<{}> & Omit<object & VNodeProps & AllowedComponentProps & ComponentCustomProps, never>'.",
+    "src/features/EmailEditor/components/style/useNormalForm.tsx(72,57): error TS2322: Type '{ \"v-model:value\": unknown; label: string | undefined; }' is not assignable to type 'IntrinsicAttributes & Partial<{}> & Omit<object & VNodeProps & AllowedComponentProps & ComponentCustomProps, never>'.",
+    "src/features/EmailEditor/components/style/useNormalForm.tsx(90,60): error TS2322: Type '{ \"v-model:value\": unknown; label: string | undefined; }' is not assignable to type 'IntrinsicAttributes & Partial<{}> & Omit<object & VNodeProps & AllowedComponentProps & ComponentCustomProps, never>'.",
+    "src/hooks/modal/useModal.tsx(62,6): error TS2322: Type '{ \"v-slots\": Readonly<InternalSlots>; onCancel: (() => void) | undefined; onConfirm: (() => void | Promise<unknown>) | undefined; \"onUpdate:show\": (val: any) => void; show: boolean; }' is not assignable to type 'IntrinsicAttributes & Partial<{}> & Omit<object & VNodeProps & AllowedComponentProps & ComponentCustomProps, never>'.",
+    "src/hooks/modal/useModal.tsx(64,21): error TS7006: Parameter 'val' implicitly has an 'any' type."
+  ],
+  "w1_excluded": true,
+  "typecheck_equals_u3b_baseline_exactly": true,
+  "typecheck_baseline": "artifacts/u3b-validation/frontend-typecheck.log",
+  "source_head": "c270c31dd6ec9aa61381ada596b08ad14114b3e4"
+}

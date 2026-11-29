@@ -1,5 +1,25 @@
 # Downstream change notices
 
+## 2026-11-30 — Bounded AI customer assessment
+
+- Add a Chinese customer-assessment tab and company-detail entry in the original
+  console. Preserve its navigation and original Drag / AI / HTML email editors.
+- Share keyword/filter evaluation with U3b, keeping strict conditions separate
+  from three cited assessment dimensions. Unknown identity is never promoted to
+  a buyer score by AI inference.
+- Add default-off, durable research jobs using existing supplier/model settings,
+  guarded direct HTTPS, source quotations, explicit budgets and actual context
+  cancellation. No cloud fallback, automatic approval or sending is added.
+- Add five explicitly granted MCP actions through the same Go services and live
+  permissions. Source writes recheck switches, strategy, cancellation and actor
+  authority in their audit transaction; old tokens gain no scopes.
+- Restore the original icon/layout CSS after an isolated dependency-link build
+  regression; add a 98-selector emitted-style smoke and Chinese finding labels.
+- Keep original license/copyright/source notices and the owner's authorized
+  OK Whip branding. WhatsApp is a separate delivery. Real provider, production
+  and actual dual-desktop acceptance remain separately documented.
+- See `docs/okwhip/SOURCING-AI.md` and `U5-VALIDATION.md` for scope and evidence.
+
 ## 2026-11-30 — Keyword prospecting and owner branding
 
 - Add an AI Center entry in the original Chinese console with versioned,
