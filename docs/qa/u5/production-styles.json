@@ -27,5 +27,6 @@
   },
   "root_cause": "Whole-directory node_modules symlink changed the realpath of unplugin virtual uno.css, so the virtual-module prefix did not match and emitted CSS was empty.",
   "repair": "Real node_modules directory with individually linked dependencies; local .virtual and .cache. Original rsbuild and uno configuration unchanged.",
-  "initial_bad_assets_published": false
+  "initial_bad_build_deployed": false,
+  "pr_tip_and_final_image_use_repaired_assets": true
 }

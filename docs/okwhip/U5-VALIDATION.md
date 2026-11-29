@@ -38,7 +38,7 @@ The normal build used `rsbuild.config.ts` and the approved `https://okwhipwholes
 
 ### Emitted-style regression and repair
 
-The first isolated build returned success but emitted no UnoCSS icon or layout rules. Its whole-directory `node_modules` symlink made Rspack resolve the virtual `uno.css` module under the shared dependency directory, so unplugin's virtual-module prefix no longer matched. Those defective assets and their image were not published.
+The first isolated build returned success but emitted no UnoCSS icon or layout rules. Its whole-directory `node_modules` symlink made Rspack resolve the virtual `uno.css` module under the shared dependency directory, so unplugin's virtual-module prefix no longer matched. The first output was superseded before the Ready PR; the PR tip and final image contain the repaired assets. No defective build was deployed.
 
 The repaired build uses a real local `node_modules` directory with individual dependency links, and local `.virtual`/`.cache` directories. Original `rsbuild.config.ts`, `uno.config.ts`, dependencies and design rules are unchanged. Both final normal and preview builds contain all **94 original icon selectors**, including **27 MDI selectors**, and pass all **98 required icon/layout selector checks**. The actual defective first build fails the new smoke with all 98 missing. Receipt: `production-styles.json`.
 
