@@ -3,11 +3,18 @@
 	<n-alert v-if="entryLoading" type="info" class="mb-16px"
 		>正在核对候选公司与策略，不会自动启动研究。</n-alert
 	>
-	<n-card title="客户研判" class="mb-16px">
+	<n-alert v-if="entryNotice" type="warning" class="mb-16px">{{ entryNotice }}</n-alert>
+	<n-card
+		:title="targetChannel === 'whatsapp' ? 'AI 补充 WhatsApp 公开资料' : '客户研判'"
+		class="mb-16px">
 		<p>
 			选择导入池中的公司，用已有证据做规则筛选，或让 AI
 			从公开网页补充缺失资料并列出依据。此页不会自动批准客户或发送邮件。
 		</p>
+		<n-alert v-if="targetChannel === 'whatsapp'" type="info" class="mb-16px"
+			>本次目标为 WhatsApp 公开资料补充。号码与链接均保持未平台核验 /
+			许可未知，不自动创建人工身份，不发送消息。</n-alert
+		>
 		<n-form label-placement="top">
 			<n-form-item label="开发策略与版本"
 				><versioned-strategy v-model="strategy" :disabled="state.busy || entryLoading"
@@ -103,23 +110,43 @@
 		:busy="state.busy"
 		:polling="state.polling"
 		@cancel="cancel" />
-	<results v-if="state.result" :companies="state.result.companies" @changed="changed = true" />
+	<n-alert
+		v-if="state.run && (state.run.target_channel || 'email') !== targetChannel"
+		type="warning"
+		class="mb-16px"
+		>当前读取的历史任务目标与此表单不同，请按任务保存结果核对；读取不会启动新任务。</n-alert
+	>
+	<results
+		v-if="state.result"
+		:companies="state.result.companies"
+		:text-only-whats-app-links="protectWhatsAppLinks"
+		@changed="changed = true" />
 </template>
 <script setup lang="ts">
 import type { Strategy, Company } from '@/types/sourcing'
-import type { AIMode, AIStatus, AIModelChoice } from '@/types/sourcing-ai'
+import type {
+	AIMode,
+	AIStatus,
+	AIModelChoice,
+	AITargetChannel,
+	AIPreselection,
+} from '@/types/sourcing-ai'
 import FiltersEditor from '@/views/outreach/sourcing/FiltersEditor.vue'
 import { defaultFilters } from '@/views/outreach/sourcing/state'
 import { assessmentSnapshot, copyFilters, terminalStatuses } from './state'
 import { useAssessmentRun } from './use-run'
 import { getCompany, getStrategy } from '@/api/modules/sourcing'
-import { resolveAssessmentEntry } from './entry'
+import { resolveAssessmentEntry, resolveAssessmentPreselection } from './entry'
 import VersionedStrategy from './VersionedStrategy.vue'
 import CompanyPicker from './CompanyPicker.vue'
 import ModelStatus from './ModelStatus.vue'
 import SourceInputs from './SourceInputs.vue'
 import RunSummary from './RunSummary.vue'
 import Results from './Results.vue'
+const props = withDefaults(
+	defineProps<{ targetChannel?: AITargetChannel; preselection?: AIPreselection }>(),
+	{ targetChannel: 'email' }
+)
 const strategy = ref<Strategy | null>(null),
 	mode = ref<AIMode>('screen'),
 	companies = ref<Company[]>([]),
@@ -131,27 +158,47 @@ const strategy = ref<Strategy | null>(null),
 	validationError = ref(''),
 	changed = ref(false)
 const { state, start, load, cancel } = useAssessmentRun()
+const protectWhatsAppLinks = computed(
+	() =>
+		props.targetChannel === 'whatsapp' ||
+		state.value.run?.target_channel === 'whatsapp' ||
+		state.value.result?.run.target_channel === 'whatsapp'
+)
 const route = useRoute(),
 	entryLoading = ref(false),
-	entryError = ref('')
+	entryError = ref(''),
+	entryNotice = ref('')
 let entryGeneration = 0
 watch(
-	() => [route.query.company_id, route.query.strategy_id],
-	async ([companyID, strategyID]) => {
+	() => ({
+		preselection: props.preselection,
+		companyID: route.query.company_id,
+		strategyID: route.query.strategy_id,
+	}),
+	async ({ preselection, companyID, strategyID }) => {
 		const ticket = ++entryGeneration
-		if (companyID === undefined) {
+		if (!preselection && companyID === undefined) {
 			entryLoading.value = false
 			entryError.value = ''
 			return
 		}
 		entryLoading.value = true
 		entryError.value = ''
+		entryNotice.value = ''
+		strategy.value = null
+		companies.value = []
+		urls.value = {}
 		try {
-			const entry = await resolveAssessmentEntry(companyID, strategyID, {
+			const api = {
 				company: getCompany,
 				strategy: getStrategy,
-			})
+			}
+			const entry = preselection
+				? await resolveAssessmentPreselection(preselection, api)
+				: await resolveAssessmentEntry(companyID, strategyID, api)
 			if (ticket !== entryGeneration) return
+			if ('companyChanged' in entry && entry.companyChanged)
+				entryNotice.value = '公司资料已较筛选快照变化。表单已读取当前资料，请在启动前重新核对来源。'
 			strategy.value = entry.strategy
 			await nextTick()
 			if (ticket !== entryGeneration) return
@@ -174,6 +221,7 @@ const canStart = computed(
 	() =>
 		!state.value.busy &&
 		!entryLoading.value &&
+		!entryError.value &&
 		(!state.value.run || terminalStatuses.has(state.value.run.status)) &&
 		!!strategy.value &&
 		companies.value.length > 0 &&
@@ -185,6 +233,10 @@ const canStart = computed(
 				strategy.value.config.max_tokens >= 1024))
 )
 watch(strategy, value => {
+	if (!entryLoading.value) {
+		entryError.value = ''
+		entryNotice.value = ''
+	}
 	companies.value = []
 	urls.value = {}
 	validationError.value = ''
@@ -209,7 +261,8 @@ async function submit() {
 			companies.value.map(item => item.id),
 			mode.value,
 			model.value,
-			urls.value
+			urls.value,
+			props.targetChannel
 		)
 		await start(input)
 	} catch {

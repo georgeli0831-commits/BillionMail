@@ -24,7 +24,11 @@
 		<n-empty
 			v-if="!condition.evidence.length"
 			size="small"
-			description="暂无对应来源，保留为待核实信息" />
+			:description="
+				condition.evidence_status === 'recorded'
+					? '依据运行时保存的系统记录；具体引用与原值见联系方式及人工身份快照'
+					: '暂无对应来源，保留为待核实信息'
+			" />
 		<div
 			v-for="(source, sourceIndex) in condition.evidence"
 			:key="sourceIndex"

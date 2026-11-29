@@ -1,4 +1,4 @@
-import type { AIStartInput, AIMode, AIModelChoice } from '@/types/sourcing-ai'
+import type { AIStartInput, AIMode, AIModelChoice, AITargetChannel } from '@/types/sourcing-ai'
 import type { Strategy, SourcingFilters } from '@/types/sourcing'
 
 export const MAX_COMPANIES = 50
@@ -28,6 +28,8 @@ export const aiStatusLabel: Record<string, string> = {
 	unknown: '待核实',
 }
 export const findingLabel: Record<string, string> = {
+	phone: '公开国际电话（不等于 WhatsApp 账号）',
+	whatsapp_url: '公开 WhatsApp 链接（未平台核验 / 许可未知）',
 	company_type: '客户类型',
 	entity_role: '企业身份',
 	industry: '行业',
@@ -72,8 +74,10 @@ export function assessmentSnapshot(
 	ids: number[],
 	mode: AIMode,
 	model: AIModelChoice | null,
-	urls: Record<number, string>
+	urls: Record<number, string>,
+	targetChannel: AITargetChannel = 'email'
 ): AIStartInput {
+	if (targetChannel !== 'email' && targetChannel !== 'whatsapp') throw new Error('target-channel')
 	if (
 		!ids.length ||
 		ids.length > Math.min(MAX_COMPANIES, strategy.config.max_companies) ||
@@ -87,6 +91,7 @@ export function assessmentSnapshot(
 	)
 		throw new Error('model')
 	return {
+		...(targetChannel === 'whatsapp' ? { target_channel: 'whatsapp' as const } : {}),
 		strategy_id: strategy.id,
 		strategy_version: strategy.version,
 		company_ids: [...ids],

@@ -17,6 +17,9 @@ func (s *Store) saveResult(ctx context.Context, j job, result CompanyResult) err
 		return ErrInvalid
 	}
 	return s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := s.authorizeTarget(ctx, j.Principal, actionStart, j.Input.TargetChannel); err != nil {
+			return err
+		}
 		row, err := tx.GetOne(`SELECT * FROM okwhip_sourcing_ai_runs WHERE id=? FOR UPDATE`, j.Run.ID)
 		if err != nil {
 			return err
@@ -76,7 +79,7 @@ func (s *Store) stepActor(j job, companyID int64, step string, input any) sourci
 		if j.Input.Mode == "research" && !ResearchEnabled() {
 			return ErrNotConfigured
 		}
-		if err := s.authorizeRun(ctx, j.Principal, actionStart); err != nil {
+		if err := s.authorizeTarget(ctx, j.Principal, actionStart, j.Input.TargetChannel); err != nil {
 			return err
 		}
 		strategy, err := tx.GetOne(`SELECT status FROM okwhip_sourcing_strategies WHERE id=? FOR SHARE`, j.Run.StrategyID)
@@ -112,10 +115,14 @@ func cacheContext(j job) string {
 		Strategy        int64
 		Version         int
 		Supplier, Model string
+		Target          string `json:",omitempty"`
 		Required        []string
-	}{j.Strategy.ID, j.Strategy.Version, j.Input.SupplierName, j.Input.ModelID, j.Strategy.Config.RequiredFields})
+	}{j.Strategy.ID, j.Strategy.Version, j.Input.SupplierName, j.Input.ModelID, j.Input.TargetChannel, requiredFields(j)})
 }
 func (s *Store) saveCache(ctx context.Context, j job, companyID int64, url, contentHash string, at int64) error {
+	if err := s.authorizeTarget(ctx, j.Principal, actionStart, j.Input.TargetChannel); err != nil {
+		return err
+	}
 	now := time.Now().Unix()
 	_, err := s.DB.Exec(ctx, `INSERT INTO okwhip_sourcing_ai_page_cache(company_id,url_hash,content_hash,context_hash,retrieved_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(company_id,url_hash) DO UPDATE SET content_hash=EXCLUDED.content_hash,context_hash=EXCLUDED.context_hash,retrieved_at=EXCLUDED.retrieved_at,updated_at=EXCLUDED.updated_at`, companyID, hash(url), contentHash, cacheContext(j), at, now, now)
 	return err

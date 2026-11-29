@@ -112,6 +112,7 @@ export const conditionLabels: Record<string, string> = {
 	unsupported: '此来源不支持，未筛选',
 }
 export const evidenceLabels: Record<string, string> = {
+	recorded: '有系统快照记录，未独立核验',
 	cited: '有记录来源，尚未独立核验',
 	uncited: '缺少字段证据',
 	unknown: '来源未知',

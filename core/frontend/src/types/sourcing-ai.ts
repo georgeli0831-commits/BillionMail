@@ -2,6 +2,13 @@ import type { SourcingFilters } from './sourcing'
 import type { SearchCondition } from './sourcing-search'
 
 export type AIMode = 'research' | 'screen'
+export type AITargetChannel = 'email' | 'whatsapp'
+export interface AIPreselection {
+	company_id: number
+	company_version: number
+	strategy_id: number
+	strategy_version: number
+}
 export interface AIStartInput {
 	strategy_id: number
 	strategy_version: number
@@ -11,6 +18,7 @@ export interface AIStartInput {
 	supplier_name: string
 	model_id: string
 	urls: { company_id: number; urls: string[] }[]
+	target_channel?: AITargetChannel
 }
 export interface AIModelChoice {
 	supplier_name: string
@@ -41,6 +49,7 @@ export interface AIBudget {
 	usage_uncertain: boolean
 }
 export interface AIRun {
+	target_channel?: AITargetChannel
 	id: string
 	version: number
 	strategy_id: number

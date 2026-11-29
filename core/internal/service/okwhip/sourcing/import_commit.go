@@ -22,7 +22,7 @@ func importBatchTx(tx gdb.TX, input ImportInput, source, hash string) (int64, er
 func importEvidenceTx(tx gdb.TX, companyID, batchID int64, row parsedImportRow, input ImportInput) error {
 	fields := make([]string, 0, len(row.Values))
 	for field, value := range row.Values {
-		if value != "" {
+		if value != "" && field != "phone_source_url" && field != "whatsapp_source_url" {
 			fields = append(fields, field)
 		}
 	}
@@ -41,6 +41,12 @@ func importEvidenceTx(tx gdb.TX, companyID, batchID int64, row parsedImportRow, 
 			excerpt = excerpt[:1000]
 		}
 		evidence := EvidenceInput{Field: field, Value: value, Kind: kind, ImportBatchID: batchID, ImportRow: row.Number, RetrievedAt: input.RetrievedAt, Excerpt: string(excerpt), Label: "fact", BasisEvidenceIDs: []int64{}}
+		if field == "phone" {
+			evidence.SourceURL = row.Values["phone_source_url"]
+		}
+		if field == "whatsapp_url" {
+			evidence.SourceURL = row.Values["whatsapp_source_url"]
+		}
 		values = append(values, `(?,CAST(? AS JSONB),?,?)`)
 		now := time.Now().Unix()
 		args = append(args, companyID, marshal(evidence), now, now)

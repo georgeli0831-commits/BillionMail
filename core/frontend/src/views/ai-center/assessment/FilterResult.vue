@@ -29,7 +29,11 @@
 		>
 		<n-collapse
 			><n-collapse-item :title="`逐项条件与来源（${result.conditions.length}）`" name="conditions">
-				<condition-evidence :conditions="result.conditions" /> </n-collapse-item
+				<channel-conditions
+					v-if="textOnlyWhatsAppLinks"
+					:conditions="result.conditions" /><condition-evidence
+					v-else
+					:conditions="result.conditions" /> </n-collapse-item
 		></n-collapse>
 	</n-card>
 </template>
@@ -37,7 +41,10 @@
 import type { AIFilterResult } from '@/types/sourcing-ai'
 import ConditionEvidence from '../research/ConditionEvidence.vue'
 import { fieldLabel } from '../research/state'
-defineProps<{ result: AIFilterResult }>()
+import ChannelConditions from '@/views/whatsapp/acquisition/Conditions.vue'
+withDefaults(defineProps<{ result: AIFilterResult; textOnlyWhatsAppLinks?: boolean }>(), {
+	textOnlyWhatsAppLinks: false,
+})
 const labels: Record<string, string> = {
 	matched: '严格条件匹配 · 仍需审核',
 	unknown: '待核实 · 尚未证实匹配',

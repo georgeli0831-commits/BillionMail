@@ -14,6 +14,7 @@ import (
 	"billionmail-core/internal/controller/mail_boxes"
 	"billionmail-core/internal/controller/mail_services"
 	okwhipController "billionmail-core/internal/controller/okwhip"
+	"billionmail-core/internal/controller/okwhip_acquisition"
 	"billionmail-core/internal/controller/okwhip_agent"
 	"billionmail-core/internal/controller/okwhip_ai"
 	"billionmail-core/internal/controller/okwhip_search"
@@ -59,6 +60,9 @@ func Controllers() []interface{} {
 	}
 	if authz.WhatsAppAvailable() {
 		controllers = append(controllers, okwhip_whatsapp.NewV1())
+	}
+	if authz.WhatsAppAcquisitionAvailable() {
+		controllers = append(controllers, okwhip_acquisition.NewV1())
 	}
 	return controllers
 }

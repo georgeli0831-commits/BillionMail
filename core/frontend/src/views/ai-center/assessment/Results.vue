@@ -43,7 +43,9 @@
 					? '已知条件不匹配，已跳过网页研究，未消耗网页或模型额度。'
 					: '研究过程中发现条件不匹配，已停止后续研究；此前尝试仍计入任务额度。'
 			}}</n-alert>
-			<filter-result :result="item.filter_result" />
+			<filter-result
+				:result="item.filter_result"
+				:text-only-whats-app-links="textOnlyWhatsAppLinks" />
 			<n-divider>三项独立研判维度</n-divider>
 			<div class="score-grid">
 				<score-card title="食品业务匹配" :score="item.screening.food_fit" />
@@ -73,14 +75,31 @@
 							}}</n-tag></n-space
 						>
 						<p>{{ finding.value || '未知' }}</p>
+						<n-space
+							v-if="textOnlyWhatsAppLinks && ['phone', 'whatsapp_url'].includes(finding.field)"
+							><n-tag type="warning">未平台核验 · WhatsApp 许可未知</n-tag
+							><n-button @click="copy(finding.value)">复制资料原值</n-button></n-space
+						>
 						<blockquote v-if="finding.quote" class="finding-quote">{{ finding.quote }}</blockquote>
 						<a
-							v-if="safeSource(finding.source_url)"
+							v-if="
+								safeSource(finding.source_url) &&
+								(!textOnlyWhatsAppLinks || sourceReferenceURL(finding.source_url))
+							"
 							:href="safeSource(finding.source_url)"
 							target="_blank"
 							rel="noopener noreferrer"
 							>查看原文来源</a
 						>
+						<p
+							v-if="
+								textOnlyWhatsAppLinks &&
+								finding.source_url &&
+								!sourceReferenceURL(finding.source_url)
+							"
+							class="break-all">
+							原始引用地址（仅文本）：{{ finding.source_url }}
+						</p>
 						<p>
 							检索时间：{{ timeText(finding.retrieved_at) }} · 证据 #{{
 								finding.evidence_id || '未写入'
@@ -93,10 +112,12 @@
 			>
 		</n-card>
 	</n-card>
+	<p v-if="copyResult" role="status">{{ copyResult }}</p>
 	<company-detail
 		:id="selectedID"
 		v-model:show="showDetail"
 		:strategies="[]"
+		:text-only-whats-app-links="textOnlyWhatsAppLinks"
 		@changed="emit('changed')" />
 </template>
 <script setup lang="ts">
@@ -106,7 +127,19 @@ import { safeSource, timeText } from '@/views/outreach/sourcing/state'
 import { aiStatusLabel, findingLabel } from './state'
 import ScoreCard from './ScoreCard.vue'
 import FilterResult from './FilterResult.vue'
-defineProps<{ companies: AICompanyResult[] }>()
+import { sourceReferenceURL } from '@/views/whatsapp/acquisition/filter-state'
+withDefaults(defineProps<{ companies: AICompanyResult[]; textOnlyWhatsAppLinks?: boolean }>(), {
+	textOnlyWhatsAppLinks: false,
+})
+const copyResult = ref('')
+async function copy(value: string) {
+	try {
+		await navigator.clipboard.writeText(value)
+		copyResult.value = '已复制资料原值，未创建身份或取得许可。'
+	} catch {
+		copyResult.value = '复制失败，可手动选择纯文本复制。'
+	}
+}
 const emit = defineEmits<{ changed: [] }>()
 const selectedID = ref(0),
 	showDetail = ref(false)

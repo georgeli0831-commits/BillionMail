@@ -12,7 +12,7 @@ func (s *Store) alive(ctx context.Context, j job) error {
 	if j.Input.Mode == "research" && !ResearchEnabled() {
 		return ErrNotConfigured
 	}
-	if err := s.authorizeRun(ctx, j.Principal, actionStart); err != nil {
+	if err := s.authorizeTarget(ctx, j.Principal, actionStart, j.Input.TargetChannel); err != nil {
 		return err
 	}
 	row, err := s.DB.GetOne(ctx, `SELECT status,cancel_requested,worker_id FROM okwhip_sourcing_ai_runs WHERE id=?`, j.Run.ID)

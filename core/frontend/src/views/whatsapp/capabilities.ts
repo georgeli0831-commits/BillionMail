@@ -9,3 +9,12 @@ export function whatsappCapability(data: unknown): boolean {
 		data.okwhip_u1_enabled === true
 	)
 }
+export function whatsappAcquisitionCapability(data: unknown): boolean {
+	return (
+		whatsappCapability(data) &&
+		typeof data === 'object' &&
+		data !== null &&
+		'okwhip_w2_enabled' in data &&
+		data.okwhip_w2_enabled === true
+	)
+}

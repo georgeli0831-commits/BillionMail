@@ -25,6 +25,7 @@ type StartInput struct {
 	SupplierName    string           `json:"supplier_name"`
 	ModelID         string           `json:"model_id"`
 	URLs            []CompanyURLs    `json:"urls"`
+	TargetChannel   string           `json:"target_channel,omitempty"`
 }
 type ModelChoice struct {
 	SupplierName string `json:"supplier_name"`
@@ -61,6 +62,7 @@ type Run struct {
 	StrategyVersion int              `json:"strategy_version"`
 	Filters         sourcing.Filters `json:"filters"`
 	Mode            string           `json:"mode"`
+	TargetChannel   string           `json:"target_channel,omitempty"`
 	ExecutionMode   string           `json:"execution_mode"`
 	SupplierName    string           `json:"supplier_name"`
 	ModelID         string           `json:"model_id"`

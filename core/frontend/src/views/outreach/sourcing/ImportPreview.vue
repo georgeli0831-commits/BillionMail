@@ -54,7 +54,8 @@ const columns: DataTableColumns<ImportPreview['samples'][number]> = [
 	},
 ]
 const errorLabel: Record<string, string> = {
-	invalid_row_fields: '公司字段、邮箱或来源格式无效，请检查映射和规范代码',
+	invalid_row_fields:
+		'公司、邮箱、电话、WhatsApp 链接或来源格式无效，请检查映射。电话须有显式国际码，WhatsApp 须为官方 HTTPS 链接；来源网址须为 HTTPS 且对应值非空。不要推断缺失国际码，可先取消电话列映射保留公司资料。',
 	invalid_company: '公司字段无效',
 	invalid_email: '邮箱格式无效',
 	invalid_source: '来源格式无效',

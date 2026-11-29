@@ -16,7 +16,11 @@ func unknownFilters() FilterResult {
 // the strict filter decision. Unknown remains eligible for bounded research.
 func updateEvaluation(detail sourcing.CompanyDetail, j job, result *CompanyResult) (bool, error) {
 	result.Screening = Screen(detail, j.Strategy)
-	hit, applied, unsupported, err := sourcingsearch.EvaluateCompany(detail, j.Input.Filters, j.Strategy.Config.RequiredFields)
+	evaluate := sourcingsearch.EvaluateCompany
+	if j.Input.TargetChannel == targetWhatsApp {
+		evaluate = sourcingsearch.EvaluateWhatsAppCompany
+	}
+	hit, applied, unsupported, err := evaluate(detail, j.Input.Filters, j.Strategy.Config.RequiredFields)
 	if err != nil {
 		return false, err
 	}

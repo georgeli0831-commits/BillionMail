@@ -8,6 +8,7 @@
 				run.execution_mode === 'rules_only' ? '本地规则筛选 · 无模型调用' : 'AI 网页研究'
 			}}</n-tag>
 			<span>策略 #{{ run.strategy_id }} · v{{ run.strategy_version }}</span>
+			<n-tag v-if="run.target_channel === 'whatsapp'">目标：WhatsApp 公开资料（未平台核验）</n-tag>
 		</n-space>
 		<p class="break-all">任务编号：{{ run.id }} · 版本 {{ run.version }}</p>
 		<n-progress type="line" :percentage="percent" :show-indicator="false" />

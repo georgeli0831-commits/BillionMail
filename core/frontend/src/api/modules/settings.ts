@@ -1,10 +1,11 @@
 import { instance } from '@/api'
 import i18n from '@/i18n'
+import type { SettingsVersion } from '@/types/settings-version'
 
 const { t } = i18n.global
 
 export const getVersionInfo = () => {
-	return instance.get('/settings/get_version')
+	return instance.get<SettingsVersion, SettingsVersion>('/settings/get_version')
 }
 
 export const getServiceList = () => {

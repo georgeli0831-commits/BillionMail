@@ -8,7 +8,7 @@
 				<n-flex class="mb-16px"
 					><n-button :loading="loading" @click="load">刷新</n-button
 					><n-button v-if="detail" :disabled="saving" @click="editing = true">修改公司信息</n-button
-					><n-button v-if="detail && aiCenter.aiEnabled" :disabled="saving" @click="openAssessment"
+					><n-button v-if="detail && aiCenter.aiEnabled && !textOnlyWhatsAppLinks" :disabled="saving" @click="openAssessment"
 						>客户研判</n-button
 					><n-tag v-if="detail"
 						>{{ statusLabel[detail.company.status] }} · v{{ detail.company.version }}</n-tag
@@ -18,7 +18,7 @@
 					<company-information :company="detail.company" :strategy="enteredStrategy" />
 					<n-tabs type="line" animated>
 						<n-tab-pane name="evidence" tab="事实与证据">
-							<evidence-list :evidence="detail.evidence" />
+							<evidence-list :evidence="detail.evidence" :text-only-whats-app-links="textOnlyWhatsAppLinks" />
 							<n-divider>补充证据</n-divider
 							><evidence-form
 								:company-id="id"
@@ -48,12 +48,13 @@
 									}}
 								</p>
 								<a
-									v-if="safeSource(contact.email_source_url)"
+									v-if="safeSource(contact.email_source_url) && (!textOnlyWhatsAppLinks || sourceReferenceURL(contact.email_source_url))"
 									:href="safeSource(contact.email_source_url)"
 									target="_blank"
 									rel="noopener noreferrer"
 									>邮箱来源</a
 								>
+								<span v-else-if="textOnlyWhatsAppLinks && contact.email_source_url">来源地址（仅文本）：{{ contact.email_source_url }}</span>
 								<p>
 									验证来源：{{ contact.checker || '未提供' }} · {{ timeText(contact.checked_at) }}
 								</p>
@@ -156,6 +157,7 @@
 <script setup lang="ts">
 import type { CompanyDetail, Strategy } from '@/types/sourcing'
 import useAICenterStore from '@/store/modules/ai-center'
+import { sourceReferenceURL } from '@/views/whatsapp/acquisition/filter-state'
 import { getCompany, getStrategy, approveCompany, excludeCompany } from '@/api/modules/sourcing'
 import {
 	roleOptions,
@@ -182,7 +184,7 @@ function openAssessment() {
 		query: { company_id: detail.value.company.id, strategy_id: detail.value.company.strategy_id },
 	})
 }
-const props = defineProps<{ id: number; strategies: Strategy[] }>(),
+const props = defineProps<{ id: number; strategies: Strategy[]; textOnlyWhatsAppLinks?: boolean }>(),
 	show = defineModel<boolean>('show', { default: false }),
 	emit = defineEmits<{ changed: [] }>()
 const detail = ref<CompanyDetail | null>(null),

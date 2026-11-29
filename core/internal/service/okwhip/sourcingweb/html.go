@@ -1,6 +1,7 @@
 package sourcingweb
 
 import (
+	"billionmail-core/internal/service/okwhip/channelcontact/syntax"
 	"bytes"
 	"context"
 	"io"
@@ -10,8 +11,9 @@ import (
 )
 
 type openTag struct {
-	name   string
-	hidden bool
+	name         string
+	hidden       bool
+	whatsappHref string
 }
 
 func htmlText(ctx context.Context, body []byte) (string, error) {
@@ -19,6 +21,23 @@ func htmlText(ctx context.Context, body []byte) (string, error) {
 	stack := []openTag{}
 	hidden := 0
 	var out strings.Builder
+	links := map[string]bool{}
+	appendVisibleLink := func() {
+		for i := len(stack) - 1; i >= 0; i-- {
+			href := stack[i].whatsappHref
+			if href == "" {
+				continue
+			}
+			stack[i].whatsappHref = ""
+			if len(links) < 20 && !links[href] {
+				out.WriteByte(' ')
+				out.WriteString(href)
+				out.WriteByte(' ')
+				links[href] = true
+			}
+			return
+		}
+	}
 	for {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -34,6 +53,7 @@ func htmlText(ctx context.Context, body []byte) (string, error) {
 			token := tokens.Token()
 			name := strings.ToLower(token.Data)
 			blocked := blockedTag(name)
+			href := ""
 			for _, attribute := range token.Attr {
 				key, value := strings.ToLower(attribute.Key), strings.ToLower(strings.TrimSpace(attribute.Val))
 				if key == "hidden" || key == "aria-hidden" && value == "true" {
@@ -45,6 +65,11 @@ func htmlText(ctx context.Context, body []byte) (string, error) {
 						blocked = true
 					}
 				}
+				if name == "a" && key == "href" {
+					if _, err := syntax.ParseWhatsAppURL(attribute.Val); err == nil {
+						href = attribute.Val
+					}
+				}
 			}
 			// HTML self-closing syntax does not close ordinary non-void elements.
 			// Keeping them open also avoids exposing text from malformed hidden tags.
@@ -52,12 +77,15 @@ func htmlText(ctx context.Context, body []byte) (string, error) {
 				if len(stack) >= 512 {
 					return "", ErrContentType
 				}
-				stack = append(stack, openTag{name, blocked})
+				stack = append(stack, openTag{name: name, hidden: blocked, whatsappHref: href})
 				if blocked {
 					hidden++
 				}
 			}
 			if hidden == 0 {
+				if name == "img" && !blocked {
+					appendVisibleLink()
+				}
 				out.WriteByte(' ')
 			}
 		case html.EndTagToken:
@@ -78,7 +106,11 @@ func htmlText(ctx context.Context, body []byte) (string, error) {
 			}
 		case html.TextToken:
 			if hidden == 0 {
-				out.Write(tokens.Text())
+				text := tokens.Text()
+				if strings.TrimSpace(string(text)) != "" {
+					appendVisibleLink()
+				}
+				out.Write(text)
 				out.WriteByte(' ')
 			}
 		}

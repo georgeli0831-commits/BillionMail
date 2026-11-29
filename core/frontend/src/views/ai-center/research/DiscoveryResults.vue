@@ -53,13 +53,24 @@
 			description="本页没有可展示的 HTTPS 结果，可调整查询语句。" />
 		<n-list v-if="run.results.length" bordered>
 			<n-list-item v-for="item in run.results" :key="item.url">
-				<a :href="item.url" target="_blank" rel="noopener noreferrer">{{
-					item.title || item.url
-				}}</a>
+				<a
+					v-if="!textOnlyWhatsAppLinks || sourceReferenceURL(item.url)"
+					:href="item.url"
+					target="_blank"
+					rel="noopener noreferrer"
+					>{{ item.title || item.url }}</a
+				>
+				<strong v-else>{{ item.title || 'WhatsApp 链接资料（仅文本）' }}</strong>
 				<p class="break-all text-secondary">{{ item.url }}</p>
+				<n-button
+					v-if="textOnlyWhatsAppLinks && !sourceReferenceURL(item.url)"
+					@click="copy(item.url)"
+					>复制原值（不打开聊天）</n-button
+				>
 				<p>{{ item.description || '没有摘要' }}</p>
 			</n-list-item>
 		</n-list>
+		<p v-if="copyResult" role="status">{{ copyResult }}</p>
 		<n-flex justify="space-between" align="center" class="mt-16px">
 			<router-link to="/outreach/companies">核实公司及官网后，录入候选公司 →</router-link>
 			<n-button
@@ -79,7 +90,20 @@ import type { DiscoveryRun } from '@/types/sourcing-search'
 import { timeText } from '@/views/outreach/sourcing/state'
 import { fieldLabel } from './state'
 import FilterSnapshot from './FilterSnapshot.vue'
-const props = defineProps<{ run: DiscoveryRun; busy: boolean }>()
+import { sourceReferenceURL } from '@/views/whatsapp/acquisition/filter-state'
+const props = withDefaults(
+	defineProps<{ run: DiscoveryRun; busy: boolean; textOnlyWhatsAppLinks?: boolean }>(),
+	{ textOnlyWhatsAppLinks: false }
+)
+const copyResult = ref('')
+async function copy(value: string) {
+	try {
+		await navigator.clipboard.writeText(value)
+		copyResult.value = '已复制原值，不代表已取得联系许可。'
+	} catch {
+		copyResult.value = '复制失败，请手动选择纯文本复制。'
+	}
+}
 const emit = defineEmits<{ next: [offset: number] }>()
 const statusLabel: Record<string, string> = {
 	queued: '已排队',
