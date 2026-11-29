@@ -74,7 +74,7 @@ The Linux/arm64 build uses a clean `git archive` of the production source, not t
 - Built and extracted binary SHA256: `84d0ef8e445baf2023aad77859d8c252e464264b6bacc5451c250be41a31e458`
 - Source archive SHA256: `f71cdc2ac50864230f08b5a346482ac7d65f5144bcbb0de191fd688ac766ad0a`
 
-An unstarted container was used only to extract the binary, then removed. No mail entrypoint, SMTP stack, compose deployment or real messages were run. Receipts: `image-result.json`, `source-archive.json`.
+Unstarted containers were used only to extract files, then removed. The final image was addressed by its exact ID and all **276** files under `/opt/billionmail/core/public/dist` were extracted: every path and SHA256 equals the production manifest. The extracted CSS also passed the 98-selector smoke with all 94 original icons / 27 MDI classes. This confirms the corrected assets are actually in the final image, independently of the unchanged binary hash. No mail entrypoint, SMTP stack, compose deployment or real messages were run. Receipts: `image-result.json`, `image-assets-result.json`, `source-archive.json`.
 
 ## Acceptance boundaries
 

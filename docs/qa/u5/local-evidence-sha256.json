@@ -24,7 +24,8 @@
     "browser-assessment.jpg": "22797c2703e5ee2740562bd296ffd3a2497fea695e8eb5c0474922734a70d8a3",
     "browser-assessment-top.jpg": "3679699fd91803b9636a6c0c0b728bc58c563e8a81b63c0e36a00ba449af2211",
     "browser-assessment-styles-fixed.jpg": "a95b8560a822800b8995c1f39a3680dd26770a26c477de22ab00a6aaa2458f8a",
-    "browser-assessment-ax.txt": "511d0679307a96751813ee7d3afac3c281724617215ed9e2732a2fd97bc508ee"
+    "browser-assessment-ax.txt": "511d0679307a96751813ee7d3afac3c281724617215ed9e2732a2fd97bc508ee",
+    "image-assets-styles.log": "641ab5daf001ca491c84a985027a955fef84e6c354fe9c2c29176409736b5235"
   },
   "screenshots_local_only": "Original screenshots include browser tabs/bookmarks; retain locally and fingerprint here instead of publishing them."
 }
