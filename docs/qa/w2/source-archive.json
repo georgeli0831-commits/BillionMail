@@ -1,0 +1,13 @@
+{
+  "source_commit": "48de0d29aa65e6e2ab7ee2742895af0c826ba9fa",
+  "release_product_commit": "d90263d2be888ad2b556ab055aef5f6f021c1d18",
+  "release_core_mcp_dockerfiles_byte_identical_to_source": true,
+  "archive_sha256": "51e80e5696147d68a34ff9da4083c04feebdfc17d7ceeef048552c0f0b6afe3b",
+  "archive_bytes": 45987840,
+  "tracked_only": true,
+  "base_branch": "okwhip/main",
+  "base_commit": "c9415a395cd1db6cc958f84eccc26bee737bc492",
+  "production_files": 280,
+  "production_manifest_all_sha_equal": true,
+  "dependency_and_product_build_config_unchanged": true
+}

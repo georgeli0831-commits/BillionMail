@@ -1,0 +1,29 @@
+{
+  "production_files": 280,
+  "production_public_sha_equal": true,
+  "normal_styles": {
+    "css_files": 45,
+    "checked_selectors": 98,
+    "icon_selectors": 95,
+    "mdi_selectors": 28,
+    "missing_selectors": []
+  },
+  "preview_styles": {
+    "css_files": 45,
+    "checked_selectors": 98,
+    "icon_selectors": 95,
+    "mdi_selectors": 28,
+    "missing_selectors": []
+  },
+  "node": "24.14.1",
+  "qa_pass": 181,
+  "qa_fail": 0,
+  "qa_skipped": 0,
+  "changed_eslint_files": 52,
+  "eslint_exit": 0,
+  "standard_tsc_exit": 2,
+  "inherited_tsc_errors": 7,
+  "standard_tsc_byte_equal_to_w1_baseline": true,
+  "normal_and_preview_configuration": "original Rsbuild/UnoCSS unchanged; real top-level node_modules directory",
+  "qa_log_sha256": "604a1ae4300c4b6797302837831f676c7e1e1e6b52f70a61d8c7f0f6844b11b2"
+}

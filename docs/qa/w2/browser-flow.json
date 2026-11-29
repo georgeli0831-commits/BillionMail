@@ -1,0 +1,82 @@
+{
+  "source_commit": "48de0d29aa65e6e2ab7ee2742895af0c826ba9fa",
+  "browser": "fresh in-app tab 13, original Vue and real Go/JWT/isolated PostgreSQL",
+  "verified_at": "2026-11-29T18:20:20.224Z",
+  "menu_first": "WhatsApp",
+  "logo": "OK Whip",
+  "return_button": true,
+  "keyword": "bakery",
+  "country": "US",
+  "channel": "whatsapp_link",
+  "first_run": "55f07c6bdb7a95cdfe63d54dfbaf1f40",
+  "first_counts": {
+    "scanned": 3,
+    "matched": 1,
+    "unknown": 0,
+    "failed": 1,
+    "excluded": 1
+  },
+  "no_click_to_chat_links": true,
+  "ai_selection_did_not_start": true,
+  "ai_target": "whatsapp",
+  "ai_rule_run": "7e83bc5c679631ebf82571c4f9d2b3ba",
+  "ai_rule_status": "success, 1/1, v4",
+  "external_research_disabled": true,
+  "model_http_page_token_usage": 0,
+  "manual_transfer": {
+    "identity_id": 1,
+    "review_status": "pending_confirmation",
+    "consent_status": "unknown",
+    "official_window": "unknown"
+  },
+  "draft_saved_and_stayed_on_draft_tab": true,
+  "manual_followup_saved": true,
+  "old_snapshot_kept_zero_identity_and_tasks": true,
+  "linked_open_run": "4321d6e78150fadd0fe12fabc047e701",
+  "linked_open_counts": {
+    "identities": 1,
+    "open": 1,
+    "overdue": 0,
+    "done": 0
+  },
+  "country_CA_run": "54502cced3f494a865faa5cf619cbdfb",
+  "country_CA_counts": {
+    "matched": 0,
+    "unknown": 0,
+    "failed": 2,
+    "excluded": 1
+  },
+  "final_run": "f0acb7244e8a187fcf677942a8bccd99",
+  "public_status": {
+    "ai_research_enabled": false,
+    "ai_results": 1,
+    "ai_rules_runs": 1,
+    "companies": 3,
+    "desktop_clients_verified": false,
+    "mail_engine_running": false,
+    "original_contacts": 0,
+    "prospects": 0,
+    "ready": true,
+    "strategies": 1,
+    "synthetic": true,
+    "whatsapp_acquisition_runs": 5,
+    "whatsapp_acquisition_transfers": 1,
+    "whatsapp_drafts": 1,
+    "whatsapp_events": 3,
+    "whatsapp_identities": 1,
+    "whatsapp_provider_connected": false
+  },
+  "desktop_mcp_verified": false,
+  "real_provider_connected": false,
+  "paid_services_called": false,
+  "production_deployed": false,
+  "fixture_cleanup": {
+    "ready": false,
+    "test": "PASS",
+    "elapsed_seconds": 246.55,
+    "server_stopped": true,
+    "private_manifest_removed": true
+  },
+  "public_status_is_snapshot_at_capture": true,
+  "fixture_duration_seconds": 246.55
+}

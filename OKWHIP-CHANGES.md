@@ -1,5 +1,18 @@
 # Downstream change notices
 
+## 2026-11-30 — WhatsApp acquisition and focused research
+
+- Add keyword/parameter and channel-source/identity/follow-up screening inside the
+  original first-position WhatsApp workspace, with bounded immutable snapshots.
+- Extend imports with optional phone/WhatsApp/source declarations and shared AI
+  assessment with an explicit WhatsApp target, retaining original model settings.
+- Add owner-only pending manual-identity transfer with source provenance and three
+  explicit MCP query scopes. Keep unknown consent, independent channel policy,
+  current permission checks and text/copy-only WhatsApp references.
+- Preserve the original Chinese layout, owner branding, back navigation, email
+  modules/editors, license notices and default-off rollout. No provider connection,
+  sending or deployment is claimed. See `docs/okwhip/W2-VALIDATION.md`.
+
 ## 2026-11-30 — Manual WhatsApp workspace
 
 - Add the owner's first-position WhatsApp menu entry in the original Chinese

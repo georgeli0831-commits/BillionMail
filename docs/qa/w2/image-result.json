@@ -1,0 +1,11 @@
+{
+  "source_head": "48de0d29aa65e6e2ab7ee2742895af0c826ba9fa",
+  "source_clean_archive": true,
+  "image_tag": "billionmail-core:okwhip-w2-local-20261130",
+  "image_id": "sha256:a238344ec163136c0fae51585a2292c84e3318783f7cff8272e2cbd51db4c7c9",
+  "binary_sha256": "96cab6af70128dd38c044e9fe42d96ecb790629bace50240821635976e62971a",
+  "extracted_sha256": "96cab6af70128dd38c044e9fe42d96ecb790629bace50240821635976e62971a",
+  "dockerfile": "Dockerfiles/core/Dockerfile",
+  "image_started": false,
+  "scope": "original Dockerfile; no mail entrypoint/SMTP or deployment"
+}

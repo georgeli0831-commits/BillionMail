@@ -1,0 +1,1 @@
+{"engineering":true,"transports":["streamable-http","stdio"],"successful_ai_tools_per_client":5,"other_client_rejected":true,"missing_model_no_queue":true,"idempotent_retry":true,"queued_cancel":true,"desktop_clients_verified":false}
