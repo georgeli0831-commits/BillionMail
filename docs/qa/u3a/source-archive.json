@@ -1,0 +1,7 @@
+{
+  "source_head": "2cdacf4f0b6db480dd0adc1b0fefaaa079bb109a",
+  "source_archive": "/private/tmp/u3a-release-2cdacf4f0b6d",
+  "future_packages_excluded": true,
+  "source_diff_check": 0,
+  "generated_dist_whitespace": "Naive UI CSS string whitespace from compiler; generated files are kept byte-identical to build"
+}
