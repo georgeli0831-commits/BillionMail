@@ -1,0 +1,11 @@
+{
+  "source_head": "0321805b650a4e0e7e3686b3cf45f8cf3f743418",
+  "base_head": "e3ecd63796ec4e2f3ad3a54f2d486d958a8d259e",
+  "archive_sha256": "24b8fabe42df00203e61254e8db14c31b7400e111d732c30b91a2d1d0bdaee9b",
+  "archive_bytes": 44759040,
+  "tracked_files_only": true,
+  "dockerfile_unchanged_from_base": true,
+  "dockerfile_sha256": "190b8a03920573405dcfa3122b6d210ccacbd0d3ad893fc40a023ec8df92d53c",
+  "parallel_untracked_sources_excluded": true,
+  "base_branch": "okwhip/main"
+}

@@ -1,0 +1,1 @@
+{"engineering":true,"transports":["streamable-http","stdio"],"successful_local_tools_per_client":4,"discovery_refusal_tools_per_client":2,"cross_read":true,"idempotent_retry":true,"desktop_clients_verified":false}

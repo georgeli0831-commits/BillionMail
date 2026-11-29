@@ -1,0 +1,22 @@
+{
+  "pass_events": 88,
+  "packages": 7,
+  "failed_events": 0,
+  "skipped_events": 14,
+  "new_feature_tests": [
+    "TestSearchArgumentsAreClosedAndBounded",
+    "TestDiscoveryMCPQueueAndStorageRightsGate",
+    "TestU3SearchSDKActualGoPostgres",
+    "TestU3SearchMCPAndUIShareSnapshot",
+    "TestU3SearchMCPAuditFailureAndLiveScopeRevocation",
+    "TestU3SearchOldTokensGainNoScopeAndSwitchOffIsImmediate",
+    "TestSearchActualRoutesDefaultOffAndOwnerProtected",
+    "TestSearchInitializationOffAndDependencyFlags/BILLIONMAIL_OKWHIP_U3_ENABLED",
+    "TestSearchInitializationOffAndDependencyFlags/BILLIONMAIL_OKWHIP_U1_ENABLED",
+    "TestSearchInitializationOffAndDependencyFlags/BILLIONMAIL_OKWHIP_BM4_ENABLED",
+    "TestSearchInitializationOffAndDependencyFlags",
+    "TestSearchInitializationRollbackStopsStartup",
+    "TestSearchHTTPActualJWTAndMCPCrossRead",
+    "TestSearchDisabledStartsNoWorkerOrDatabase"
+  ]
+}
