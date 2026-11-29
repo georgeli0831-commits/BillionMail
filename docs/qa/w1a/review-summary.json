@@ -1,0 +1,18 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "stage_1": "pass",
+  "stage_2": "pass",
+  "unresolved_high": 0,
+  "unresolved_medium": 0,
+  "fixed_medium": [
+    "Preserve CONTACT_BLOCKED in actual Node transport safe-code boundary.",
+    "Definite version rejection ends the old intent and refreshes version; unknown outcomes retain the original key/version."
+  ],
+  "independent_review_tests": {
+    "w1_ui_before_final_menu_tab_refinement": 44,
+    "final_targeted_ui": 27,
+    "default_go_service_and_console_packages": 2
+  },
+  "final_refinement_review": "WhatsApp is first in routesReflectList with other relative order retained; activePane lives in stable parent outside detail remount. No Go/business contract change.",
+  "limits": "Code review/engineering SDK is not actual desktop, provider or production acceptance."
+}

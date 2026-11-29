@@ -1,0 +1,10 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "scope": "final production assets",
+  "files": 279,
+  "unresolved_findings": [],
+  "forbidden_files": [],
+  "reviewed_false_positive": "Three abbreviated inherited en/zh/ja private-key instructional placeholders, unchanged original field.",
+  "production_has_no_local_preview_target_or_flag": true,
+  "no_browser_screenshot_claimed": true
+}

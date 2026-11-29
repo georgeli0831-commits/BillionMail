@@ -1,0 +1,29 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "files": {
+    "go-test.jsonl": "93d663bea1a864e46f5cc88d2030cc10f636954be2e42a113d5172e060033b56",
+    "go-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "go-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "actual-sdk.log": "2191fe3cd7d2040c5c418fe0f28a90a76b6a0451cc751a8200f209acaf26b4c7",
+    "central-race-68608.log": "a21e65e9b8feea95984bb7f1a621cfa30b0a85edb4fe7084953e6ff02a4b7bcf",
+    "migration-race-recheck.log": "dbd28279b233a9a710441271fe297f2479fcdcc1286f16eb25833cb181ed50fa",
+    "jwt-race.log": "5e45b5870ddde593bfae5e28e980842b10d6f1fda28536489492aefe20d56ae5",
+    "mcp-core-client.log": "e812a5e7ad5571dde1d7c3596f8ec18a96d128b8c72ca425cf2b1859ef3828de",
+    "image-build.log": "0bab0dd346419bc0e85193c011f6bd0722c104b415e77def20911f22892f97d0",
+    "linux-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "image-assets-styles.log": "0496d8d87dbb3bd6a46721c1cd9915a0c81ae589688903bcfa9fea7c556e7827",
+    "browser-workspace-ax.txt": "f373c5ec3fe14cc47484558c943dd4e6e104d0469221873d2a48bd70423a0a6b",
+    "release-tsc.log": "ed7dc998f6963abf86e33de3fbb2fc9e29b4009324f3519d7381d8f2d11d7e93",
+    "release-eslint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-style-smoke.log": "0496d8d87dbb3bd6a46721c1cd9915a0c81ae589688903bcfa9fea7c556e7827",
+    "frontend-polish-70330939/normal-build.log": "73e1c1d99eee86884be49a1944b331ba696af178cfb6a34938297250fb1f5b64",
+    "frontend-polish-70330939/normal-copy.log": "2484b10c618e3331d6f6bf721e95936a180df92cc73787d84db3610cd04c5039",
+    "frontend-polish-70330939/preview-build.log": "a80655e3e8a82e66d51f88e8e869604699ffa02f73f24733600ce8fe640c3ac7",
+    "frontend-polish-70330939/normal-style-smoke.log": "0496d8d87dbb3bd6a46721c1cd9915a0c81ae589688903bcfa9fea7c556e7827",
+    "frontend-polish-70330939/preview-style-smoke.log": "0496d8d87dbb3bd6a46721c1cd9915a0c81ae589688903bcfa9fea7c556e7827"
+  },
+  "notes": [
+    "Local original log fingerprints; only compact receipts and whitespace-normalized AX text are published.",
+    "Some preliminary central logs were copied from tool output, as documented by the original worker. Final full-suite logs were captured directly."
+  ]
+}

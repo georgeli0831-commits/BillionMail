@@ -1,0 +1,34 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "checks": [
+    {
+      "check": "release-tsc",
+      "exit": 2
+    },
+    {
+      "check": "release-eslint",
+      "exit": 0
+    },
+    {
+      "check": "release-style-smoke",
+      "exit": 0
+    }
+  ],
+  "independent_targeted_tests": {
+    "command": "node --test qa/whatsapp-sfc.test.mjs qa/whatsapp-session.test.mjs qa/whatsapp-rejection.test.mjs",
+    "tests": 27,
+    "pass": 27,
+    "fail": 0,
+    "skipped": 0,
+    "evidence": "Direct independent tool output; not re-executed solely to recreate a redirected log."
+  },
+  "tsc_diagnostic_count": 7,
+  "tsc_diagnostics_byte_equal_u3b": true,
+  "style_smoke": {
+    "css_files": 45,
+    "checked_selectors": 98,
+    "icon_selectors": 95,
+    "mdi_selectors": 28,
+    "missing_selectors": []
+  }
+}

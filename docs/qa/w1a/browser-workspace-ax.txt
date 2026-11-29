@@ -1,0 +1,188 @@
+HTML 内容 OK Whip 客户开发, URL: 127.0.0.1:4360/whatsapp
+						41 container
+							42 link 返回后台, Value: 127.0.0.1:4350/admin/overview
+							43 link OK Whip OK Whip, Value: 127.0.0.1:4360/
+							44 菜单 Secondary Actions: Cancel
+								45 概览
+									46 link 概览, Value: 127.0.0.1:4360/overview
+								47 邮件营销
+									48 link 邮件营销, Value: 127.0.0.1:4360/market
+								49 模板
+									50 link 模板, Value: 127.0.0.1:4360/template
+								51 发送接口
+									52 link 发送接口, Value: 127.0.0.1:4360/send
+								53 联系人
+									54 link 联系人, Value: 127.0.0.1:4360/contacts
+								55 域名
+									56 link 域名, Value: 127.0.0.1:4360/domain
+								57 邮箱
+									58 link 邮箱, Value: 127.0.0.1:4360/mailbox
+								59 SMTP
+									60 link SMTP, Value: 127.0.0.1:4360/smtp
+								61 日志
+									62 link 日志, Value: 127.0.0.1:4360/logs
+								63 设置
+									64 link 设置, Value: 127.0.0.1:4360/settings
+								65 客户开发
+									66 link 客户开发, Value: 127.0.0.1:4360/outreach
+								67 AI 中心
+									68 link AI 中心, Value: 127.0.0.1:4360/ai-center
+								69 WhatsApp
+									70 link WhatsApp, Value: 127.0.0.1:4360/whatsapp
+							71 菜单 Secondary Actions: Cancel
+								72 退出
+							73 container
+								74 按钮
+								75 按钮 提交需求
+								76 link 查看源码, Value: github.com/georgeli0831-commits/BillionMail/tree/okwhip/main
+								77 按钮
+								78 按钮
+								79 按钮
+								80 按钮 v4.9 · U3 本机合成验收
+								81 标题 WhatsApp, Value: 1
+									82 文本 WhatsApp
+								83 文本 关联已有公司，记录人工沟通、准备草稿并安排跟进。
+								84 按钮 刷新连接状态
+								85 按钮 新增人工身份
+								86 container
+									87 文本 未接通 · 人工工作区
+								88 文本 Cloud API 尚未配置。官方 24 小时窗口：未接通，窗口未知。此页不会发送消息、同步收件或扫码登录；图片仅保存引用，草稿不代表已发送。
+								89 标题 身份与会话, Value: 2
+									90 标题 身份与会话, Value: 2
+										91 文本 身份与会话
+								92 container 查找 WhatsApp 人工身份
+									93 container
+										94 文本栏 (settable) 名称 / 账户 / 用户标识
+										95 文本 名称 / 账户 / 用户标识
+								96 container
+									97 文本 按关联公司及许可筛选
+								98 按钮 搜索 / 刷新
+								99 按钮 Synthetic WhatsApp Bakery qa-manual · synthetic-user-001 号码未登记 人工登记 许可未知
+									100 文本 Synthetic WhatsApp Bakery
+									101 文本 qa-manual · synthetic-user-001
+									102 文本 号码未登记
+									103 container
+										104 文本 人工登记
+									105 container
+										106 文本 许可未知
+								107 按钮 (disabled) 上一页
+								108 文本 1 / 1
+								109 按钮 (disabled) 下一页
+								110 text 共 1 个身份。切换页面保留当前详情。 Synthetic WhatsApp Bakery
+								111 按钮 刷新当前资料
+								112 container
+									113 文本 人工沟通时间线
+									114 文本 未发送草稿
+								115 container
+									116 标题 人工沟通时间线, Value: 2
+										117 标题 人工沟通时间线, Value: 2
+											118 文本 人工沟通时间线
+									119 文本 下面是人工登记的历史沟通或内部操作，不是从 WhatsApp 同步收到的消息。“去信记录”也不会在此发送。
+									120 内容列表
+										121 container
+											122 text 保存草稿 人工登记
+											123 text 人工保存草稿，未发送 录入：2026/11/29 17:33:04 UTC · ui:1 · 内部备注 · 人工声明发生时间：未提供
+										124 container
+											125 text 保存待办 人工登记
+											126 text 人工保存跟进待办 录入：2026/11/29 17:32:49 UTC · ui:1 · 内部备注 · 人工声明发生时间：未提供
+										127 container
+											128 text 人工沟通记录 人工登记
+											129 text SYNTHETIC QA：客户询问食品制备用产品的样品资料；仅人工备注。 录入：2026/11/29 17:32:42 UTC · ui:1 · 内部备注 · 人工声明发生时间：未提供
+										130 container
+											131 text 新增人工身份 人工登记
+											132 text 人工登记渠道身份；尚未平台核验，WhatsApp同意状态未知 录入：2026/11/29 17:32:23 UTC · ui:1 · 内部备注 · 人工声明发生时间：未提供
+									133 按钮 (disabled) 上一页
+									134 文本 第 1 / 1 页 · 共 4 条
+									135 按钮 (disabled) 下一页
+									136 文本 人工记录类型
+									137 container 人工沟通方向
+										138 container
+											139 文本 内部备注
+											140 图像 loading
+									141 文本 历史沟通内容 / 内部备注
+									142 container 人工沟通记录内容
+										143 container
+											144 文本输入区 (settable)
+											145 文本 请输入
+									146 文本 人工声明发生时间（本机时区，保存为 UTC；未知可留空）
+									147 container 人工沟通发生时间
+										148 container
+											149 container
+												150 文本栏 (settable) 选择日期时间
+												151 文本 选择日期时间
+									152 按钮 (disabled) 登记人工记录
+								153 标题 公司与渠道资料, Value: 2
+									154 标题 公司与渠道资料, Value: 2
+										155 文本 公司与渠道资料
+								156 文本 Synthetic Bakery Buyer
+								157 文本 synthetic.example.invalid
+								158 container
+									159 文本 候选公司 #1
+								160 container
+									161 文本 阶段：候选
+								162 按钮 查看原版公司详情
+								163 按钮 编辑人工资料
+								164 container
+									165 文本 人工登记 · 平台未核验
+								166 container
+									167 text  账户参考：qa-manual 用户标识 / BSUID：synthetic-user-001 电话：未登记（允许为空） 身份版本：v4
+								168 文本 SYNTHETIC QA only; no real WhatsApp account.
+								169 container
+									170 文本 邮箱有效、公司入库、保留电话号码或点击 wa.me 均不代表 WhatsApp 营销同意。官方 24 小时窗口：未接通，窗口未知。
+								171 container
+									172 文本 许可未知
+								173 container
+									174 text  来源：未登记 发生时间：未提供 登记人：未登记
+								175 container
+									176 文本 登记状态（许可由业主核对）
+									177 container WhatsApp 许可登记状态
+										178 container
+											179 文本 许可未知
+											180 图像 loading
+									181 文本 实际许可 / 退出来源
+									182 container WhatsApp 许可来源
+										183 container
+											184 文本输入区 (settable) 填写对方明确许可或退出的依据及来源
+											185 文本 填写对方明确许可或退出的依据及来源
+									186 文本 发生时间（本机时区输入，保存为 UTC）
+									187 container WhatsApp 许可发生时间
+										188 container
+											189 container
+												190 文本栏 (settable) 选择日期时间
+												191 文本 选择日期时间
+									192 按钮 (disabled) 保存渠道许可
+								193 container WhatsApp 禁止联系理由
+									194 container
+										195 文本输入区 (settable) 填写禁止联系的理由
+										196 文本 填写禁止联系的理由
+								197 按钮 (disabled) 加入本渠道禁联
+								198 标题 跟进待办, Value: 2
+									199 标题 跟进待办, Value: 2
+										200 文本 跟进待办
+								201 内容列表
+									202 container
+										203 文本 人工登记
+										204 文本 待跟进
+										205 text SYNTHETIC QA：核对样品需求与产品资料 截止：未提供 · v1
+										206 按钮 修改待办
+										207 按钮 标记完成
+								208 按钮 (disabled) 上一页
+								209 文本 第 1 / 1 页 · 共 1 条
+								210 按钮 (disabled) 下一页
+								211 container
+									212 text 新增人工待办；保存待办不会联系客户。 跟进事项
+									213 container WhatsApp 跟进事项
+										214 container
+											215 文本输入区 (settable)
+											216 文本 请输入
+									217 文本 截止时间（可空，按本机时区输入，保存为 UTC）
+									218 container WhatsApp 待办截止时间
+										219 container
+											220 container
+												221 文本栏 (settable) 选择日期时间
+												222 文本 选择日期时间
+									223 按钮 (disabled) 保存待办
+									224 按钮 清空 / 新建
+						225 container 本机合成验收
+							226 文本 本机合成验收 · 隔离数据库 · 不发送邮件
+			227

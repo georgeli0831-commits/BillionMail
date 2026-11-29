@@ -1,0 +1,7 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "tested_go_source": "d37f3ebbb632f08b6c29c5dfa83c21063d58c66f",
+  "tested_go_files_identical": 737,
+  "future_w2_excluded": true,
+  "production_files_identical_to_final_build_manifest": 279
+}

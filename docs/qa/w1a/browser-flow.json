@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "browser": "native Chrome dedicated QA group",
+  "source_go": "d37f3ebbb632f08b6c29c5dfa83c21063d58c66f",
+  "frontend_base": "70330939",
+  "flow": [
+    "opened original sidebar WhatsApp entry",
+    "created manual identity linked to Synthetic Bakery Buyer; phone blank",
+    "saved a manual note, recorded time primary, claimed time absent",
+    "saved a follow-up task",
+    "saved an English service draft; timeline confirmed not sent"
+  ],
+  "identity_version": 4,
+  "account_ref": "qa-manual",
+  "user_id": "synthetic-user-001",
+  "connection_status": "not_configured",
+  "official_window": "unknown",
+  "can_send": false,
+  "consent_status": "unknown",
+  "phone": "",
+  "desktop_clients_verified": false,
+  "actual_provider_verified": false,
+  "browser_interruption": "user switched Chrome to another website; no further actions there; stopped UI inspection",
+  "menu_priority_change": "new user request: move WhatsApp before overview; subsequent revision pending",
+  "new_scope": "new user request: WhatsApp AI customer acquisition and filters; next separate addition",
+  "final_source": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "final_menu_tab_refinements": "After this browser flow: source order puts WhatsApp first; parent activePane retains selected tab across save refresh. Verified by final source/targeted tests, not a new screenshot.",
+  "fixture_final_pass_seconds_reported_by_root": 239.47,
+  "fixture_stopped_and_cleaned_reported_by_root": true
+}

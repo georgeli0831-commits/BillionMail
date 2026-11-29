@@ -1,0 +1,18 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "image_tag": "billionmail-core:okwhip-w1a-local-20261130",
+  "image_id": "sha256:49c53c26feb3f8ba87237e163004768234373af0d6cff9c24b2d189e017901ac",
+  "dist_path": "/opt/billionmail/core/public/dist",
+  "files": 279,
+  "all_paths_and_sha256_equal_production_manifest": true,
+  "asset_map_sha256": "066edb8ca7bcee6cd06f18ca2929380847928f3563c036925881b4b4f682d49f",
+  "style_smoke": {
+    "css_files": 45,
+    "checked_selectors": 98,
+    "icon_selectors": 95,
+    "mdi_selectors": 28,
+    "missing_selectors": []
+  },
+  "image_started": false,
+  "unstarted_extraction_container_removed": true
+}

@@ -1,0 +1,93 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "complete_frontend_suite": {
+    "source_before_final_two_file_refinement": "7033093925823fddfd119db8af73d65ecabc23f0",
+    "pass": 122,
+    "fail": 0,
+    "skipped": 0
+  },
+  "final_refinement": {
+    "source_files": [
+      "src/router/router.ts",
+      "src/views/whatsapp/index.vue"
+    ],
+    "targeted_tests_pass": 27,
+    "independently_repeated_pass": 27,
+    "eslint_errors": 0,
+    "eslint_warnings": 0
+  },
+  "normal_files": 279,
+  "preview_files": 279,
+  "normal_public_git_index_sha256_equal": true,
+  "owner_logo_sha256": "9f1f58be8096f5304dfa2d2652c2c3de138246d7fcf9155fd63f9f07af06fc38",
+  "normal_admin_return_url": "https://okwhipwholesale.com/admin/overview",
+  "preview_not_committed": true,
+  "checks": {
+    "normal-build": {
+      "command": [
+        "pnpm",
+        "build"
+      ],
+      "started_utc": "2026-11-29T17:39:04.566669+00:00",
+      "finished_utc": "2026-11-29T17:39:13.784123+00:00",
+      "exit_code": 0
+    },
+    "normal-copy": {
+      "command": [
+        "/opt/homebrew/opt/node@24/bin/node",
+        "build-for-git.js"
+      ],
+      "started_utc": "2026-11-29T17:39:44.069467+00:00",
+      "finished_utc": "2026-11-29T17:39:44.248503+00:00",
+      "exit_code": 0
+    },
+    "preview-build": {
+      "command": [
+        "pnpm",
+        "exec",
+        "rsbuild",
+        "build",
+        "--config",
+        "qa/local-preview/rsbuild.config.ts"
+      ],
+      "started_utc": "2026-11-29T17:39:44.406663+00:00",
+      "finished_utc": "2026-11-29T17:39:53.601228+00:00",
+      "exit_code": 0
+    }
+  },
+  "normal_style_smoke": {
+    "css_files": 45,
+    "checked_selectors": 98,
+    "icon_selectors": 95,
+    "mdi_selectors": 28,
+    "missing_selectors": []
+  },
+  "preview_style_smoke": {
+    "css_files": 45,
+    "checked_selectors": 98,
+    "icon_selectors": 95,
+    "mdi_selectors": 28,
+    "missing_selectors": []
+  },
+  "sidebar_order": {
+    "new_order": [
+      "WhatsApp",
+      "Overview",
+      "Email Marketing",
+      "template",
+      "Send API",
+      "Contacts",
+      "MailDomain",
+      "MailBoxes",
+      "SMTP",
+      "Logs",
+      "Settings",
+      "Automation",
+      "Customer Development",
+      "AI Center"
+    ],
+    "only_whatsapp_moved": true,
+    "other_relative_order_preserved": true
+  },
+  "typecheck_inherited_diagnostics": 7
+}

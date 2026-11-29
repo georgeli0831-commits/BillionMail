@@ -1,0 +1,19 @@
+{
+  "ai_research_enabled": false,
+  "ai_results": 0,
+  "ai_rules_runs": 0,
+  "companies": 3,
+  "desktop_clients_verified": false,
+  "mail_engine_running": false,
+  "original_contacts": 0,
+  "prospects": 0,
+  "ready": true,
+  "strategies": 1,
+  "synthetic": true,
+  "whatsapp_drafts": 1,
+  "whatsapp_events": 4,
+  "whatsapp_identities": 1,
+  "whatsapp_provider_connected": false,
+  "historical_fixture_snapshot": true,
+  "fixture_stopped_and_cleaned_reported_by_root": true
+}

@@ -83,7 +83,8 @@ W1a 没有账号连接、扫码、发送、模板提交、Webhook 接收、实�
 服务测试只使用隔离 schema 和合成公司／身份，覆盖人工流程、当前公司策略、渠道独立同意、会话及子对象隔离、幂等并发、旧版本冲突、`AfterTx` 失败回滚及重放、分页和固定错误。PostgreSQL 测试使用全局 fixture lease：
 
 ```sh
-W1_TEST_POSTGRES=true /usr/bin/python3 /Users/lijiaming/Projects/N2O-气体/artifacts/u2-validation/run-fixture.py /opt/homebrew/bin/go test -race -p 1 ./internal/service/okwhip/whatsapp -count=1 -timeout 60s
+# Point this variable at the existing disposable-Postgres lease runner.
+W1_TEST_POSTGRES=true python3 "$OKWHIP_PG_FIXTURE_RUNNER" go test -race -p 1 ./internal/service/okwhip/whatsapp -count=1 -timeout 60s
 ```
 
 2026-11-30 本地验证：17 个顶层服务测试通过，含 12 个 PostgreSQL 测试，race 与 `go vet` 均通过；覆盖手工入站不改变官方窗口、服务草稿目的和营销目的拒绝。服务级测试不代表实际 Claude Desktop MCP 调用、浏览器验收、合并、部署或真实 WhatsApp 接通，须分别验收。
@@ -105,3 +106,5 @@ W1_TEST_POSTGRES=true /usr/bin/python3 /Users/lijiaming/Projects/N2O-气体/arti
 页面在断网、取消或未知响应后保留原始幂等键及预期版本；服务器明确拒绝（例如版本冲突）则结束本次 intent，刷新当前策略与版本，下一次人工点击才建立新 intent。不会因刷新后继续使用旧版本陷入永久冲突，也不会自动重复写入。
 
 2026-11-30 全量源码验收（`d37f3ebb`）：12 组合成 PostgreSQL 开关，Go build/vet 通过，571 个 pass 事件、33 包、0 fail；前端 122/122，通过实际 SDK HTTP/stdio 各 13 工具。此处是源码和工程传输验证；最终样式产物、浏览器、Ready PR 与实际主线合并应以发布收据为准。真实桌面 MCP、官方 WhatsApp 和生产部署尚未验收。
+
+最终交付源码、正式/预览样式、真实浏览器文字/PG凭据及原Dockerfile镜像提取核验见 [W1a发布验收](W1A-VALIDATION.md)。
