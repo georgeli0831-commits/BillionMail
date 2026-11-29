@@ -1,0 +1,65 @@
+{
+  "source_head": "0321805b650a4e0e7e3686b3cf45f8cf3f743418",
+  "base_head": "e3ecd63796ec4e2f3ad3a54f2d486d958a8d259e",
+  "frontend": {
+    "tests": 58,
+    "passed": 58,
+    "failed": 0,
+    "build_exit": 0,
+    "copy_exit": 0,
+    "dist_files": 273,
+    "all_manifest_sha256_match_source_head": true,
+    "owner_logo_unchanged": true,
+    "changed_file_eslint_exit": 0,
+    "changed_file_format_exit": 0
+  },
+  "mcp_transport": {
+    "node": "24",
+    "tests": 16,
+    "passed": 16,
+    "failed": 0,
+    "evidence": "root integration run reported to release agent; SDK receipt separately attached"
+  },
+  "typecheck": {
+    "exit": 2,
+    "inherited_diagnostics": 7,
+    "new_feature_diagnostics": 0,
+    "paths": [
+      "src/components/utils/message/index.tsx",
+      "src/features/EmailEditor/components/style/useNormalForm.tsx",
+      "src/hooks/modal/useModal.tsx"
+    ]
+  },
+  "inherited_frontend_audit": {
+    "critical": 1,
+    "high": 28,
+    "moderate": 31,
+    "low": 4,
+    "total": 64,
+    "dependency_lock_unchanged_in_u3b": true
+  },
+  "independent_code_review": {
+    "stage_1": "pass",
+    "stage_2": "pass",
+    "unresolved_high": 0,
+    "unresolved_medium": 0,
+    "fixed_medium": [
+      "freeze discovery pagination to original input/strategy/filter snapshot and budget",
+      "show provider localization default US, not unlimited country matching"
+    ],
+    "fixed_low": [
+      "HS fields use recorded literal code terminology"
+    ],
+    "evidence": "independent reviewer report supplied by parent; not the desktop acceptance"
+  },
+  "not_verified": [
+    "real Brave account/key/connectivity/permission",
+    "real model generation",
+    "production host/HTTPS/deployment",
+    "actual Codex and Claude desktop MCP access"
+  ],
+  "out_of_scope": [
+    "U5 model-assisted research",
+    "W1 WhatsApp"
+  ]
+}

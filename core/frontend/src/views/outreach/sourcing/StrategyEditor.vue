@@ -110,10 +110,18 @@ const name = ref(''),
 	loadingGroups = ref(false)
 const groups = ref<{ label: string; value: number }[]>([])
 let intent: Intent | null = null
-const sources = ['customs', 'open_data', 'trade_show', 'directory', 'vendor', 'manual'].map(
+const sources = ['customs', 'open_data', 'trade_show', 'directory', 'vendor', 'manual', 'web'].map(
 	(value, i) => ({
 		value,
-		label: ['海关出口文件', '公开数据', '展会名单', '企业目录', '授权供应商', '业主名单'][i],
+		label: [
+			'海关出口文件',
+			'公开数据',
+			'展会名单',
+			'企业目录',
+			'授权供应商',
+			'业主名单',
+			'公开网页搜索与取证',
+		][i],
 	})
 )
 const budgets = [

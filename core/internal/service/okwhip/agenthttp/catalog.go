@@ -3,6 +3,7 @@ package agenthttp
 import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
 )
 
 // Go owns the catalog and its closed input schemas. Transports forward these unchanged.
@@ -46,6 +47,9 @@ func Tools() []Tool {
 	}
 	if sourcing.Enabled() {
 		tools = append(tools, sourcingTools()...)
+	}
+	if sourcingsearch.Enabled() {
+		tools = append(tools, searchTools()...)
 	}
 	return tools
 }

@@ -1,0 +1,22 @@
+{
+  "scope": "original Vue -> real JWT/Go -> isolated PG, synthetic only",
+  "browser": "Chrome native CSV file picker + Codex in-app browser",
+  "file": "synthetic-customs.csv",
+  "rows": 3,
+  "import_batch_id": 1,
+  "canonical_payload_sha256": "60b4214f915c2a02e6bb65db242c6118d84b2ba0749ccf7df7304450e3ed45ac",
+  "observed": [
+    "real file selected and worker parsed 3 rows",
+    "mapped Role, Type, EmailSource",
+    "preview then confirm imported 3 candidates",
+    "imported email none; approve disabled",
+    "synthetic-only checker source saved; UI approve created contact/prospect",
+    "search bakery + US: scanned3 matched1 unknown1 excluded1",
+    "external provider not configured; query disabled"
+  ],
+  "search_run_id": "9cb0a7a06edf07c0510181ed0f7f15ac",
+  "desktop_clients_verified": false,
+  "mail_engine_running": false,
+  "actual_email_verification": false,
+  "supplier_calls": 0
+}

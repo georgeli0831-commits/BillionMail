@@ -124,14 +124,15 @@ type GetVersionReq struct {
 type GetVersionRes struct {
 	api_v1.StandardRes
 	Data struct {
-		Version          string `json:"version" dc:"Version"`
-		LatestVersion    string `json:"latest_version" dc:"Latest version"`
-		ReleaseDate      string `json:"release_date" dc:"Release date"`
-		CanUpdate        bool   `json:"can_update" dc:"CanUpdate"`
-		OkwhipU1Enabled  *bool  `json:"okwhip_u1_enabled,omitempty" dc:"Global suppression enabled"`
-		OkwhipU2Enabled  *bool  `json:"okwhip_u2_enabled,omitempty" dc:"One-click unsubscribe issuance enabled"`
-		OkwhipMCPEnabled *bool  `json:"okwhip_mcp_enabled,omitempty" dc:"MCP agent service enabled"`
-		OkwhipU3Enabled  *bool  `json:"okwhip_u3_enabled,omitempty" dc:"Customer sourcing service enabled"`
+		Version             string `json:"version" dc:"Version"`
+		LatestVersion       string `json:"latest_version" dc:"Latest version"`
+		ReleaseDate         string `json:"release_date" dc:"Release date"`
+		CanUpdate           bool   `json:"can_update" dc:"CanUpdate"`
+		OkwhipU1Enabled     *bool  `json:"okwhip_u1_enabled,omitempty" dc:"Global suppression enabled"`
+		OkwhipU2Enabled     *bool  `json:"okwhip_u2_enabled,omitempty" dc:"One-click unsubscribe issuance enabled"`
+		OkwhipMCPEnabled    *bool  `json:"okwhip_mcp_enabled,omitempty" dc:"MCP agent service enabled"`
+		OkwhipU3Enabled     *bool  `json:"okwhip_u3_enabled,omitempty" dc:"Customer sourcing service enabled"`
+		OkwhipSearchEnabled *bool  `json:"okwhip_search_enabled,omitempty" dc:"Customer sourcing search enabled"`
 	} `json:"data" dc:"Data"`
 }
 

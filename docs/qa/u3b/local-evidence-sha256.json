@@ -1,0 +1,20 @@
+{
+  "source_head": "0321805b650a4e0e7e3686b3cf45f8cf3f743418",
+  "note": "Local validation log fingerprints; compact result receipts included in this PR. All browser/customer data synthetic.",
+  "files": {
+    "go-test.jsonl": "57b74d81341a28039686f143862bd332c2c559b32b103eb4c82f02ea69b9d3d1",
+    "go-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "go-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backend-integration-final.jsonl": "7703d87117710112fd1385e9296073523eb892a36b459a0806829adbd9566823",
+    "frontend-tests.log": "2d66196234c22777973d8a9a6e7bd7f6a273c21658c99bedc5ee7b378efa320d",
+    "frontend-build.log": "b486af358174ede62285693fc3e171e76fed0661c0164543c8133378a2dfe84a",
+    "frontend-copy.log": "2484b10c618e3331d6f6bf721e95936a180df92cc73787d84db3610cd04c5039",
+    "frontend-typecheck.log": "ed7dc998f6963abf86e33de3fbb2fc9e29b4009324f3519d7381d8f2d11d7e93",
+    "frontend-eslint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "frontend-format.log": "1186b76f3a043c693ed44e18df0acba15105c1c71b58ea779660142ca9022c8e",
+    "browser-results.txt": "610f1acb965ad8cef5aa6bf5ca32d0651a57b52c270450f5a545f2644aa143f9",
+    "local-keyword-results.jpg": "ef3bff7ae4bd0484b7f81eb4401b2643ff25f6753588e6e9d41776b869f7e748",
+    "linux-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "image-build.log": "4b2ca8d5dee95593b78f50b189a68de100e3e5aeb678b17d2b0f3614808fbffe"
+  }
+}

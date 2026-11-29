@@ -1,0 +1,26 @@
+{
+  "source_head": "0321805b650a4e0e7e3686b3cf45f8cf3f743418",
+  "scope": "committed core/public/dist",
+  "files_checked": 273,
+  "forbidden_file_types": [],
+  "patterns": [
+    "absolute_user_path",
+    "private_key",
+    "credential_token"
+  ],
+  "limitation": "Focused delivery scan; inherited dependency advisories are recorded separately.",
+  "unresolved_sensitive_pattern_findings": [],
+  "reviewed_false_positives": [
+    {
+      "rule": "private_key",
+      "file": "core/public/dist/static/js/index.a68dc622.js",
+      "reason": "Three inherited en/zh/ja keyPlaceholder instructional strings contain ellipses, not private keys; same 3 markers in base compiled index.",
+      "source_fields": [
+        "core/frontend/src/i18n/lang/en.json:keyPlaceholder",
+        "core/frontend/src/i18n/lang/zh.json:keyPlaceholder",
+        "core/frontend/src/i18n/lang/ja.json:keyPlaceholder"
+      ],
+      "all_three_placeholders_identical_to_base": true
+    }
+  ]
+}

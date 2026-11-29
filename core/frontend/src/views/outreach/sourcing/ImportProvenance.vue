@@ -20,6 +20,11 @@
 			<n-descriptions-item label="采集时间">{{ timeText(batch.retrieved_at) }}</n-descriptions-item>
 			<n-descriptions-item label="写入时间">{{ timeText(batch.created_at) }}</n-descriptions-item>
 			<n-descriptions-item label="使用权利说明">{{ batch.terms_note }}</n-descriptions-item>
+			<n-descriptions-item label="权利声明来源">{{
+				batch.source === 'mcp_rows'
+					? 'Agent 声明，不代表业主已确认数据权利'
+					: '管理界面操作者声明，不代表系统已独立核验授权'
+			}}</n-descriptions-item>
 		</n-descriptions>
 		<p class="break-all">
 			客户端声明的文件 SHA256：{{ batch.client_declared_sha256 || '不适用（MCP 规范行）' }}

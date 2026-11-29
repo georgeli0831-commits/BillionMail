@@ -74,6 +74,23 @@ func boundSchema(owner, name string, s map[string]any) {
 		}
 	case "query":
 		s["maxLength"] = 200
+		if owner == "DiscoveryInput" {
+			s["minLength"] = 1
+			s["maxLength"] = 600
+		}
+	case "count":
+		if owner == "DiscoveryInput" {
+			s["minimum"] = 1
+			s["maximum"] = 20
+		}
+	case "search_lang", "ui_lang":
+		s["maxLength"] = 16
+	case "run_id":
+		s["minLength"] = 32
+		s["maxLength"] = 32
+		s["pattern"] = "^[0-9a-f]{32}$"
+	case "cursor":
+		s["maxLength"] = 512
 	case "max_companies":
 		s["minimum"] = 1
 		s["maximum"] = 1000
@@ -147,6 +164,9 @@ func boundSchema(owner, name string, s map[string]any) {
 		s["items"] = map[string]any{"type": "integer", "minimum": 1, "maximum": int64(9007199254740991)}
 	case "shipment_count":
 		s["maximum"] = 1000000000
+	}
+	if owner == "DiscoveryInput" && name == "offset" {
+		s["maximum"] = 9
 	}
 	if s["type"] == "array" && name != "rows" && name != "columns" {
 		if item, ok := s["items"].(map[string]any); ok && item["type"] == "string" {
