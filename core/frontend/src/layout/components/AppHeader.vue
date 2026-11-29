@@ -56,6 +56,7 @@ import useUnsubscribeStore from '@/store/modules/unsubscribe'
 import useMcpStore from '@/store/modules/mcp'
 import useSourcingStore from '@/store/modules/sourcing'
 import useAICenterStore from '@/store/modules/ai-center'
+import useWhatsAppStore from '@/store/modules/whatsapp'
 
 defineProps({
 	top: {
@@ -74,6 +75,7 @@ const unsubscribeStore = useUnsubscribeStore()
 const mcpStore = useMcpStore()
 const sourcingStore = useSourcingStore()
 const aiCenterStore = useAICenterStore()
+const whatsappStore = useWhatsAppStore()
 
 const globalStore = useGlobalStore()
 const { isCollapse, langList } = storeToRefs(globalStore)
@@ -136,6 +138,7 @@ const getVersion = async () => {
 		mcpStore.setVersion(res)
 		sourcingStore.setVersion(res)
 		aiCenterStore.setVersion(res)
+		whatsappStore.setVersion(res)
 		if (isObject<{ version: string }>(res)) {
 			version.value = `v${res.version}`
 		}
@@ -145,6 +148,7 @@ const getVersion = async () => {
 		mcpStore.unavailable()
 		sourcingStore.unavailable()
 		aiCenterStore.unavailable()
+		whatsappStore.unavailable()
 	}
 }
 

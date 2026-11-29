@@ -1,0 +1,13 @@
+{
+  "engineering": true,
+  "transports": [
+    "streamable-http",
+    "stdio"
+  ],
+  "successful_tools_per_client": 13,
+  "explicit_scopes_per_client": 13,
+  "shared_workspace_cross_read": true,
+  "service_drafts_only": true,
+  "provider_connected": false,
+  "desktop_clients_verified": false
+}

@@ -5,6 +5,7 @@ import (
 	searchcontroller "billionmail-core/internal/controller/okwhip_search"
 	sourcingcontroller "billionmail-core/internal/controller/okwhip_sourcing"
 	suppressioncontroller "billionmail-core/internal/controller/okwhip_suppression"
+	whatsappcontroller "billionmail-core/internal/controller/okwhip_whatsapp"
 	"billionmail-core/internal/service/middlewares"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
@@ -12,6 +13,7 @@ import (
 	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
+	"billionmail-core/internal/service/okwhip/whatsapp"
 	"billionmail-core/internal/service/rbac"
 	"fmt"
 	"github.com/gogf/gf/v2/frame/g"
@@ -46,6 +48,11 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 			f.exec(t, statement)
 		}
 	}
+	if whatsapp.Enabled() {
+		for _, statement := range whatsapp.SchemaStatements() {
+			f.exec(t, statement)
+		}
+	}
 	signing := &rbac.JWTService{Secret: "synthetic-um-owner-http-signing-key", AccessExpiry: time.Hour}
 	catalog, err := authz.FromControllers(routes.Controllers()...)
 	if err != nil {
@@ -68,6 +75,9 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 		}
 		if sourcingai.Enabled() {
 			group.Bind(aicontroller.NewV1())
+		}
+		if whatsapp.Enabled() {
+			group.Bind(whatsappcontroller.NewV1())
 		}
 	})
 	if server.Start() != nil {

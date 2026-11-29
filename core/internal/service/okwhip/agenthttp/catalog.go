@@ -55,5 +55,8 @@ func Tools() []Tool {
 	if sourcingai.Enabled() {
 		tools = append(tools, aiTools()...)
 	}
+	if authz.WhatsAppAvailable() {
+		tools = append(tools, whatsappTools()...)
+	}
 	return tools
 }

@@ -134,6 +134,7 @@ type GetVersionRes struct {
 		OkwhipU3Enabled     *bool  `json:"okwhip_u3_enabled,omitempty" dc:"Customer sourcing service enabled"`
 		OkwhipSearchEnabled *bool  `json:"okwhip_search_enabled,omitempty" dc:"Customer sourcing search enabled"`
 		OkwhipU5Enabled     *bool  `json:"okwhip_u5_enabled,omitempty" dc:"AI research capability"`
+		OkwhipW1Enabled     *bool  `json:"okwhip_w1_enabled,omitempty" dc:"Manual WhatsApp workspace capability; not provider connection"`
 	} `json:"data" dc:"Data"`
 }
 

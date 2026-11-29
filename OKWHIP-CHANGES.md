@@ -1,5 +1,20 @@
 # Downstream change notices
 
+## 2026-11-30 — Manual WhatsApp workspace
+
+- Add the owner's first-position WhatsApp menu entry in the original Chinese
+  console, with company-linked manual identities, timeline, service drafts,
+  independent consent/blocking and versioned follow-up tasks.
+- Keep provider status unconfigured, official window unknown and sending false.
+  Manual records are not platform receipts; images are references without loading.
+- Add 14 owner APIs and 13 opt-in MCP scopes through shared services/audits;
+  existing tokens gain no scope. MCP cannot opt in, reassign, unblock or send.
+- Preserve the dedicated contact-blocked error and recover definite version
+  refusals while retaining uncertain-operation idempotency; preserve the active
+  draft tab during detail refresh.
+- Original modules, editor modes, owner branding and upstream notices remain.
+  W2 AI acquisition is separate. See `docs/okwhip/W1A-VALIDATION.md`.
+
 ## 2026-11-30 — Bounded AI customer assessment
 
 - Add a Chinese customer-assessment tab and company-detail entry in the original

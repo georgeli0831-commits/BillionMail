@@ -3,6 +3,7 @@ import { is, isDev } from '@/utils'
 
 // Routes reflect list
 const routesReflectList = [
+	'WhatsApp',
 	'Overview',
 	'Email Marketing',
 	'template',

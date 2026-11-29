@@ -39,7 +39,7 @@ type Principal struct {
 var ErrActionDenied = errors.New("action is not permitted")
 
 func AgentActions() []Action {
-	return append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}, SourcingAgentActions()...)
+	return append(append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}, SourcingAgentActions()...), WhatsAppAgentActions()...)
 }
 
 func IsAgentAction(action Action) bool {
@@ -52,7 +52,7 @@ func IsAgentAction(action Action) bool {
 }
 
 func knownAction(action Action) bool {
-	if IsAgentAction(action) {
+	if IsAgentAction(action) || IsWhatsAppAction(action) {
 		return true
 	}
 	switch action {
@@ -75,6 +75,9 @@ func hasScope(scopes []string, action Action) bool {
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
 	if !knownAction(action) {
+		return ErrActionDenied
+	}
+	if IsWhatsAppAction(action) && !WhatsAppAvailable() {
 		return ErrActionDenied
 	}
 	if IsAIAction(action) && os.Getenv("BILLIONMAIL_OKWHIP_U5_ENABLED") != "true" {

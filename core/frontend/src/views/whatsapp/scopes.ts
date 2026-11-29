@@ -1,0 +1,15 @@
+export const WHATSAPP_SCOPES = [
+	'whatsapp_metadata',
+	'whatsapp_identities_list',
+	'whatsapp_identities_get',
+	'whatsapp_identities_create',
+	'whatsapp_identities_consent',
+	'whatsapp_identities_block',
+	'whatsapp_notes_add',
+	'whatsapp_drafts_save',
+	'whatsapp_tasks_save',
+	'whatsapp_tasks_complete',
+	'whatsapp_timeline_list',
+	'whatsapp_drafts_list',
+	'whatsapp_tasks_list',
+] as const

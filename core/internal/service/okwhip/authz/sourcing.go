@@ -43,6 +43,9 @@ func IsSourcingAction(action Action) bool {
 func AvailableAgentActions() []Action {
 	actions := []Action{}
 	for _, action := range AgentActions() {
+		if IsWhatsAppAction(action) && !WhatsAppAvailable() {
+			continue
+		}
 		if IsAIAction(action) && os.Getenv("BILLIONMAIL_OKWHIP_U5_ENABLED") != "true" {
 			continue
 		}

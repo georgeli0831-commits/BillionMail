@@ -1,0 +1,15 @@
+{
+  "source_head": "11ab32a58414e9b8d421fac2fd3a0003d5d4080b",
+  "dockerfile_comparison_commit": "c270c31dd6ec9aa61381ada596b08ad14114b3e4",
+  "archive_sha256": "5e41060dd57a9e7b792af60fbf7e5bc266d3f68582d66f89f5f61f99cb2a3bd6",
+  "archive_bytes": 45496320,
+  "tracked_files_only": true,
+  "dockerfile_unchanged_from_u5": true,
+  "dockerfile_sha256": "190b8a03920573405dcfa3122b6d210ccacbd0d3ad893fc40a023ec8df92d53c",
+  "frontend_production_manifest_files_equal": 279,
+  "future_w2_sources_excluded": true,
+  "base_branch": "okwhip/main",
+  "verified_pr_base": "fa002b632f14b9b38e9d64f97814b9fb1061952f",
+  "reviewed_u5_documentation_merged_into_release": "f287daa15d0a1bad589592368903a439103a6a50",
+  "core_mcp_dockerfiles_unchanged_by_baseline_merge": true
+}
