@@ -76,7 +76,7 @@ func (c *ControllerV1) List(ctx context.Context, req *v1.ListReq) (*v1.Response,
 	if err != nil {
 		return response(nil, err), nil
 	}
-	return response(g.Map{"clients": clients, "agent_address": address, "available_scopes": authz.AgentActions()}, nil), nil
+	return response(g.Map{"clients": clients, "agent_address": address, "available_scopes": authz.AvailableAgentActions()}, nil), nil
 }
 
 func (c *ControllerV1) Issue(ctx context.Context, req *v1.IssueReq) (*v1.Response, error) {

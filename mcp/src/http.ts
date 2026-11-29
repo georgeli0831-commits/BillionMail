@@ -4,7 +4,7 @@ import { CoreClient, CoreError } from './core-client.js';
 import { createProtocol } from './protocol.js';
 
 const MCP_PATH = '/api/okwhip/mcp';
-const BODY_LIMIT = 32 * 1024;
+const BODY_LIMIT = 4 * 1024 * 1024 + 4096;
 
 function headerCount(req: IncomingMessage, name: string): number {
   return req.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === name).length;
@@ -44,7 +44,7 @@ export async function startHttp(core: CoreClient, port = 18952): Promise<HttpSer
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'POST'); reply(res, 405, 'Method not allowed.'); return;
       }
-      if (active.size >= 32) { reply(res, 503, 'Service unavailable.'); return; }
+      if (active.size >= 8) { reply(res, 503, 'Service unavailable.'); return; }
       if (headerCount(req, 'authorization') > 1) {
         reply(res, 400, 'Invalid request.'); return;
       }

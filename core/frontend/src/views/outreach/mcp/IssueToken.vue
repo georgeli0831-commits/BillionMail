@@ -130,7 +130,7 @@ watch(
 		if (!open) return
 		Object.assign(form, {
 			client_id: 'codex-desktop',
-			scopes: [...props.availableScopes],
+			scopes: [],
 			valid_days: 30,
 		})
 		confirmed.value = false

@@ -41,7 +41,7 @@ test('redirect is never followed and response/request sizes are bounded', async 
   let mode = 'redirect';
   const stub = await backend((_record, res) => {
     if (mode === 'redirect') { res.writeHead(307, { Location: trap.origin }); res.end('{}'); }
-    else { res.writeHead(200, { 'Content-Type': 'application/json' }); res.write(' '.repeat(600000)); res.end(' '.repeat(600000)); }
+    else { res.writeHead(200, { 'Content-Type': 'application/json' }); res.write(' '.repeat(9 * 1024 * 1024)); res.end(' '.repeat(9 * 1024 * 1024)); }
     return true;
   }); t.after(stub.close);
   const core = new CoreClient(stub.origin);
@@ -50,8 +50,17 @@ test('redirect is never followed and response/request sizes are bounded', async 
   mode = 'large';
   await assert.rejects(core.catalog(`Bearer ${TOKEN_A}`));
   const before = stub.records.length;
-  await assert.rejects(core.call(`Bearer ${TOKEN_A}`, 'x', { large: 'x'.repeat(33000) }), error => error.code === 'INVALID_ARGUMENT');
+  await assert.rejects(core.call(`Bearer ${TOKEN_A}`, 'x', { large: 'x'.repeat(4 * 1024 * 1024 + 8192) }), error => error.code === 'INVALID_ARGUMENT');
   assert.equal(stub.records.length, before);
+});
+
+test('bounded source rows and legal multi-megabyte evidence results pass unchanged', async t => {
+  const evidence = { excerpt: '字'.repeat(500000) };
+  const stub = await backend((_record, res) => { json(res, { result: evidence }); return true; });
+  t.after(stub.close);
+  const core = new CoreClient(stub.origin);
+  assert.deepEqual(await core.call(`Bearer ${TOKEN_A}`, 'sourcing_import_commit', { rows: ['x'.repeat(60000)] }), evidence);
+  assert.equal(stub.records.length, 1);
 });
 
 test('backend timeout and caller cancellation abort actual loopback requests', async t => {

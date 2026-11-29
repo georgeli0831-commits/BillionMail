@@ -20,6 +20,54 @@ const route: RouteRecordRaw = {
 			component: () => import('@/views/outreach/index.vue'),
 			children: [
 				{
+					path: 'strategies',
+					name: 'OutreachStrategies',
+					meta: {
+						title: '开发策略',
+						titleKey: 'outreach.sourcing.strategies',
+						requiresSourcing: true,
+					},
+					component: () => import('@/views/outreach/sourcing/strategies.vue'),
+				},
+				{
+					path: 'companies',
+					name: 'OutreachCompanies',
+					meta: {
+						title: '候选公司',
+						titleKey: 'outreach.sourcing.companies',
+						requiresSourcing: true,
+					},
+					component: () => import('@/views/outreach/sourcing/companies.vue'),
+				},
+				{
+					path: 'imports',
+					name: 'OutreachImports',
+					meta: {
+						title: '数据导入',
+						titleKey: 'outreach.sourcing.imports',
+						requiresSourcing: true,
+					},
+					component: () => import('@/views/outreach/sourcing/imports.vue'),
+				},
+				{
+					path: 'review',
+					name: 'OutreachReview',
+					props: { defaultStatus: 'review' },
+					meta: { title: '待审核', titleKey: 'outreach.sourcing.review', requiresSourcing: true },
+					component: () => import('@/views/outreach/sourcing/companies.vue'),
+				},
+				{
+					path: 'prospects',
+					name: 'OutreachProspects',
+					props: { defaultStatus: 'approved' },
+					meta: {
+						title: '潜客台账',
+						titleKey: 'outreach.sourcing.prospects',
+						requiresSourcing: true,
+					},
+					component: () => import('@/views/outreach/sourcing/companies.vue'),
+				},
+				{
 					path: 'suppressions',
 					name: 'OutreachSuppressions',
 					meta: { title: 'Do not contact', titleKey: 'outreach.suppressions.title' },

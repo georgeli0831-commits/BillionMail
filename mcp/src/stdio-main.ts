@@ -10,7 +10,7 @@ try {
     const token = process.env.BILLIONMAIL_OKWHIP_MCP_TOKEN;
     return token === undefined ? '' : `Bearer ${token}`;
   });
-  const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 32 * 1024 });
+  const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 4 * 1024 * 1024 + 4096 });
   let stopping = false;
   const stop = async () => {
     if (stopping) return;

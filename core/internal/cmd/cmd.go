@@ -12,6 +12,7 @@ import (
 	"billionmail-core/internal/service/okwhip/agenthttp"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/routes"
+	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/okwhip/webhook"
@@ -52,6 +53,9 @@ var (
 			}
 
 			// Validate opt-in policy before database jobs or background workers.
+			if err := sourcing.ValidateConfig(); err != nil {
+				return err
+			}
 			if err := suppression.ValidateConfig(); err != nil {
 				return err
 			}

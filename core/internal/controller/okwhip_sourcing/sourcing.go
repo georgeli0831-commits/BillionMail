@@ -1,0 +1,108 @@
+package okwhip_sourcing
+
+import (
+	v1 "billionmail-core/api/okwhip_sourcing/v1"
+	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/console"
+	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingconsole"
+	"billionmail-core/internal/service/okwhip/strictjson"
+	"context"
+	"errors"
+	"github.com/gogf/gf/v2/frame/g"
+	"net/http"
+)
+
+type ControllerV1 struct{}
+
+func NewV1() *ControllerV1 { return &ControllerV1{} }
+
+func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
+	request := g.RequestFromCtx(ctx)
+	if request == nil {
+		return nil, nil
+	}
+	if !sourcing.Enabled() {
+		request.Response.WriteStatus(http.StatusNotFound)
+		return nil, nil
+	}
+	if request.GetCtxVar("accountId").Int64() <= 0 || !authz.HasRole(request.GetCtxVar("roles").Strings(), "admin") {
+		request.Response.WriteStatus(http.StatusForbidden)
+		return nil, nil
+	}
+	result, _, err := sourcingconsole.Execute(ctx, g.DB(), console.UIPrincipal(ctx), action, request.GetBody(), nil)
+	response := &v1.Response{}
+	if err == nil {
+		response.Data = result
+		response.SetSuccess("操作成功")
+		return response, nil
+	}
+	response.Code = 1005
+	message := "客户开发操作失败，请稍后重试"
+	var invalid *sourcing.ValidationError
+	switch {
+	case errors.Is(err, authz.ErrActionDenied):
+		request.Response.WriteStatus(http.StatusForbidden)
+		return nil, nil
+	case errors.Is(err, sourcing.ErrDisabled):
+		request.Response.WriteStatus(http.StatusNotFound)
+		return nil, nil
+	case errors.Is(err, sourcing.ErrConflict):
+		response.Code = 1006
+		message = "数据版本或操作编号冲突，请刷新后重试"
+	case errors.Is(err, sourcing.ErrNotFound):
+		response.Code = 1003
+		message = "记录不存在，请刷新列表"
+	case errors.Is(err, sourcing.ErrApproval):
+		response.Code = 1003
+		message = "尚不符合入库条件：请核对身份、邮箱来源及验证、禁止联系名单和策略版本"
+	case errors.As(err, &invalid), errors.Is(err, strictjson.ErrInvalid):
+		response.Code = 1003
+		message = "请求参数或导入行无效，请检查字段、映射及数量限制"
+	}
+	response.SetError(errors.New(message))
+	return response, nil
+}
+
+func (c *ControllerV1) StrategiesList(ctx context.Context, req *v1.StrategiesListReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingStrategiesList)
+}
+func (c *ControllerV1) StrategiesGet(ctx context.Context, req *v1.StrategiesGetReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingStrategiesGet)
+}
+func (c *ControllerV1) StrategiesCreate(ctx context.Context, req *v1.StrategiesCreateReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingStrategiesCreate)
+}
+func (c *ControllerV1) StrategiesUpdate(ctx context.Context, req *v1.StrategiesUpdateReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingStrategiesUpdate)
+}
+func (c *ControllerV1) CompaniesList(ctx context.Context, req *v1.CompaniesListReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingCompaniesList)
+}
+func (c *ControllerV1) CompaniesGet(ctx context.Context, req *v1.CompaniesGetReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingCompaniesGet)
+}
+func (c *ControllerV1) CompaniesCreate(ctx context.Context, req *v1.CompaniesCreateReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingCompaniesCreate)
+}
+func (c *ControllerV1) CompaniesUpdate(ctx context.Context, req *v1.CompaniesUpdateReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingCompaniesUpdate)
+}
+func (c *ControllerV1) CompaniesExclude(ctx context.Context, req *v1.CompaniesExcludeReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingCompaniesExclude)
+}
+func (c *ControllerV1) EvidenceAdd(ctx context.Context, req *v1.EvidenceAddReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingEvidenceAdd)
+}
+func (c *ControllerV1) ContactsAdd(ctx context.Context, req *v1.ContactsAddReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingContactsAdd)
+}
+func (c *ControllerV1) ImportPreview(ctx context.Context, req *v1.ImportPreviewReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingImportPreview)
+}
+func (c *ControllerV1) ImportCommit(ctx context.Context, req *v1.ImportCommitReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingImportCommit)
+}
+func (c *ControllerV1) CompaniesApprove(ctx context.Context, req *v1.CompaniesApproveReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingCompaniesApprove)
+}

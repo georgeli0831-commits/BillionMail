@@ -1,0 +1,109 @@
+package okwhip_agent_test
+
+import (
+	sourcingcontroller "billionmail-core/internal/controller/okwhip_sourcing"
+	"billionmail-core/internal/service/middlewares"
+	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/routes"
+	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingconsole"
+	"billionmail-core/internal/service/rbac"
+	"fmt"
+	"github.com/gogf/gf/v2/frame/g"
+	"github.com/gogf/gf/v2/net/ghttp"
+	"github.com/gogf/gf/v2/os/gsession"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+const sourcingBase = "/api/okwhip/v1/sourcing/"
+
+func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
+	t.Helper()
+	t.Setenv("BILLIONMAIL_OKWHIP_U3_ENABLED", "true")
+	f := newOwnerFixture(t, false) // No MCP listener; the UI fixture cannot send mail.
+	f.exec(t, `CREATE TABLE bm_contact_groups(id BIGINT PRIMARY KEY,name TEXT)`)
+	f.exec(t, `INSERT INTO bm_contact_groups VALUES(1,'合成餐饮分组')`)
+	f.exec(t, `CREATE TABLE bm_contacts(id BIGSERIAL PRIMARY KEY,email TEXT NOT NULL,group_id BIGINT NOT NULL,active INT NOT NULL DEFAULT 1,status INT NOT NULL DEFAULT 1,create_time BIGINT,UNIQUE(group_id,email))`)
+	for _, statement := range sourcing.SchemaStatements() {
+		f.exec(t, statement)
+	}
+	signing := &rbac.JWTService{Secret: "synthetic-um-owner-http-signing-key", AccessExpiry: time.Hour}
+	catalog, err := authz.FromControllers(routes.Controllers()...)
+	if err != nil {
+		t.Fatal("U3 route catalog unavailable")
+	}
+	server := g.Server(fmt.Sprintf("u3-owner-http-%d", time.Now().UnixNano()))
+	server.SetAddr("127.0.0.1:0")
+	server.SetDumpRouterMap(false)
+	server.SetLogPath(t.TempDir())
+	server.SetLogStdout(false)
+	server.SetAccessLogEnabled(false)
+	server.SetErrorLogEnabled(false)
+	server.SetSessionStorage(gsession.NewStorageMemory())
+	server.Group("/api", func(group *ghttp.RouterGroup) {
+		group.Middleware(signing.JWTAuthMiddleware, middlewares.NewRBACMiddleware(catalog).PermissionCheck, middlewares.HandleApiResponse)
+		group.Bind(sourcingcontroller.NewV1())
+	})
+	if server.Start() != nil {
+		t.Fatal("U3 listener failed")
+	}
+	t.Cleanup(func() { _ = server.Shutdown() })
+	f.origin = fmt.Sprintf("http://127.0.0.1:%d", server.GetListenedPort())
+	return f
+}
+
+func u3Config() sourcing.StrategyConfig {
+	return sourcing.StrategyConfig{GroupID: 1, AllowedSources: []string{"customs", "manual"}, MaxCompanies: 1000, MaxQueries: 20, MaxPages: 20, ReviewMode: "owner", Filters: sourcing.Filters{SchemaVersion: 1, Website: "any", PublicEmail: "any"}}
+}
+
+func u3Request(t *testing.T, f *ownerFixture, action, role, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest("POST", f.origin+sourcingBase+action, strings.NewReader(body))
+	if err != nil {
+		t.Fatal("U3 test request failed")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if role != "" {
+		req.Header.Set("Authorization", "Bearer "+f.jwt[role])
+	}
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal("U3 test transport failed")
+	}
+	defer response.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		t.Fatal("U3 test response failed")
+	}
+	return response.StatusCode, string(raw)
+}
+
+func TestU3HTTPRealJWTAndExactContract(t *testing.T) {
+	f := newSourcingOwnerFixture(t)
+	for _, role := range []string{"", "readonly", "inactive", "agent", "raw-mcp"} {
+		status, body := u3Request(t, f, "strategies/list", role, `{"limit":50,"offset":0}`)
+		if status < 400 || strings.Contains(body, `"list"`) {
+			t.Fatalf("U3 refused-role boundary: %s status%d", role, status)
+		}
+	}
+	input := sourcingconsole.StrategyCreateArgs{Name: "合成海关导入策略", Config: u3Config(), IdempotencyKey: "u3-http-create-strategy"}
+	// Canonical wire arrays are explicit; direct Go nil slices are not a JSON
+	// null exception at the public boundary.
+	raw := bodyJSON(t, input)
+	raw = strings.ReplaceAll(raw, ":null", ":[]")
+	status, body := u3Request(t, f, "strategies/create", "admin", raw)
+	if status != 200 || !strings.Contains(body, `"success":true`) || f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_strategies`) != 1 {
+		t.Fatal("U3 owner create failed")
+	}
+	status, body = u3Request(t, f, "strategies/create", "admin", `{"name":"拒绝别名","config":{"Filters":{}},"idempotency_key":"u3-http-bad-nested"}`)
+	if status != 200 || !strings.Contains(body, `"success":false`) || f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_strategies`) != 1 {
+		t.Fatal("U3 nested contract accepted")
+	}
+	if f.count(t, `SELECT COUNT(*) FROM bm_contacts`) != 0 {
+		t.Fatal("strategy wrote sending contact")
+	}
+}

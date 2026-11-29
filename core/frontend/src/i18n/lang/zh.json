@@ -1749,7 +1749,7 @@
 		"mcp": {
 			"title": "MCP 接入",
 			"help": "为 Codex 桌面或 Claude 桌面单独签发受限密钥。只有当前有效的业主管理员可查看、签发或撤销，最终权限由服务端验证。",
-			"limitations": "首批工具仅支持查询禁止联系、加入禁止联系，以及任务概览、API 概览、任务发送汇总三项只读统计。不支持发送、移出、导入或修改密钥。",
+			"limitations": "基础工具支持禁止联系查询/加入及只读统计。启用客户开发后，可另行勾选策略、候选公司、证据、联系人和规范行导入准备工具。确认入库、发送、排期、移出禁联、删除和密钥设置仍由业主操作；旧密钥不会自动获得新增权限。",
 			"historyOnly": "最近成功调用仅表示历史业务调用已成功完成，不表示客户端在线，也不证明 Codex 与 Claude 均已接入。",
 			"disabled": "MCP 接入未启用，且需要先启用禁止联系功能。当前页面不能签发或撤销密钥。",
 			"capabilityFailed": "无法确认 MCP 接入是否启用。请刷新后重试；当前不能签发或撤销密钥。",
@@ -1797,8 +1797,28 @@
 				"suppression_add": "加入禁止联系",
 				"get_task_overview": "读取任务概览",
 				"get_api_overview_stats": "读取 API 概览",
-				"get_task_send_count_summary": "读取任务发送汇总"
+				"get_task_send_count_summary": "读取任务发送汇总",
+				"sourcing_strategies_list": "读取开发策略列表",
+				"sourcing_strategies_get": "读取开发策略版本",
+				"sourcing_strategies_create": "创建开发策略",
+				"sourcing_strategies_update": "更新开发策略",
+				"sourcing_companies_list": "读取候选公司列表",
+				"sourcing_companies_get": "读取候选公司及证据",
+				"sourcing_companies_create": "准备候选公司",
+				"sourcing_companies_update": "更新候选公司",
+				"sourcing_companies_exclude": "标记排除公司",
+				"sourcing_evidence_add": "添加来源证据",
+				"sourcing_contacts_add": "准备有来源的联系人",
+				"sourcing_import_preview": "预览规范行导入",
+				"sourcing_import_commit": "确认规范行导入候选池"
 			}
+		},
+		"sourcing": {
+			"strategies": "开发策略",
+			"companies": "候选公司",
+			"imports": "数据导入",
+			"review": "待审核",
+			"prospects": "潜客台账"
 		}
 	}
 }
