@@ -1,0 +1,64 @@
+{
+  "merge_base_main": "72d5882de8d590c0408d16827bc2035350fa52de",
+  "prior_um_head": "9112b2f4696f85244102345593fee7a6cd2b53b7",
+  "checks": [
+    {
+      "check": "node-tests",
+      "exit": 0,
+      "seconds": 0.23
+    },
+    {
+      "check": "preview-tests",
+      "exit": 0,
+      "seconds": 12.61
+    },
+    {
+      "check": "acceptance-tests",
+      "exit": 0,
+      "seconds": 3.18
+    },
+    {
+      "check": "production-build",
+      "exit": 0,
+      "seconds": 10.62
+    },
+    {
+      "check": "production-copy",
+      "exit": 0,
+      "seconds": 0.23
+    },
+    {
+      "check": "transport-check",
+      "exit": 0,
+      "seconds": 2.69
+    },
+    {
+      "check": "transport-test",
+      "exit": 0,
+      "seconds": 3.36
+    },
+    {
+      "check": "fixture-build",
+      "exit": 0,
+      "seconds": 9.74
+    },
+    {
+      "check": "changed-eslint",
+      "exit": 0,
+      "seconds": 0.82
+    }
+  ],
+  "frontend_node_tests": 24,
+  "static_preview_python_tests": 25,
+  "acceptance_bridge_python_tests": 5,
+  "transport_tests": 15,
+  "production_files": 250,
+  "same_build_path_sha256_equal": true,
+  "typecheck_exit": 2,
+  "inherited_tsx_diagnostics": 7,
+  "typecheck_byte_equal_to_baseline": true,
+  "mcp_enabled_by_default": false,
+  "desktop_clients_verified": false,
+  "docker_image_rebuilt": false,
+  "deployed": false
+}

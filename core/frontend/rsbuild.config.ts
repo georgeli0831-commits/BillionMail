@@ -67,6 +67,7 @@ export default defineConfig({
 			'import.meta.env': JSON.stringify({
 				SERVER: server,
 				API_URL_PREFIX: getEnv('API_URL_PREFIX'),
+				ADMIN_RETURN_URL: process.env.BILLIONMAIL_ADMIN_RETURN_URL || getEnv('BILLIONMAIL_ADMIN_RETURN_URL') || '',
 			}),
 		},
 	},

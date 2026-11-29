@@ -1,5 +1,15 @@
 # Downstream change notices
 
+## 2026-11-29 — Original-console return navigation
+
+- Preserve the original Chinese console, logo, complete navigation and authoring;
+  add a top-left return row with accessible collapsed behavior.
+- Read the fixed admin overview target only from trusted build configuration;
+  keep the loopback HTTP exception in the independent local fixture build.
+- Rebuild production assets with the already-approved N2O HTTPS target and record
+  actual round-trip checks. No business API or mail transport changes.
+  See `docs/okwhip/ADMIN-RETURN.md`.
+
 Upstream baseline: BillionMail v4.9, commit `8050523d2786cde0204736eaadd0d540b73e761a`.
 The upstream AGPL-3.0 licence and copyright notices remain unchanged.
 

@@ -84,7 +84,8 @@
 	},
 	"layout": {
 		"header": {
-			"submit": "提交需求"
+			"submit": "提交需求",
+			"backToAdmin": "返回后台"
 		},
 		"menu": {
 			"overview": "概览",
