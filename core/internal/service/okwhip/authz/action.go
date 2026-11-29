@@ -77,6 +77,9 @@ func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Actio
 	if !knownAction(action) {
 		return ErrActionDenied
 	}
+	if IsAIAction(action) && os.Getenv("BILLIONMAIL_OKWHIP_U5_ENABLED") != "true" {
+		return ErrActionDenied
+	}
 	if IsSearchAction(action) && os.Getenv("BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED") != "true" {
 		return ErrActionDenied
 	}

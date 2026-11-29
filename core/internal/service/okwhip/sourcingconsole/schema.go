@@ -162,13 +162,32 @@ func boundSchema(owner, name string, s map[string]any) {
 		}
 	case "basis_evidence_ids":
 		s["items"] = map[string]any{"type": "integer", "minimum": 1, "maximum": int64(9007199254740991)}
+	case "company_ids":
+		s["minItems"], s["maxItems"], s["uniqueItems"] = 1, 50, true
+		s["items"] = map[string]any{"type": "integer", "minimum": 1, "maximum": int64(9007199254740991)}
+	case "urls":
+		if owner == "StartInput" {
+			s["maxItems"] = 50
+		}
+		if owner == "CompanyURLs" {
+			s["maxItems"] = 3
+			s["items"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^https://"}
+		}
+	case "mode":
+		if owner == "StartInput" {
+			s["enum"] = []string{"screen", "research"}
+		}
+	case "supplier_name":
+		s["maxLength"] = 64
+	case "model_id":
+		s["maxLength"] = 200
 	case "shipment_count":
 		s["maximum"] = 1000000000
 	}
 	if owner == "DiscoveryInput" && name == "offset" {
 		s["maximum"] = 9
 	}
-	if s["type"] == "array" && name != "rows" && name != "columns" {
+	if s["type"] == "array" && name != "rows" && name != "columns" && name != "urls" {
 		if item, ok := s["items"].(map[string]any); ok && item["type"] == "string" {
 			item["minLength"] = 1
 			item["maxLength"] = 100

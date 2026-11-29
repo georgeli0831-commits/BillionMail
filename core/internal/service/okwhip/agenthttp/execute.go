@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/console"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/strictjson"
@@ -133,20 +134,23 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 func code(err error) string {
 	var invalid *suppression.ValidationError
 	var sourcingInvalid *sourcing.ValidationError
-	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) || errors.Is(err, sourcingsearch.ErrNotFound) {
+	if errors.As(err, &sourcingInvalid) || errors.Is(err, strictjson.ErrInvalid) || errors.Is(err, sourcing.ErrNotFound) || errors.Is(err, sourcingsearch.ErrNotFound) || errors.Is(err, sourcingai.ErrInvalid) || errors.Is(err, sourcingai.ErrNotFound) {
 		return "INVALID_ARGUMENT"
 	}
-	if errors.Is(err, sourcing.ErrConflict) || errors.Is(err, sourcingsearch.ErrConflict) {
+	if errors.Is(err, sourcing.ErrConflict) || errors.Is(err, sourcingsearch.ErrConflict) || errors.Is(err, sourcingai.ErrConflict) {
 		return "CONFLICT"
 	}
 	if errors.Is(err, authz.ErrActionDenied) {
 		return "FORBIDDEN"
 	}
-	if errors.Is(err, sourcing.ErrDisabled) || errors.Is(err, sourcingsearch.ErrDisabled) {
+	if errors.Is(err, sourcing.ErrDisabled) || errors.Is(err, sourcingsearch.ErrDisabled) || errors.Is(err, sourcingai.ErrDisabled) {
 		return "UNAVAILABLE"
 	}
-	if errors.Is(err, sourcingsearch.ErrNotConfigured) {
+	if errors.Is(err, sourcingsearch.ErrNotConfigured) || errors.Is(err, sourcingai.ErrNotConfigured) {
 		return "NOT_CONFIGURED"
+	}
+	if errors.Is(err, sourcingai.ErrBudget) || errors.Is(err, sourcingai.ErrUsage) {
+		return "BUDGET_REACHED"
 	}
 	if errors.Is(err, sourcingsearch.ErrStorageRightsRequired) {
 		return "STORAGE_RIGHTS_REQUIRED"

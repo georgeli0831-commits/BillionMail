@@ -38,6 +38,19 @@ const tabs = computed(() =>
 	(route.matched[1]?.children || []).filter(tab => !tab.meta?.hidden && available(tab.meta || {}))
 )
 const openTab = (name: string) => router.push({ name })
+watch(
+	() => [capability.state, capability.searchEnabled, capability.aiEnabled, route.name],
+	() => {
+		if (
+			capability.state === 'ready' &&
+			!capability.searchEnabled &&
+			capability.aiEnabled &&
+			route.name === 'SourcingResearch'
+		)
+			router.replace({ name: 'SourcingAssessment' })
+	},
+	{ immediate: true }
+)
 </script>
 <style scoped>
 .route-tabs {

@@ -39,6 +39,9 @@ func Execute(ctx context.Context, db gdb.DB, principal authz.Principal, action a
 		actor.Source = "browser_file"
 	}
 	store := sourcing.NewStore(db)
+	if authz.IsAIAction(action) {
+		return executeAI(ctx, db, principal, action, raw, actor)
+	}
 	if authz.IsSearchAction(action) {
 		return executeSearch(ctx, db, principal, action, raw, actor)
 	}
@@ -158,6 +161,9 @@ func Execute(ctx context.Context, db gdb.DB, principal authz.Principal, action a
 }
 
 func ReadOnly(action authz.Action) bool {
+	if authz.IsAIAction(action) {
+		return action != authz.SourcingAIStart && action != authz.SourcingAICancel
+	}
 	if authz.IsSearchAction(action) {
 		return action != authz.SourcingSearchStart && action != authz.SourcingSearchDiscover
 	}
