@@ -37,6 +37,10 @@ func TestU1SuppressedCountFixture(t *testing.T) {
 	fixture := newU1SubmissionFixture(t)
 	ctx := context.Background()
 	queries := []string{
+		`CREATE TABLE account(account_id BIGINT PRIMARY KEY,status INT)`,
+		`CREATE TABLE role(role_id BIGINT PRIMARY KEY,role_name TEXT,status INT)`,
+		`CREATE TABLE account_role(account_id BIGINT,role_id BIGINT)`,
+		`INSERT INTO account VALUES (1,1)`, `INSERT INTO role VALUES (1,'admin',1)`, `INSERT INTO account_role VALUES (1,1)`,
 		`ALTER TABLE email_tasks ADD COLUMN sends_count INT DEFAULT 0,ADD COLUMN delivered_count INT DEFAULT 0,ADD COLUMN bounced_count INT DEFAULT 0,ADD COLUMN deferred_count INT DEFAULT 0,ADD COLUMN stats_update_time INT DEFAULT 0`,
 		`INSERT INTO email_tasks(id,task_name,recipient_count,task_process,group_id) VALUES(1,'synthetic',4,1,0),(2,'all-suppressed',1,2,0)`,
 		`INSERT INTO recipient_info(task_id,recipient,is_sent,sent_time,message_id) VALUES(1,'sent@example.invalid',1,120,'synthetic'),(1,'blocked@example.invalid',3,0,''),(1,'old@example.invalid',3,0,''),(1,'pending@example.invalid',0,0,''),(2,'all-stopped@example.invalid',3,0,'')`,
@@ -51,7 +55,11 @@ func TestU1SuppressedCountFixture(t *testing.T) {
 	server.SetAddr("127.0.0.1:0")
 	server.SetDumpRouterMap(false)
 	server.Group("/api", func(group *ghttp.RouterGroup) {
-		group.Middleware(middlewares.HandleApiResponse)
+		group.Middleware(func(r *ghttp.Request) {
+			r.SetCtxVar("accountId", int64(1))
+			r.SetCtxVar("roles", []string{"admin"})
+			r.Middleware.Next()
+		}, middlewares.HandleApiResponse)
 		group.Bind(batchcontroller.NewV1())
 	})
 	if err := server.Start(); err != nil {

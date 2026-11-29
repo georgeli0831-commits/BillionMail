@@ -33,6 +33,10 @@ type Input struct {
 type Actor struct {
 	ID             int64
 	IdempotencyKey string
+	// Label and AfterTx are supplied only by trusted application adapters, never
+	// decoded from the public/UI input. Zero values preserve the original path.
+	Label   string
+	AfterTx func(context.Context, gdb.TX, Result) error
 }
 
 type Result struct {
@@ -87,7 +91,11 @@ func (s *Store) Add(ctx context.Context, input Input, actor Actor) (Entry, error
 		return Entry{}, err
 	}
 	result, err := s.mutate(ctx, "add", input, actor, func(tx gdb.TX) (Result, error) {
-		entry, err := insertTx(tx, input, time.Now().Unix(), fmt.Sprint(actor.ID))
+		label := fmt.Sprint(actor.ID)
+		if actor.Label != "" {
+			label = actor.Label
+		}
+		entry, err := insertTx(tx, input, time.Now().Unix(), label)
 		return Result{Entries: []Entry{entry}}, err
 	})
 	if err != nil {

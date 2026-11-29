@@ -1,0 +1,18 @@
+{
+  "node_tests": 22,
+  "python_preview_tests": 25,
+  "python_acceptance_bridge_tests": 5,
+  "changed_files_eslint_exit": 0,
+  "normal_build_exit": 0,
+  "production_copy_exit": 0,
+  "normal_build_files": 250,
+  "same_build_copy_identical": true,
+  "fixture_build_exit": 0,
+  "typecheck_exit": 2,
+  "baseline_typecheck_exit": 2,
+  "typecheck_diagnostics": 7,
+  "typecheck_output_identical_to_baseline": true,
+  "full_vue_template_typecheck_claimed": false,
+  "transport_stub_tests": 15,
+  "production_dependency_audit_vulnerabilities": 0
+}

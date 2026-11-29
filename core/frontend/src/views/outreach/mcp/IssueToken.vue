@@ -1,0 +1,164 @@
+<template>
+	<n-modal
+		v-model:show="show"
+		preset="card"
+		:title="t('outreach.mcp.issue')"
+		style="width: 600px; max-width: calc(100vw - 32px)"
+		:mask-closable="!saving"
+		:closable="!saving"
+		:close-on-esc="!saving">
+		<template v-if="secret.outcome !== 'idle'">
+			<n-alert :type="secret.outcome === 'shown' ? 'warning' : 'error'" class="mb-16px">
+				{{ t(secret.outcome === 'shown' ? 'outreach.mcp.onceOnly' : 'outreach.mcp.unrecoverable') }}
+			</n-alert>
+			<template v-if="secret.outcome === 'shown'">
+				<n-form-item :label="t('outreach.mcp.token')">
+					<n-input
+						:value="secret.token"
+						type="textarea"
+						readonly
+						:autosize="{ minRows: 3 }"
+						:input-props="{ autocomplete: 'off', spellcheck: false }" />
+				</n-form-item>
+				<p>{{ t('outreach.mcp.manualEntry') }}</p>
+			</template>
+			<n-flex justify="end"
+				><n-button @click="show = false">{{ t('outreach.mcp.closeClear') }}</n-button></n-flex
+			>
+		</template>
+		<n-form v-else label-placement="top" @submit.prevent="save">
+			<n-alert type="warning" class="mb-16px">{{ t('outreach.mcp.issueWarning') }}</n-alert>
+			<n-form-item :label="t('outreach.mcp.client')">
+				<n-select v-model:value="form.client_id" :options="clientOptions" :disabled="saving" />
+			</n-form-item>
+			<n-alert v-if="blocked" type="warning" class="mb-16px">{{
+				t('outreach.mcp.revokeFirst')
+			}}</n-alert>
+			<n-form-item :label="t('outreach.mcp.scopesLabel')">
+				<n-checkbox-group v-model:value="form.scopes" :disabled="saving">
+					<n-space vertical>
+						<n-checkbox
+							v-for="scope in availableScopes"
+							:key="scope"
+							:value="scope"
+							:label="t(`outreach.mcp.scopes.${scope}`)" />
+					</n-space>
+				</n-checkbox-group>
+			</n-form-item>
+			<n-form-item :label="t('outreach.mcp.validDays')">
+				<n-input-number
+					v-model:value="form.valid_days"
+					:min="1"
+					:max="90"
+					:precision="0"
+					:disabled="saving" />
+			</n-form-item>
+			<n-checkbox v-model:checked="confirmed" :disabled="saving" class="mb-20px">
+				{{ t('outreach.mcp.issueConsent') }}
+			</n-checkbox>
+			<n-alert v-if="failed" type="error" class="mb-16px" role="alert">
+				{{ t('outreach.mcp.writeFailed') }}
+			</n-alert>
+			<n-flex justify="end">
+				<n-button :disabled="saving" @click="show = false">{{
+					t('common.actions.cancel')
+				}}</n-button>
+				<n-button type="primary" attr-type="submit" :disabled="!canSubmit" :loading="saving">
+					{{ t(failed ? 'outreach.mcp.retryIssue' : 'outreach.mcp.confirmIssue') }}
+				</n-button>
+			</n-flex>
+		</n-form>
+	</n-modal>
+</template>
+
+<script lang="ts" setup>
+import { onBeforeRouteLeave } from 'vue-router'
+import { issueMcpToken } from '@/api/modules/outreach/mcp'
+import { writeIntent, type WriteIntent } from '../suppressions/state'
+import {
+	OneTimeIssue,
+	clientNeedsRevocation,
+	validIssueInput,
+	type ClientId,
+	type IssueInput,
+	type McpScope,
+	type TokenMetadata,
+} from './state'
+const props = defineProps<{
+	canWrite: boolean
+	clients: TokenMetadata[]
+	availableScopes: McpScope[]
+}>()
+const show = defineModel<boolean>('show', { default: false })
+const emit = defineEmits<{ saved: [] }>()
+const { t } = useI18n()
+const secret = reactive(new OneTimeIssue())
+const form = reactive<{ client_id: ClientId; scopes: McpScope[]; valid_days: number | null }>({
+	client_id: 'codex-desktop',
+	scopes: [],
+	valid_days: 30,
+})
+const confirmed = ref(false)
+const saving = ref(false)
+const failed = ref(false)
+let intent: WriteIntent | null = null
+const blocked = computed(() => clientNeedsRevocation(props.clients, form.client_id))
+const clientOptions = computed(() =>
+	['codex-desktop', 'claude-desktop'].map(client => ({
+		value: client,
+		label: t(`outreach.mcp.clients.${client}`),
+	}))
+)
+const input = computed<IssueInput>(() => ({
+	client_id: form.client_id,
+	scopes: [...form.scopes].sort(),
+	valid_days: form.valid_days ?? 0,
+	confirm: true,
+}))
+const canSubmit = computed(
+	() =>
+		props.canWrite &&
+		!saving.value &&
+		confirmed.value &&
+		!blocked.value &&
+		validIssueInput(input.value, props.availableScopes)
+)
+watch(
+	show,
+	open => {
+		secret.clear()
+		if (!open) return
+		Object.assign(form, {
+			client_id: 'codex-desktop',
+			scopes: [...props.availableScopes],
+			valid_days: 30,
+		})
+		confirmed.value = false
+		failed.value = false
+		intent = null
+	},
+	{ flush: 'sync' }
+)
+onBeforeRouteLeave(() => {
+	secret.clear()
+})
+onBeforeUnmount(() => {
+	secret.clear()
+})
+async function save() {
+	if (!canSubmit.value) return
+	const payload = input.value
+	intent = writeIntent(intent, payload)
+	const revision = secret.begin()
+	saving.value = true
+	failed.value = false
+	try {
+		const data = await issueMcpToken({ ...payload, idempotency_key: intent.idempotency_key })
+		if (secret.accept(revision, data)) emit('saved')
+	} catch {
+		failed.value = true
+	} finally {
+		saving.value = false
+	}
+}
+</script>
