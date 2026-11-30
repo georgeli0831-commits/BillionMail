@@ -36,6 +36,8 @@
 
 两条都是浏览器顶层导航（按钮或 `window.location`），没有 XHR，所以没有 Access 会话时由边缘把浏览器带到身份提供方，不受 CORS 影响。登录页不会自动尝试 Access，用户点一次按钮：已有 Access 会话就直接进入后台，没有就先完成 Access 登录再回来，不再要求应用密码。其余后台 API 仍由应用 JWT 保护，Access 不会替代或放宽应用认证。主控制台本身继续按既定方案走 Tunnel。
 
+生产 profile（[deploy/production](../../deploy/production/README.md)）按此执行：整个主机名只经 Tunnel 到达，connector 不做 Access 校验，`check_remote.py` 拒绝任何覆盖整机或其他路径的 Access 应用。公开后登录失败计数改为只信 connector 转来的 `Cf-Connecting-Ip`（`BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS`），访客自带的 `X-Forwarded-For` 等头会被删除。
+
 ## 配置（由嘉明在本机填写，不进源码）
 
 | 变量 | 说明 |

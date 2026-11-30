@@ -5,6 +5,8 @@ FROM ${LOCAL_BASE}
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 LABEL org.okwhip.local-ai.profile="local-ai-v1"
+# Production refuses a core built before the trusted-proxy client-address fix.
+LABEL org.okwhip.core.trusted-proxy="v1"
 RUN rm -rf /opt/billionmail/core/public/dist
 COPY billionmail /opt/billionmail/core/billionmail
 COPY dist/ /opt/billionmail/core/public/dist/

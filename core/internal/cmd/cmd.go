@@ -175,6 +175,14 @@ var (
 			// Use Redis for session storage
 			// s.SetSessionStorage(gsession.NewStorageRedis(g.Redis()))
 
+			// Behind the production tunnel only the connector may state the
+			// client address; it must be normalised before any handler reads it.
+			trustedProxies, err := middleware.ParseTrustedProxies(os.Getenv(middleware.TrustedProxyEnv))
+			if err != nil {
+				return err
+			}
+			s.Use(middleware.TrustedProxy(trustedProxies))
+
 			// ip whitelist middleware
 			s.Use(middleware.UnsubscribePrivacy)
 			s.Use(middleware.IPWhitelist)
