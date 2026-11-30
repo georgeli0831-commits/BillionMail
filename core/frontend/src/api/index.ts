@@ -158,6 +158,14 @@ instance.interceptors.response.use(
 	},
 	error => {
 		removeController(error.config || {})
+		if (error.config?.fetchOptions?.loadFn) {
+			error.config.fetchOptions.loadFn()
+		}
+		if (error.response?.status === 401) {
+			const userStore = useUserStore()
+			userStore.resetLoginInfo()
+			router.push('/login')
+		}
 		return Promise.reject(error)
 	}
 )

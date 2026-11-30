@@ -46,3 +46,25 @@
 ## 尚待真实配置
 
 用户在本机页面自行填写四家实际 API Key、模型和独立 Brave Key 后，才能验证其账号/地域/模型/额度。没有读取或代填真实 Key。公开源码不包含私密运行状态。网页 HTTPS GET 仅此 local profile 使用，生产 profile 须另审；服务器、邮件与 WhatsApp 实际投递均未启用。通用化配置仍仅预留，没有启动第二业务或多租户。
+
+## 后续联网和五服务批次
+
+上述 497 产品收据保留不改。DNS 修复 `9ce1cee6` 已经 PR #27 合并；新增搜索与导航批次 `d366ad50` 已经 PR #28 合并。第二批独立镜像为 `billionmail-core@sha256:660ba910499db156c4f13cfce5dcc9eaa02bf203639792c7507c26557f554692`。
+
+| 范围 | 新批次证据与边界 |
+| --- | --- |
+| 真实 DNS / TLS | 生产 broker policy 经仅全 synthetic-IP 时的固定 DoH、完整公网地址检查和 pinned TLS，对 11 个官方 AI / 搜索主机完成严格证书与主机名握手；0 次供应商 HTTP、0 Key、0 计费操作。没有更改 Mac 代理或 DNS。Python 3.14 的完整响应关闭 socket 回归通过，早先失败收据保留。 |
+| 新增服务 | 独立“设置 → 搜索与获客 API”，Brave / Serper / Tavily / Exa / Hunter 各自配置、显式单次预览；联系方式意图、来源和未核验状态见 `LOCAL-SEARCH-PROVIDERS.md`。 |
+| Go / 前端 | build / vet / test 均通过，812 条 pass、47 包、0 fail，17 个旧手工 skip 集合不变；测试期间仅 git commit，862 个 Go / MCP 文件 SHA 前后完全相同。前端 55 项测试通过，normal / local 均 283 个资源，97 / 94 / 28 样式图标检查通过；继承的 7 项 TypeScript 诊断不变。 |
+| 镜像 / 协议 | 固定 d366 / 660 镜像 amd64、二进制与逐资源 SHA 通过。真实 Go / PG / Redis / 生产 broker 导入模块，经隔离 TLS fixture 的四家 AI 与五家搜索通过；新增四主机各 2 次合成预览，重启后 Key 保持。三类草稿重启保持，27 次禁发拒绝；临时预览没有新增公司 / 联系人 / 发现记录。不是供应商真实账号验收。 |
+| 同用户升级 | 公开 runtime 25 文件与源码 SHA 一致；仅变更 CORE_IMAGE，保留既有 owner、私密密钥、用户配置和数据。用户指定登录在升级后和重启后均实际通过。4350 → 4360 → 4361 路由与 5 服务健康通过；没有读取 AI Key 或执行 provider 操作。 |
+| 浏览器首轮 | 保留旧 QA 浏览器会话时，实际页面未通过：仍有 TTL 的旧 JWT 被后端 HTTP 401 拒绝，前端错误分支没有清会话，退出确认也被 API 拒绝困住。该问题须独立修复并回到浏览器复验；上述 API / 镜像通过不代表浏览器已通过。 |
+| MCP / 服务器 | 新四服务没有新增 MCP action；既有 SDK fixture 不等于 Codex / Claude 双桌面实接管。CloudCone 未部署，本地合并与运行不能写成服务器上线。 |
+
+新增收据仍仅在本机 `artifacts/local-functional-ai-validation/`：`live-public-tls-9ce.json`、`regression/attempt-search5-frozen-1/`、`regression/frontend-search/`、`search5-frozen-image/`、`functional/run-d366-search5-final-1/`、`search5-user-final-validation.json`、`browser-d366-stale-session.json`。不公开私密运行状态或凭据。
+
+### 旧会话恢复窄修
+
+仅修正 Axios HTTP 401 错误分支和显式退出清理：失效登录先清本地会话再跳登录；HTTP 403 或普通请求断网不登出；显式退出即使 API 拒绝也完成本地清理和确认框回调。没有放宽后端认证、Cookie、安全路径或网络边界。
+
+针对性测试装载实际 API 与 Pinia store 模块，先在旧代码复现 2 项失败，再验证 HTTP 401、403、旧 body-code 401、退出失败 / 成功、真实 Pinia 持久状态清理和原请求取消行为。旧 55 + 新 5 共 60 项通过；normal / local 构建均为 283 个资源、97 / 94 / 28 样式图标无缺失，继承的 7 项 TypeScript 诊断逐字不变。Go / provider 源码未改，不重复这些已有全链。收据为 `regression/auth-recovery/`。此时实际浏览器复验因 Mac 锁屏等待用户本人解锁，不能记为已通过。

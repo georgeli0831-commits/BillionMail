@@ -46,9 +46,14 @@ export default defineStore(
 				title: t('user.logout.title'),
 				content: t('user.logout.content'),
 				onConfirm: async () => {
-					await logoutApi()
-					resetLoginInfo()
-					router.push('/login')
+					try {
+						await logoutApi()
+					} catch {
+						// Explicit local logout must complete even if the server cannot revoke the session.
+					} finally {
+						resetLoginInfo()
+						router.push('/login')
+					}
 				},
 			})
 		}
