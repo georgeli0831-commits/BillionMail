@@ -1,0 +1,59 @@
+{
+  "source_commit": "f4d848b9974c66c29b1eacd3d1860a4e7a5075da",
+  "platform": "linux/amd64",
+  "image_tag": "billionmail-core:okwhip-prelaunch-ready-amd64-local-20261130",
+  "deployment_performed": false,
+  "mail_entrypoint_started": false,
+  "full_application_smoke": false,
+  "built_binary": {
+    "format": "ELF64",
+    "e_machine": 62,
+    "architecture": "x86-64",
+    "bytes": 80992969
+  },
+  "binary_sha256": "a1ef63cfd8daf06efecfe2534d5f31d82d98adeae0c0d9e0cdade73f61706d36",
+  "image_id": "sha256:a559eb3a75599f90b666962b8acbbc75e886acbea6d4a3e7ed3617ade72bf6a8",
+  "image_architecture": "amd64",
+  "image_os": "linux",
+  "image_repo_digests": [
+    "billionmail-core@sha256:a559eb3a75599f90b666962b8acbbc75e886acbea6d4a3e7ed3617ade72bf6a8"
+  ],
+  "original_dockerfile_sha256": "ea070b8bc981a4ae88507e3e7ca65a9eb62daea017a0b8a8b3a673f517548e50",
+  "extracted_binary": {
+    "format": "ELF64",
+    "e_machine": 62,
+    "architecture": "x86-64",
+    "bytes": 80992969
+  },
+  "static_assets": {
+    "files": 280,
+    "all_paths_and_sha256_equal_production_manifest": true,
+    "index_html_sha256": "a9af13967e8d89b0ff3c0e9c48f80e76c84e92e08aa142f7965cd3674e18198e",
+    "asset_map_sha256": "8e6349d5d7b31e6f6b0a55525536c618027e6c67148860d9e052e613d557b247",
+    "style_smoke": {
+      "css_files": 45,
+      "checked_selectors": 98,
+      "icon_selectors": 95,
+      "mdi_selectors": 28,
+      "missing_selectors": []
+    }
+  },
+  "binary_version_smoke": {
+    "command": "/opt/billionmail/core/billionmail --version",
+    "output": "v4.9.0",
+    "exit_code": 0,
+    "network_mode": "none",
+    "rootfs_readonly": true,
+    "capabilities_dropped": [
+      "ALL"
+    ],
+    "no_new_privileges": true,
+    "no_host_mounts_or_ports": true
+  },
+  "status": "amd64_build_binary_and_assets_passed",
+  "finished_at_utc": "2026-11-30T04:46:11Z",
+  "source_core_tree": "747033aa2fd3fc6d3a0822489a5f7718f277cece",
+  "source_core_docker_tree": "3fbfe945643f5598551eda46d2c6cf179c9ac916",
+  "source_guard_docker_tree": "9b1a02cd5fe9e80ab759d738201afd60c64f6fa1",
+  "receipt_scope": "Build, ELF, exact assets and CLI only; actual console receipt is separate."
+}

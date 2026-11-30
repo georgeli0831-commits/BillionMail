@@ -1,0 +1,537 @@
+{
+  "scope": "local disconnected guard fixture, no mail/app daemon",
+  "server_changes": false,
+  "host_network_used": false,
+  "host_firewall_changed": false,
+  "provider_calls": false,
+  "docker_endpoint_transport": "frozen-local-unix",
+  "guard_image": "okwhip-console-guard@sha256:cc5fd0ff161d2ca22768697c98f5e306cc71625af93c7a9b88712a3a84dc91a5",
+  "fixture_image": "okwhip-b2-probe@sha256:e86482c935a2d49de1697ddeead54f5a754e1ac31025816e6bb092a63ae5ae9d",
+  "positive": [
+    {
+      "family": "ipv4",
+      "port": 22,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv4",
+      "port": 25,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv4",
+      "port": 465,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv4",
+      "port": 587,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv4",
+      "port": 2525,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv4",
+      "port": 443,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv4",
+      "port": 62017,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 22,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 25,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 465,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 587,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 2525,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 443,
+      "connected": true,
+      "reply": "ACK"
+    },
+    {
+      "family": "ipv6",
+      "port": 62017,
+      "connected": true,
+      "reply": "ACK"
+    }
+  ],
+  "sink_before": {
+    "counters": {
+      "ipv4": {
+        "22": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "25": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "2525": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "443": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "465": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "587": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "62017": {
+          "after": 0,
+          "auth": 1,
+          "before": 1,
+          "connections": 2,
+          "mail": 1
+        },
+        "6379": {
+          "after": 0,
+          "auth": 0,
+          "before": 0,
+          "connections": 0,
+          "mail": 0
+        }
+      },
+      "ipv6": {
+        "22": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "25": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "2525": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "443": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "465": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "587": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "62017": {
+          "after": 0,
+          "auth": 1,
+          "before": 1,
+          "connections": 2,
+          "mail": 1
+        },
+        "6379": {
+          "after": 0,
+          "auth": 0,
+          "before": 0,
+          "connections": 0,
+          "mail": 0
+        }
+      }
+    },
+    "pid": 1
+  },
+  "negative": [
+    {
+      "family": "ipv4",
+      "port": 22,
+      "connected": false
+    },
+    {
+      "family": "ipv4",
+      "port": 25,
+      "connected": false
+    },
+    {
+      "family": "ipv4",
+      "port": 465,
+      "connected": false
+    },
+    {
+      "family": "ipv4",
+      "port": 587,
+      "connected": false
+    },
+    {
+      "family": "ipv4",
+      "port": 2525,
+      "connected": false
+    },
+    {
+      "family": "ipv4",
+      "port": 443,
+      "connected": false
+    },
+    {
+      "family": "ipv4",
+      "port": 62017,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 22,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 25,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 465,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 587,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 2525,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 443,
+      "connected": false
+    },
+    {
+      "family": "ipv6",
+      "port": 62017,
+      "connected": false
+    }
+  ],
+  "redis": [
+    "PONG",
+    "PONG"
+  ],
+  "http_response": true,
+  "status": "local_namespace_policy_passed",
+  "sink_after": {
+    "counters": {
+      "ipv4": {
+        "22": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "25": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "2525": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "443": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "465": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "587": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "62017": {
+          "after": 0,
+          "auth": 1,
+          "before": 1,
+          "connections": 2,
+          "mail": 1
+        },
+        "6379": {
+          "after": 0,
+          "auth": 0,
+          "before": 0,
+          "connections": 1,
+          "mail": 0
+        }
+      },
+      "ipv6": {
+        "22": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "25": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "2525": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "443": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "465": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "587": {
+          "after": 0,
+          "auth": 1,
+          "before": 0,
+          "connections": 1,
+          "mail": 1
+        },
+        "62017": {
+          "after": 0,
+          "auth": 1,
+          "before": 1,
+          "connections": 2,
+          "mail": 1
+        },
+        "6379": {
+          "after": 0,
+          "auth": 0,
+          "before": 0,
+          "connections": 1,
+          "mail": 0
+        }
+      }
+    },
+    "pid": 1
+  },
+  "counters_before": {
+    "forward_drop": 0,
+    "http_in": 0,
+    "http_reply": 0,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 2,
+    "nd_out": 1,
+    "out_other_drop": 0,
+    "out_tcp4_drop": 0,
+    "out_tcp6_drop": 0,
+    "out_udp4_drop": 0,
+    "out_udp6_drop": 0,
+    "redis_out": 0,
+    "redis_reply": 0
+  },
+  "counters_after": {
+    "forward_drop": 0,
+    "http_in": 18,
+    "http_reply": 18,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 2,
+    "nd_out": 1,
+    "out_other_drop": 1,
+    "out_tcp4_drop": 12,
+    "out_tcp6_drop": 12,
+    "out_udp4_drop": 1,
+    "out_udp6_drop": 1,
+    "redis_out": 12,
+    "redis_reply": 8
+  },
+  "gateway_dns": [
+    {
+      "case": "gateway4",
+      "route_source": "172.29.254.12",
+      "connected": false
+    },
+    {
+      "case": "gateway6",
+      "route_source": "fd2a:7c19:35::12",
+      "connected": false
+    },
+    {
+      "case": "docker_dns",
+      "replied": false
+    },
+    {
+      "case": "udp6",
+      "replied": false
+    }
+  ],
+  "gateway_counters_before": {
+    "forward_drop": 0,
+    "http_in": 18,
+    "http_reply": 18,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 2,
+    "nd_out": 1,
+    "out_other_drop": 1,
+    "out_tcp4_drop": 10,
+    "out_tcp6_drop": 10,
+    "out_udp4_drop": 0,
+    "out_udp6_drop": 0,
+    "redis_out": 12,
+    "redis_reply": 8
+  },
+  "gateway_counters_after": {
+    "forward_drop": 0,
+    "http_in": 18,
+    "http_reply": 18,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 2,
+    "nd_out": 1,
+    "out_other_drop": 1,
+    "out_tcp4_drop": 12,
+    "out_tcp6_drop": 12,
+    "out_udp4_drop": 1,
+    "out_udp6_drop": 1,
+    "redis_out": 12,
+    "redis_reply": 8
+  },
+  "invalid_marker_flag_or_rules_refused": true,
+  "valid_marker_executes_fixture_only": true,
+  "forward_scope": "default-drop rule attested, no separate routed forwarding positive fixture",
+  "whole_application_started": false,
+  "finished_at_utc": "2026-11-30T04:22:13Z",
+  "source_sha256": {
+    "Dockerfiles/console-guard/Dockerfile": "92f3bad747b221afb2fd7d672e3746f11c623068331e374bb1c3a87ef12b86fc",
+    "Dockerfiles/console-guard/guard.py": "9f69a90126d1400205a3a148e7e3b509a94ab8364706592f417af2c0034100a2",
+    "Dockerfiles/console-guard/rules.py": "90f21447f1a7f487c7af2e3d31a7ceb18632107f7a4781a07ad872a6d395d0a3",
+    "core/qa/b2-network/Dockerfile": "0a76c5c1e31793378ddab8907eb27627370f5433ef026f258a940fe4387973d4",
+    "core/qa/b2-network/probe.py": "21198902161efb49dfbdf9e78dde87fd62a81c99507dd07a35a341dcfaff4566",
+    "core/qa/b2-network/run.py": "0f6e2e056d184f24c74d6fd396e81b7f7daf478f56fe49fbe781b7e30e37750a",
+    "core/qa/b2-network/sink.py": "8b9409300f701288f7263f5501ff96c770932b8c4c59d92ceec2beeb587cc095",
+    "core/qa/b2-network/test_launch.py": "6792984d92c17f1758857254d569d530beee6b8ae58a16006d06ce522e9f8f22",
+    "deploy/console/compose.yaml": "f8cdcbbb304bcb53639b773fb3b19a2469101c263f68f4349e6c0445091d5517",
+    "deploy/console/entrypoint.py": "df8f0680014be3ff762a9b99884e278de58e89e8ced0613552a0913ad6bc5da7",
+    "deploy/console/launch.py": "b46160064232f8e64c3a28d9ae7435164819e7c890f0ae42c7507aaf05661136",
+    "deploy/console/runtime.env.example": "f5ec0760c8065208160d83d35c6e92164393834080932b076945be65b118fbd1"
+  },
+  "launcher_test_groups": 9,
+  "local_fixture_resources_removed": true,
+  "current_profile_launcher_verification": {
+    "returncode": 0,
+    "groups": 9,
+    "source_sha256": {
+      "deploy/console/compose.yaml": "910552b4472b0e354d4e7e4619f9ae1721532392d8b1272322c4fa366cecea5a",
+      "deploy/console/entrypoint.py": "df8f0680014be3ff762a9b99884e278de58e89e8ced0613552a0913ad6bc5da7",
+      "deploy/console/launch.py": "8417c7f299ee33a064a859abcb40bf3a04f34b9c922ae2aa3ae84320da8bdd42",
+      "deploy/console/runtime.env.example": "eea7776da057330bba9fc59f17063480971cb1c8606f264edfc09eaea98c1d23",
+      "core/qa/b2-network/test_launch.py": "7f5baae0031219ae0adda4ccf5ce0ae011a26d5c141211ab72487e68fb8c7d61"
+    },
+    "notes": "Current profile after actual Docker extra_hosts correction, explicit amd64, real HTTP health and IP whitelist=false. Kernel guard source/image unchanged from network-result.json."
+  }
+}

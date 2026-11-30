@@ -1,0 +1,13 @@
+{
+  "source_commit": "675b0de8",
+  "tests": 184,
+  "passed": 184,
+  "failed": 0,
+  "skipped": 0,
+  "production_assets": 280,
+  "checked_selectors": 98,
+  "icons": 95,
+  "mdi_selectors": 28,
+  "missing_selectors": [],
+  "note": "Actual original Vue script/template tests and normal production build; no browser visual approval or real provider connectivity claimed."
+}

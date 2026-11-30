@@ -1,0 +1,236 @@
+{
+  "scope": "prelaunch B1/B2 and inherited full suite; isolated PG and synthetic SDK fixtures only",
+  "packages": [
+    "billionmail-core",
+    "billionmail-core/api/abnormal_recipient",
+    "billionmail-core/api/abnormal_recipient/v1",
+    "billionmail-core/api/askai",
+    "billionmail-core/api/askai/v1",
+    "billionmail-core/api/batch_mail",
+    "billionmail-core/api/batch_mail/v1",
+    "billionmail-core/api/campaign",
+    "billionmail-core/api/campaign/v1",
+    "billionmail-core/api/contact",
+    "billionmail-core/api/contact/v1",
+    "billionmail-core/api/dockerapi",
+    "billionmail-core/api/dockerapi/v1",
+    "billionmail-core/api/domains",
+    "billionmail-core/api/domains/v1",
+    "billionmail-core/api/email_template",
+    "billionmail-core/api/email_template/v1",
+    "billionmail-core/api/files",
+    "billionmail-core/api/files/v1",
+    "billionmail-core/api/languages",
+    "billionmail-core/api/languages/v1",
+    "billionmail-core/api/mail_boxes",
+    "billionmail-core/api/mail_boxes/v1",
+    "billionmail-core/api/mail_services",
+    "billionmail-core/api/mail_services/v1",
+    "billionmail-core/api/okwhip/v1",
+    "billionmail-core/api/okwhip_acquisition/v1",
+    "billionmail-core/api/okwhip_agent/v1",
+    "billionmail-core/api/okwhip_ai/v1",
+    "billionmail-core/api/okwhip_search/v1",
+    "billionmail-core/api/okwhip_sourcing/v1",
+    "billionmail-core/api/okwhip_suppression/v1",
+    "billionmail-core/api/okwhip_unsubscribe/v1",
+    "billionmail-core/api/okwhip_whatsapp/v1",
+    "billionmail-core/api/operation_log",
+    "billionmail-core/api/operation_log/v1",
+    "billionmail-core/api/overview",
+    "billionmail-core/api/overview/v1",
+    "billionmail-core/api/rbac",
+    "billionmail-core/api/rbac/v1",
+    "billionmail-core/api/relay",
+    "billionmail-core/api/relay/v1",
+    "billionmail-core/api/settings",
+    "billionmail-core/api/settings/v1",
+    "billionmail-core/api/subscribe_list",
+    "billionmail-core/api/subscribe_list/v1",
+    "billionmail-core/api/tags",
+    "billionmail-core/api/tags/v1",
+    "billionmail-core/cmd/acme",
+    "billionmail-core/internal/cmd",
+    "billionmail-core/internal/consts",
+    "billionmail-core/internal/controller/abnormal_recipient",
+    "billionmail-core/internal/controller/askai",
+    "billionmail-core/internal/controller/batch_mail",
+    "billionmail-core/internal/controller/campaign",
+    "billionmail-core/internal/controller/contact",
+    "billionmail-core/internal/controller/dockerapi",
+    "billionmail-core/internal/controller/domains",
+    "billionmail-core/internal/controller/email_template",
+    "billionmail-core/internal/controller/files",
+    "billionmail-core/internal/controller/languages",
+    "billionmail-core/internal/controller/mail_boxes",
+    "billionmail-core/internal/controller/mail_services",
+    "billionmail-core/internal/controller/middleware",
+    "billionmail-core/internal/controller/okwhip",
+    "billionmail-core/internal/controller/okwhip_acquisition",
+    "billionmail-core/internal/controller/okwhip_agent",
+    "billionmail-core/internal/controller/okwhip_ai",
+    "billionmail-core/internal/controller/okwhip_search",
+    "billionmail-core/internal/controller/okwhip_sourcing",
+    "billionmail-core/internal/controller/okwhip_suppression",
+    "billionmail-core/internal/controller/okwhip_unsubscribe",
+    "billionmail-core/internal/controller/okwhip_whatsapp",
+    "billionmail-core/internal/controller/operation_log",
+    "billionmail-core/internal/controller/overview",
+    "billionmail-core/internal/controller/rbac",
+    "billionmail-core/internal/controller/relay",
+    "billionmail-core/internal/controller/settings",
+    "billionmail-core/internal/controller/subscribe_list",
+    "billionmail-core/internal/controller/tags",
+    "billionmail-core/internal/model",
+    "billionmail-core/internal/model/do",
+    "billionmail-core/internal/model/entity",
+    "billionmail-core/internal/packed",
+    "billionmail-core/internal/service/abnormal_recipient",
+    "billionmail-core/internal/service/acme",
+    "billionmail-core/internal/service/askai",
+    "billionmail-core/internal/service/batch_mail",
+    "billionmail-core/internal/service/collect",
+    "billionmail-core/internal/service/compress",
+    "billionmail-core/internal/service/contact",
+    "billionmail-core/internal/service/contact_activity",
+    "billionmail-core/internal/service/database_initialization",
+    "billionmail-core/internal/service/dockerapi",
+    "billionmail-core/internal/service/domains",
+    "billionmail-core/internal/service/email_template",
+    "billionmail-core/internal/service/fail2ban",
+    "billionmail-core/internal/service/log_maintenance",
+    "billionmail-core/internal/service/mail_boxes",
+    "billionmail-core/internal/service/mail_service",
+    "billionmail-core/internal/service/maillog_stat",
+    "billionmail-core/internal/service/middlewares",
+    "billionmail-core/internal/service/multi_ip_domain",
+    "billionmail-core/internal/service/okwhip",
+    "billionmail-core/internal/service/okwhip/acquisitionconsole",
+    "billionmail-core/internal/service/okwhip/agent",
+    "billionmail-core/internal/service/okwhip/agenthttp",
+    "billionmail-core/internal/service/okwhip/authz",
+    "billionmail-core/internal/service/okwhip/channelcontact",
+    "billionmail-core/internal/service/okwhip/channelcontact/syntax",
+    "billionmail-core/internal/service/okwhip/console",
+    "billionmail-core/internal/service/okwhip/routes",
+    "billionmail-core/internal/service/okwhip/sourcing",
+    "billionmail-core/internal/service/okwhip/sourcingai",
+    "billionmail-core/internal/service/okwhip/sourcingconsole",
+    "billionmail-core/internal/service/okwhip/sourcingschema",
+    "billionmail-core/internal/service/okwhip/sourcingsearch",
+    "billionmail-core/internal/service/okwhip/sourcingweb",
+    "billionmail-core/internal/service/okwhip/strictjson",
+    "billionmail-core/internal/service/okwhip/suppression",
+    "billionmail-core/internal/service/okwhip/unsubscribe",
+    "billionmail-core/internal/service/okwhip/unsubscribe_contacts",
+    "billionmail-core/internal/service/okwhip/webhook",
+    "billionmail-core/internal/service/okwhip/whatsapp",
+    "billionmail-core/internal/service/okwhip/whatsappacquire",
+    "billionmail-core/internal/service/okwhip/whatsappconsole",
+    "billionmail-core/internal/service/okwhip/whatsapptransfer",
+    "billionmail-core/internal/service/outboundpolicy",
+    "billionmail-core/internal/service/phpfpm",
+    "billionmail-core/internal/service/public",
+    "billionmail-core/internal/service/rbac",
+    "billionmail-core/internal/service/redis_initialization",
+    "billionmail-core/internal/service/relay",
+    "billionmail-core/internal/service/rspamd",
+    "billionmail-core/internal/service/settings",
+    "billionmail-core/internal/service/timers",
+    "billionmail-core/internal/service/warmup",
+    "billionmail-core/qa/b1-postfix",
+    "billionmail-core/utility/types/api_v1"
+  ],
+  "checks": [
+    {
+      "check": "go-build",
+      "exit": 0,
+      "seconds": 4.08
+    },
+    {
+      "check": "go-vet",
+      "exit": 0,
+      "seconds": 0.69
+    },
+    {
+      "check": "go-test",
+      "exit": 0,
+      "seconds": 94.18
+    }
+  ],
+  "pass_events": 738,
+  "passing_packages": 44,
+  "fail_events": [],
+  "skips": [
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPLookupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUnsubscribeUnitFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM2ApplicationCaptureFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestBM4IPHTTPPostgresFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SubmissionFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU0APIKeyLanguageFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1SuppressedCountFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1InvalidGroupFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestU1TemplateFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMSharedConsoleFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsQueryFaultFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/batch_mail",
+      "test": "TestUMStatsControllerWireFixture"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestUMDesktopAcceptance"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_agent",
+      "test": "TestU3BrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/controller/okwhip_unsubscribe",
+      "test": "TestU2PublicBrowserPreview"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4ExistingAdminInitializationFixture"
+    },
+    {
+      "package": "billionmail-core/internal/service/database_initialization",
+      "test": "TestBM4FreshAdminTokenFixture"
+    }
+  ],
+  "source_commit": "f4d848b9974c66c29b1eacd3d1860a4e7a5075da",
+  "fixture_env_note": "Mail opt-in true only in isolated synthetic legacy fixtures; B2 tests force default/malformed/false cases. RELAY_INDEX_TEST_POSTGRES=true used shared lease and owned disposable database."
+}
