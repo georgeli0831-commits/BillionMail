@@ -15,6 +15,15 @@ import (
 
 func (c *ControllerV1) CreateRelayConfig(ctx context.Context, req *v1.CreateRelayConfigReq) (res *v1.CreateRelayConfigRes, err error) {
 	res = &v1.CreateRelayConfigRes{}
+	if validateErr := relay.ValidateSMTPCredentialText(req.AuthUser, req.AuthPassword); validateErr != nil {
+		res.SetError(validateErr)
+		return res, nil
+	}
+
+	if validateErr := relay.ValidateRelayTLSSettings(req.RelayHost, req.RelayPort, req.AuthUser, req.AuthMethod, req.HeloName, req.SkipTlsVerify); validateErr != nil {
+		res.SetError(validateErr)
+		return res, nil
+	}
 
 	if len(req.SenderDomains) > 0 {
 
@@ -131,7 +140,8 @@ func (c *ControllerV1) CreateRelayConfig(ctx context.Context, req *v1.CreateRela
 	}
 
 	if err = relay.SyncRelayConfigsToPostfix(ctx); err != nil {
-		g.Log().Error(ctx, "Failed to sync relay configs to Postfix:", err)
+		res.SetError(gerror.New("Relay configuration saved, but Postfix synchronization failed; sending is not ready"))
+		return res, nil
 	}
 
 	if len(req.SenderDomains) > 0 {

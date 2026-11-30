@@ -49,7 +49,8 @@ func (c *ControllerV1) ListRelayConfigs(ctx context.Context, req *v1.ListRelayCo
 	}
 
 	for _, config := range configs {
-		password,_ := relay_service.DecryptPassword(ctx,config.AuthPassword)
+		password, _ := relay_service.DecryptPassword(ctx, config.AuthPassword)
+		status := relay_service.CheckSmtpConnection(ctx, config.RelayHost, config.RelayPort, config.AuthUser, password, relay_service.SmtpTestOptions{AuthMethod: config.AuthMethod, HeloName: config.HeloName, SkipTLSVerify: config.SkipTlsVerify})
 
 		relayWithSPF := &v1.BmRelayWithSPF{
 			BmRelay: &v1.BmRelay{
@@ -72,8 +73,8 @@ func (c *ControllerV1) ListRelayConfigs(ctx context.Context, req *v1.ListRelayCo
 				SenderDomains: []string{},
 			},
 			SmtpStatus: v1.SmtpStatus{
-				Status: true,
-				Msg:    "Connected",
+				Status: status.Status,
+				Msg:    status.Msg,
 			},
 			SPFRecords: make([]*v1.SPFStatus, 0),
 		}

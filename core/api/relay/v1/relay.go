@@ -83,7 +83,7 @@ type CreateRelayConfigReq struct {
 	Active        int       `json:"active" d:"1" v:"in:0,1" dc:"Whether enabled: 1-enabled, 0-disabled (default is 1)"`
 	AuthMethod    string    `json:"auth_method" v:"max-length:20" dc:"Authentication method: LOGIN, PLAIN, CRAM-MD5, NONE"`
 	TlsProtocol   string    `json:"tls_protocol" v:"max-length:20" dc:"TLS protocol: STARTTLS, SSL/TLS, NONE"`
-	SkipTlsVerify int       `json:"skip_tls_verify" v:"in:0,1" dc:"Whether to skip TLS verification: 1-skip, 0-do not skip"`
+	SkipTlsVerify int       `json:"skip_tls_verify" v:"in:0" dc:"TLS verification is mandatory; only 0 is accepted"`
 	HeloName      string    `json:"helo_name" v:"max-length:255" dc:"HELO hostname"`
 	SmtpName      string    `json:"smtp_name" v:"max-length:50" dc:"Unique name of the SMTP server"`
 	SPFRecord     DNSRecord `json:"spf_record"` // Generated SPF record suggestion
@@ -127,10 +127,10 @@ type UpdateRelayConfigReq struct {
 	SenderDomains []string `json:"sender_domains,omitempty" dc:"Domains to add to this relay configuration"`
 
 	// Advanced options
-	AuthMethod    string `json:"auth_method,omitempty" v:"max-length:20" dc:"Authentication method: LOGIN, PLAIN, CRAM-MD5, NONE"`
-	SkipTlsVerify int    `json:"skip_tls_verify,omitempty" v:"in:0,1" dc:"Whether to skip TLS verification: 1-skip, 0-do not skip"`
-	HeloName      string `json:"helo_name,omitempty" v:"max-length:255" dc:"HELO hostname"`
-	SmtpName      string `json:"smtp_name,omitempty" v:"max-length:50" dc:"Unique name of the SMTP server"`
+	AuthMethod    string  `json:"auth_method,omitempty" v:"max-length:20" dc:"Authentication method: LOGIN, PLAIN, CRAM-MD5, NONE"`
+	SkipTlsVerify int     `json:"skip_tls_verify,omitempty" v:"in:0" dc:"TLS verification is mandatory; only 0 is accepted"`
+	HeloName      *string `json:"helo_name,omitempty" v:"max-length:255" dc:"HELO hostname"`
+	SmtpName      string  `json:"smtp_name,omitempty" v:"max-length:50" dc:"Unique name of the SMTP server"`
 }
 
 type UpdateRelayConfigRes struct {
@@ -173,6 +173,9 @@ type TestSmtpConnectionReq struct {
 	RelayPort     string `json:"relay_port" v:"required|max-length:10" dc:"Relay server port, e.g., 587"`
 	AuthUser      string `json:"auth_user" v:"max-length:255" dc:"SMTP authentication username (optional for no-auth relays)"`
 	AuthPassword  string `json:"auth_password" v:"max-length:255" dc:"SMTP authentication password (optional for no-auth relays)"`
+	AuthMethod    string `json:"auth_method" v:"max-length:20"`
+	SkipTlsVerify int    `json:"skip_tls_verify" v:"in:0"`
+	HeloName      string `json:"helo_name" v:"max-length:255"`
 }
 
 // TestSmtpConnectionRes Test SMTP connection response

@@ -82,7 +82,7 @@ const form = reactive({
 	remark: '',
 	active: 1,
 	auth_method: null as string | null,
-	skip_tls_verify: null as number | null,
+	skip_tls_verify: 0 as number,
 	helo_name: '',
 })
 
@@ -119,7 +119,7 @@ const authMethodOptions: SelectOption[] = [
 ]
 
 const tlsOptions: SelectOption[] = [
-	{ label: t('smtp.form.tlsOptions.skip'), value: 1 },
+	{ label: t('smtp.form.tlsOptions.skip'), value: 1, disabled: true },
 	{ label: t('smtp.form.tlsOptions.noSkip'), value: 0 },
 ]
 
@@ -202,7 +202,7 @@ const resetForm = () => {
 	form.auth_password = ''
 	form.remark = ''
 	form.active = 1
-	form.skip_tls_verify = null
+	form.skip_tls_verify = 0
 	form.auth_method = null
 	form.helo_name = ''
 }
@@ -215,6 +215,9 @@ const onTest = async () => {
 		relay_port: form.relay_port,
 		auth_user: form.auth_user,
 		auth_password: form.auth_password,
+		auth_method: form.auth_method || (form.auth_user ? 'LOGIN' : 'NONE'),
+		helo_name: form.helo_name,
+		skip_tls_verify: 0,
 	})
 }
 
@@ -229,7 +232,7 @@ const getParams = () => {
 		auth_password: form.auth_password,
 		remark: form.remark,
 		active: form.active,
-		skip_tls_verify: form.skip_tls_verify || '',
+		skip_tls_verify: 0,
 		auth_method: form.auth_method || '',
 		helo_name: form.helo_name,
 	}
@@ -257,7 +260,9 @@ const [Modal, modalApi] = useModal({
 				form.auth_password = row.auth_password
 				form.remark = row.remark
 				form.active = row.active
-				form.skip_tls_verify = row.skip_tls_verify
+				form.skip_tls_verify = 0
+				form.auth_method = row.auth_method || (row.auth_user ? 'LOGIN' : 'NONE')
+				form.helo_name = row.helo_name || ''
 			}
 		} else {
 			resetForm()

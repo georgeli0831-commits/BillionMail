@@ -5,7 +5,6 @@ import (
 	"billionmail-core/internal/service/public"
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"io"
 	"mime"
 	"mime/quotedprintable"
-	"net"
 	"net/smtp"
 	"strings"
 	"sync"
@@ -90,15 +88,18 @@ func NewMessage(title string, content string) Message {
 }
 
 type EmailSender struct {
-	Email     string       `json:"email" v:"required|email"` // email of sender
-	UserName  string       `json:"username" v:"required"`
-	Host      string       `json:"host" v:"required"`     // SMTP server address
-	Port      string       `json:"port" v:"required"`     // SMTP server port
-	Password  string       `json:"password" v:"required"` // SMTP password
-	SNI       string       `json:"sni"`                   // SNI for TLS
-	client    *smtp.Client // persistent SMTP client connection
-	mutex     sync.Mutex   // mutex for thread safety
-	connected bool         // connection status
+	Email      string       `json:"email" v:"required|email"` // email of sender
+	UserName   string       `json:"username" v:"required"`
+	Host       string       `json:"host" v:"required"`     // SMTP server address
+	Port       string       `json:"port" v:"required"`     // SMTP server port
+	Password   string       `json:"password" v:"required"` // SMTP password
+	SNI        string       `json:"sni"`                   // Legacy field; never overrides peer identity
+	AuthMethod string       `json:"auth_method"`
+	HeloName   string       `json:"helo_name"`
+	RequireTLS bool         `json:"-"` // External relay calls require verified TLS on every port
+	client     *smtp.Client // persistent SMTP client connection
+	mutex      sync.Mutex   // mutex for thread safety
+	connected  bool         // connection status
 }
 
 type customAuth struct {
@@ -204,69 +205,11 @@ func (e *EmailSender) Connect() error {
 	return nil
 }
 
-// connectWithSSL establishes a secure SMTP connection
-func (e *EmailSender) connectWithSSL() error {
-	conn, err := tls.Dial("tcp", net.JoinHostPort(e.Host, e.Port), &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true,
-		ServerName:         e.SNI,
-	})
-	if err != nil {
-		return fmt.Errorf("TLS dial: %w", err)
-	}
+// connectWithSSL establishes an identity-verified implicit TLS connection.
+func (e *EmailSender) connectWithSSL() error { return e.connectSMTP(true) }
 
-	client, err := smtp.NewClient(conn, e.Host)
-	if err != nil {
-		conn.Close()
-		return fmt.Errorf("new SMTP client: %w", err)
-	}
-
-	auth := smtp.PlainAuth("", e.UserName, e.Password, e.Host)
-	if err = client.Auth(auth); err != nil {
-		client.Close()
-		return fmt.Errorf("SMTP auth: %w", err)
-	}
-
-	e.client = client
-
-	return nil
-}
-
-// connectPlain establishes a plain SMTP connection
-func (e *EmailSender) connectPlain() error {
-	client, err := smtp.Dial(net.JoinHostPort(e.Host, e.Port))
-	if err != nil {
-		return fmt.Errorf("SMTP dial: %w", err)
-	}
-
-	// Check if STARTTLS is needed
-	if e.Port == "587" {
-		if err = client.StartTLS(&tls.Config{
-			MinVersion:         tls.VersionTLS12,
-			InsecureSkipVerify: true,
-			ServerName:         e.SNI,
-		}); err != nil {
-			client.Close()
-			return fmt.Errorf("SMTP STARTTLS: %w", err)
-		}
-	}
-
-	var auth smtp.Auth
-
-	if e.Port == "25" {
-		auth = &customAuth{e.UserName, e.Password}
-	} else {
-		auth = smtp.PlainAuth("", e.UserName, e.Password, e.Host)
-	}
-
-	if err = client.Auth(auth); err != nil {
-		client.Close()
-		return fmt.Errorf("SMTP auth: %w", err)
-	}
-
-	e.client = client
-	return nil
-}
+// connectPlain preserves private local submission; external peers require STARTTLS.
+func (e *EmailSender) connectPlain() error { return e.connectSMTP(false) }
 
 // Disconnect closes the SMTP connection
 func (e *EmailSender) Disconnect() error {

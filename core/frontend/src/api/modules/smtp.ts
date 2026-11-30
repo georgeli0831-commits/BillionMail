@@ -16,6 +16,9 @@ type SmtpForm = {
 	relay_port: number
 	auth_user: string
 	auth_password: string
+	auth_method?: string
+	helo_name?: string
+	skip_tls_verify?: number
 	active: number
 }
 
@@ -43,6 +46,9 @@ export const testSmtp = (params: {
 	relay_port: number
 	auth_user: string
 	auth_password: string
+	auth_method?: string
+	helo_name?: string
+	skip_tls_verify?: number
 }) => {
 	return instance.post('/relay/test_connection', params, {
 		fetchOptions: {

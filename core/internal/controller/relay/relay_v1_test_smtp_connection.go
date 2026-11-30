@@ -13,11 +13,12 @@ import (
 func (c *ControllerV1) TestSmtpConnection(ctx context.Context, req *v1.TestSmtpConnectionReq) (res *v1.TestSmtpConnectionRes, err error) {
 	res = &v1.TestSmtpConnectionRes{}
 
-	result := relay.TestSmtpConnection(
+	result := relay.TestSmtpConnectionWithOptions(
 		req.RelayHost,
 		req.RelayPort,
 		req.AuthUser,
 		req.AuthPassword,
+		relay.SmtpTestOptions{AuthMethod: req.AuthMethod, HeloName: req.HeloName, SkipTLSVerify: req.SkipTlsVerify},
 	)
 
 	if !result.Success {
