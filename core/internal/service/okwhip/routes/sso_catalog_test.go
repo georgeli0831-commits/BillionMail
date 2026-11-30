@@ -13,12 +13,12 @@ func TestUnifiedSignInRoutesAreExactAndClassified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	public := []authz.Endpoint{{"GET", "/api/okwhip/auth/methods"}, {"POST", "/api/okwhip/auth/google/start"},
-		{"GET", "/api/okwhip/auth/google/callback"}, {"POST", "/api/okwhip/auth/exchange"},
-		{"GET", "/api/okwhip/auth/cf/login"}, {"GET", "/api/okwhip/auth/cf/bind"}}
-	protected := []authz.Endpoint{{"POST", "/api/okwhip/auth/google/bind"}, {"POST", "/api/okwhip/auth/access/prepare"},
-		{"GET", "/api/okwhip/auth/identities"}, {"POST", "/api/okwhip/auth/unbind"},
-		{"POST", "/api/okwhip/auth/bind/commit"}, {"POST", "/api/okwhip/auth/email"}}
+	public := []authz.Endpoint{{Method: "GET", Path: "/api/okwhip/auth/methods"}, {Method: "POST", Path: "/api/okwhip/auth/google/start"},
+		{Method: "GET", Path: "/api/okwhip/auth/google/callback"}, {Method: "POST", Path: "/api/okwhip/auth/exchange"},
+		{Method: "GET", Path: "/api/okwhip/auth/cf/login"}, {Method: "GET", Path: "/api/okwhip/auth/cf/bind"}}
+	protected := []authz.Endpoint{{Method: "POST", Path: "/api/okwhip/auth/google/bind"}, {Method: "POST", Path: "/api/okwhip/auth/access/prepare"},
+		{Method: "GET", Path: "/api/okwhip/auth/identities"}, {Method: "POST", Path: "/api/okwhip/auth/unbind"},
+		{Method: "POST", Path: "/api/okwhip/auth/bind/commit"}, {Method: "POST", Path: "/api/okwhip/auth/email"}}
 	for _, e := range public {
 		if !catalog.Contains(e.Method, e.Path) || !authz.Exempt(e.Method, e.Path) {
 			t.Fatalf("sign-in entry point missing or not public: %+v", e)
