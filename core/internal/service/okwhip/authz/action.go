@@ -76,6 +76,12 @@ func hasScope(scopes []string, action Action) bool {
 // Authorize retains legacy UI policy with BM4 off, but never gives MCP a
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
+	if IsLocalSearchAction(action) && (principal.Channel != "mcp" || !LocalSearchAvailable() || !IsSearchClient(principal.ClientID)) {
+		return ErrActionDenied
+	}
+	if principal.Channel == "mcp" && (!ValidAgentScopeProfile(principal.ClientID, principal.Scopes) || (UsesLocalSearchScopes(principal.Scopes) && !IsLocalSearchAction(action))) {
+		return ErrActionDenied
+	}
 	if !knownAction(action) {
 		return ErrActionDenied
 	}
@@ -129,7 +135,7 @@ func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Actio
 		return ErrActionDenied
 	}
 	var scopes []string
-	if json.Unmarshal(row["scopes"].Bytes(), &scopes) != nil || !hasScope(scopes, action) {
+	if json.Unmarshal(row["scopes"].Bytes(), &scopes) != nil || !hasScope(scopes, action) || !ValidAgentScopeProfile(principal.ClientID, scopes) || UsesLocalSearchScopes(scopes) != UsesLocalSearchScopes(principal.Scopes) {
 		return ErrActionDenied
 	}
 	return nil

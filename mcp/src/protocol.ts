@@ -3,7 +3,7 @@ import {
   CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
-import { CoreClient, CoreError } from './core-client.js';
+import { CoreError, type AgentClient } from './core-client.js';
 
 export type Authorization = () => string;
 
@@ -14,7 +14,7 @@ function failure(error: unknown): { safe_code: string; message: string } {
   };
 }
 
-export function createProtocol(core: CoreClient, authorization: Authorization): Server {
+export function createProtocol(core: AgentClient, authorization: Authorization): Server {
   // Each HTTP request gets a fresh instance. Stdio has one process/client.
   const server = new Server({ name: 'billionmail-mcp', version: '0.1.0' }, {
     capabilities: { tools: {} },

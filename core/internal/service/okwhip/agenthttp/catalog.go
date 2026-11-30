@@ -52,6 +52,9 @@ func Tools() []Tool {
 	if sourcingsearch.Enabled() {
 		tools = append(tools, searchTools()...)
 	}
+	if authz.LocalSearchAvailable() {
+		tools = append(tools, localSearchTools()...)
+	}
 	if sourcingai.Enabled() {
 		tools = append(tools, aiTools()...)
 	}

@@ -7,13 +7,13 @@ import (
 )
 
 func SchemaStatements() []string {
-	return []string{
+	return append([]string{
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_tokens(id BIGSERIAL PRIMARY KEY,client_id VARCHAR(32) NOT NULL,account_id BIGINT NOT NULL,verifier CHAR(64) NOT NULL UNIQUE,scopes JSONB NOT NULL,expires_at BIGINT NOT NULL,revoked_at BIGINT NOT NULL DEFAULT 0,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS okwhip_agent_client_active ON okwhip_agent_tokens(client_id) WHERE revoked_at=0`,
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_owner_audit(id BIGSERIAL PRIMARY KEY,actor_id BIGINT NOT NULL,idempotency_key VARCHAR(128) NOT NULL,input_hash CHAR(64) NOT NULL,action VARCHAR(24) NOT NULL,token_id BIGINT NOT NULL,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,UNIQUE(actor_id,idempotency_key))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_calls(id BIGSERIAL PRIMARY KEY,client_id VARCHAR(32) NOT NULL,token_id BIGINT NOT NULL,tool VARCHAR(64) NOT NULL,input_hash CHAR(64) NOT NULL,status VARCHAR(24) NOT NULL,result_ref VARCHAR(128) NOT NULL DEFAULT '',created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,completed_at BIGINT NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_limits(id BIGSERIAL PRIMARY KEY,client_id VARCHAR(32) NOT NULL,window_start BIGINT NOT NULL,request_count INT NOT NULL DEFAULT 0,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,UNIQUE(client_id,window_start))`,
-	}
+	}, SearchSchemaStatements()...)
 }
 
 // InitializeTx creates storage and least-privilege role metadata only. No account

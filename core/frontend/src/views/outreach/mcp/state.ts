@@ -1,5 +1,11 @@
 import { WHATSAPP_SCOPES } from '../../whatsapp/scopes.ts'
 import { ACQUISITION_SCOPES } from '../../whatsapp/acquisition/scopes.ts'
+export const LOCAL_SEARCH_SCOPES = [
+	'sourcing_search_config_status',
+	'sourcing_search_preview',
+] as const
+export const SEARCH_CLIENT_IDS = ['codex-search', 'claude-search'] as const
+export const MCP_CLIENT_IDS = ['codex-desktop', 'claude-desktop', ...SEARCH_CLIENT_IDS] as const
 export const MCP_SCOPES = [
 	'suppression_check',
 	'suppression_add',
@@ -32,9 +38,21 @@ export const MCP_SCOPES = [
 	'sourcing_ai_metadata',
 	...WHATSAPP_SCOPES,
 	...ACQUISITION_SCOPES,
+	...LOCAL_SEARCH_SCOPES,
 ] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
-export type ClientId = 'codex-desktop' | 'claude-desktop'
+export type ClientId = (typeof MCP_CLIENT_IDS)[number]
+export const LEGACY_MCP_SCOPES = MCP_SCOPES.filter(
+	scope => !(LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope)
+)
+export const searchClient = (client: string) =>
+	(SEARCH_CLIENT_IDS as readonly string[]).includes(client)
+const clientAllowsScope = (client: string, scope: McpScope) =>
+	searchClient(client) === (LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope)
+export const scopesForClient = (client: string, available: McpScope[]) =>
+	available.filter(scope => clientAllowsScope(client, scope))
+export const legacySearchCollision = (row: { client_id: string; scopes: McpScope[] }) =>
+	searchClient(row.client_id) && row.scopes.every(scope => LEGACY_MCP_SCOPES.includes(scope))
 export interface TokenMetadata {
 	id: number
 	client_id: string
@@ -91,6 +109,8 @@ export function validMetadata(data: unknown): data is TokenMetadata {
 		typeof data.client_id === 'string' &&
 		/^[a-z][a-z0-9_-]{0,31}$/.test(data.client_id) &&
 		validScopes(data.scopes) &&
+		(data.scopes.every(scope => clientAllowsScope(data.client_id as string, scope)) ||
+			legacySearchCollision(data as unknown as TokenMetadata)) &&
 		integer(data.created_at, 1) &&
 		integer(data.expires_at, data.created_at + 1) &&
 		integer(data.revoked_at) &&
@@ -122,11 +142,12 @@ export const clientNeedsRevocation = (rows: TokenMetadata[], client: string) =>
 	rows.some(row => row.client_id === client && row.revoked_at === 0)
 export function validIssueInput(input: IssueInput, available: McpScope[]) {
 	return (
-		['codex-desktop', 'claude-desktop'].includes(input.client_id) &&
+		(MCP_CLIENT_IDS as readonly string[]).includes(input.client_id) &&
 		input.confirm === true &&
 		integer(input.valid_days, 1) &&
 		input.valid_days <= 90 &&
 		validScopes(input.scopes) &&
+		input.scopes.every(scope => clientAllowsScope(input.client_id, scope)) &&
 		input.scopes.every(scope => available.includes(scope))
 	)
 }
@@ -167,6 +188,7 @@ export class OneTimeIssue {
 		const { created, token, ...metadata } = data
 		if (
 			!validMetadata(metadata) ||
+			(created && legacySearchCollision(metadata as TokenMetadata)) ||
 			(created ? typeof token !== 'string' || !token || token.length > 512 : token !== undefined)
 		) {
 			throw new Error('Invalid issuance')

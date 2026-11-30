@@ -31,6 +31,9 @@
 			<n-form-item :label="t('outreach.mcp.client')">
 				<n-select v-model:value="form.client_id" :options="clientOptions" :disabled="saving" />
 			</n-form-item>
+			<n-alert v-if="searchClient(form.client_id)" type="info" class="mb-16px">
+				{{ t('outreach.mcp.searchPresetHelp') }}
+			</n-alert>
 			<n-alert v-if="blocked" type="warning" class="mb-16px">{{
 				t('outreach.mcp.revokeFirst')
 			}}</n-alert>
@@ -38,10 +41,11 @@
 				<n-checkbox-group v-model:value="form.scopes" :disabled="saving">
 					<n-space vertical>
 						<n-checkbox
-							v-for="scope in availableScopes"
+							v-for="scope in selectableScopes"
 							:key="scope"
 							:value="scope"
-							:label="t(`outreach.mcp.scopes.${scope}`)" />
+							class="break-all"
+							:label="`${t(`outreach.mcp.scopes.${scope}`)} (${scope})`" />
 					</n-space>
 				</n-checkbox-group>
 			</n-form-item>
@@ -77,6 +81,9 @@ import { issueMcpToken } from '@/api/modules/outreach/mcp'
 import { writeIntent, type WriteIntent } from '../suppressions/state'
 import {
 	OneTimeIssue,
+	MCP_CLIENT_IDS,
+	searchClient,
+	scopesForClient,
 	clientNeedsRevocation,
 	validIssueInput,
 	type ClientId,
@@ -103,11 +110,22 @@ const saving = ref(false)
 const failed = ref(false)
 let intent: WriteIntent | null = null
 const blocked = computed(() => clientNeedsRevocation(props.clients, form.client_id))
+const selectableScopes = computed(() => scopesForClient(form.client_id, props.availableScopes))
 const clientOptions = computed(() =>
-	['codex-desktop', 'claude-desktop'].map(client => ({
+	MCP_CLIENT_IDS.map(client => ({
 		value: client,
 		label: t(`outreach.mcp.clients.${client}`),
 	}))
+)
+watch(
+	() => form.client_id,
+	client => {
+		form.scopes = searchClient(client) ? scopesForClient(client, props.availableScopes) : []
+		confirmed.value = false
+		failed.value = false
+		intent = null
+	},
+	{ flush: 'sync' }
 )
 const input = computed<IssueInput>(() => ({
 	client_id: form.client_id,
