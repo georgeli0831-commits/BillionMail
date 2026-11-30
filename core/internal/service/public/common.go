@@ -3,6 +3,7 @@ package public
 import (
 	v1 "billionmail-core/api/domains/v1"
 	docker "billionmail-core/internal/service/dockerapi"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/utility/types/api_v1"
 	"bufio"
 	"context"
@@ -2068,6 +2069,9 @@ func TimeCost() func() {
 
 // GetServerIP retrieves the server's public IP address.
 func GetServerIP(force ...bool) (string, error) {
+	if !outboundpolicy.Enabled() {
+		return "", errors.New("public IP discovery is unavailable in console mode")
+	}
 	if len(force) > 0 && force[0] {
 		// Force refresh public IP
 		_, _ = Cache.Remove(Ctx, "ServerIP")
