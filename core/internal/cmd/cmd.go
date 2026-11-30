@@ -175,6 +175,18 @@ var (
 			// Use Redis for session storage
 			// s.SetSessionStorage(gsession.NewStorageRedis(g.Redis()))
 
+			// Behind the production tunnel only the connector may state the
+			// client address; it must be normalised before any handler reads it.
+			trustedProxies, err := middleware.ParseTrustedProxies(os.Getenv(middleware.TrustedProxyEnv))
+			if err != nil {
+				return err
+			}
+			s.Use(middleware.TrustedProxy(trustedProxies))
+			originPolicy, err := middleware.NewOriginPolicy(trustedProxies)
+			if err != nil {
+				return err
+			}
+
 			// ip whitelist middleware
 			s.Use(middleware.UnsubscribePrivacy)
 			s.Use(middleware.IPWhitelist)
@@ -205,8 +217,8 @@ var (
 			// Bind Server Hooks
 			s.BindHookHandlerByMap("/*", map[ghttp.HookName]ghttp.HandlerFunc{
 				ghttp.HookBeforeServe: func(r *ghttp.Request) {
-					if brokerhttp.Enabled() && !brokerhttp.LocalOrigin(r.Host, r.Header.Get("Origin")) {
-						r.Response.WriteStatusExit(http.StatusForbidden)
+					originPolicy.Hook(r)
+					if r.IsExited() {
 						return
 					}
 					// Public unsubscribe pages never cache a recipient-bearing URL or leak its referrer.
