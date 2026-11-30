@@ -96,3 +96,6 @@ Legacy delivery-specific regressions run only with the explicit process opt-in
 in their isolated synthetic fixture. B2 tests override it to false. Neither unit
 tests nor this process flag prove IPv4/IPv6/host-gateway isolation, running
 Postfix transport/queue protection, credential privacy or actual provider access.
+
+
+Final combined-source acceptance:738 Go test pass events across44 tested packages, build/vet passed,17 special UI/capture fixtures explicitly skipped; the live disposable PG pending-work and relay-index cases ran without skip. Original frontend184 tests pass. See[B2 validation](B2-VALIDATION.md) for exact source/image identity and the separate actual console/network receipts. No production or running-mail-stack acceptance is implied.

@@ -1,0 +1,383 @@
+{
+  "after_guard_stop_counter_baseline": {
+    "forward_drop": 0,
+    "http_in": 0,
+    "http_reply": 0,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 7,
+    "nd_out": 3,
+    "out_other_drop": 6,
+    "out_tcp4_drop": 0,
+    "out_tcp6_drop": 0,
+    "out_udp4_drop": 0,
+    "out_udp6_drop": 0,
+    "redis_out": 18,
+    "redis_reply": 14
+  },
+  "after_guard_stop_counters": {
+    "forward_drop": 0,
+    "http_in": 0,
+    "http_reply": 0,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 7,
+    "nd_out": 3,
+    "out_other_drop": 6,
+    "out_tcp4_drop": 0,
+    "out_tcp6_drop": 0,
+    "out_udp4_drop": 0,
+    "out_udp6_drop": 0,
+    "redis_out": 18,
+    "redis_reply": 14
+  },
+  "after_guard_stop_drop_delta": {
+    "out_tcp4_drop": 0,
+    "out_tcp6_drop": 0
+  },
+  "api_counter_delta": {
+    "forward_drop": 0,
+    "http_in": 0,
+    "http_reply": 0,
+    "in_other_drop": 0,
+    "in_tcp4_drop": 0,
+    "in_tcp6_drop": 0,
+    "nd_in": 0,
+    "nd_out": 0,
+    "out_other_drop": 0,
+    "out_tcp4_drop": 0,
+    "out_tcp6_drop": 0,
+    "out_udp4_drop": 0,
+    "out_udp6_drop": 0,
+    "redis_out": 9,
+    "redis_reply": 7
+  },
+  "application": {
+    "docker_socket_absent": true,
+    "every_tls_connection_verifies_local_trust_san_and_leaf_pin_before_request": true,
+    "favicon": {
+      "bytes": 4286,
+      "http": 200,
+      "sha256": "a99947c59246c8065815507448e6b1d1b4e3d90327ad6299dccf768337b62956"
+    },
+    "index": {
+      "bytes": 829,
+      "equals_packaged_index": true,
+      "has_original_webpack_scripts": true,
+      "http": 200,
+      "sha256": "a9af13967e8d89b0ff3c0e9c48f80e76c84e92e08aa142f7965cd3674e18198e"
+    },
+    "login": {
+      "code": 0,
+      "http": 200,
+      "success": true,
+      "token_present": true
+    },
+    "mail_delivery_flag_false": true,
+    "private_values_in_static_index": false,
+    "redis_hosts_exact": true,
+    "safe_path_http": 200,
+    "served_assets": [
+      {
+        "bytes": 34195,
+        "http": 200,
+        "path": "/static/js/lib-axios.a492ca1d.js",
+        "sha256": "3206aeaec9aac9764611df22c2698a743aacf6acaedc41869a1952fd191c182b"
+      },
+      {
+        "bytes": 75326,
+        "http": 200,
+        "path": "/static/js/lib-vue.f23c4fe1.js",
+        "sha256": "b02ba1311435baa05eaf460a57a33cdde59f38b7a3ec640a9a7792a27441e188"
+      },
+      {
+        "bytes": 22868,
+        "http": 200,
+        "path": "/static/js/lib-router.1d9495fc.js",
+        "sha256": "d7b6f88f0fa693fd3fa796e421f2aac83cdebf099a0cfa61807b1781f2a23e9a"
+      },
+      {
+        "bytes": 422018,
+        "http": 200,
+        "path": "/static/js/7871.97700456.js",
+        "sha256": "7ee70de93032e0bf854fa0022aa9a65a7df2b87bf697fef23b551f42503ccea7"
+      },
+      {
+        "bytes": 197121,
+        "http": 200,
+        "path": "/static/js/index.68af952b.js",
+        "sha256": "316ab118ba88ef872e4fa551369100dff19d9954f873825cd170bff706ae4424"
+      },
+      {
+        "bytes": 106438,
+        "http": 200,
+        "path": "/static/css/index.51be4527.css",
+        "sha256": "a11da612ae587f0f1f75bb79303b5f300f14ae50fa5b09c054727ce9cca530df"
+      }
+    ],
+    "unavailable_routes": [
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/domain_blocklist/check",
+        "success": false
+      },
+      {
+        "application_code": null,
+        "blocked": true,
+        "http": 503,
+        "path": "/roundcube/",
+        "success": null
+      },
+      {
+        "application_code": null,
+        "blocked": true,
+        "http": 503,
+        "path": "/rspamd/",
+        "success": null
+      },
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/postfix_queue/flush",
+        "success": false
+      },
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/postfix_queue/flush_by_id",
+        "success": false
+      },
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/relay/test_connection",
+        "success": false
+      },
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/batch_mail/task/send_test",
+        "success": false
+      },
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/batch_mail/task/resume",
+        "success": false
+      },
+      {
+        "application_code": 503,
+        "blocked": true,
+        "http": 200,
+        "path": "/api/settings/set_blacklist_alert_settings",
+        "success": false
+      }
+    ]
+  },
+  "blocked_apis_no_network_attempts": true,
+  "cleanup_returncode": 0,
+  "compose_up_returncode": 0,
+  "containers": {
+    "core": {
+      "cap_add": [
+        "CAP_NET_BIND_SERVICE"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "docker_socket_absent": true,
+      "health": "healthy",
+      "network_mode": "container:ff7d1c4e8e5609a3b50f5a23a56e9de123e6826cdab4844f0c5496fe72d9875d",
+      "port_bindings_empty": true,
+      "read_only": true,
+      "restart_count": 0,
+      "running": true
+    },
+    "guard": {
+      "cap_add": [
+        "CAP_NET_ADMIN"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "docker_socket_absent": true,
+      "health": "healthy",
+      "network_mode": "okwhip-console_isolated",
+      "port_bindings_empty": true,
+      "read_only": true,
+      "restart_count": 0,
+      "running": true
+    },
+    "pgsql": {
+      "cap_add": null,
+      "cap_drop": [
+        "CAP_NET_ADMIN",
+        "CAP_NET_RAW"
+      ],
+      "docker_socket_absent": true,
+      "health": "healthy",
+      "network_mode": "none",
+      "port_bindings_empty": true,
+      "read_only": false,
+      "restart_count": 0,
+      "running": true
+    },
+    "redis": {
+      "cap_add": null,
+      "cap_drop": [
+        "ALL"
+      ],
+      "docker_socket_absent": true,
+      "health": "healthy",
+      "network_mode": "okwhip-console_isolated",
+      "port_bindings_empty": true,
+      "read_only": true,
+      "restart_count": 0,
+      "running": true
+    }
+  },
+  "core_guard_share_hosts_path": true,
+  "core_netns_before_guard_stop": 4026532719,
+  "core_no_error_log": true,
+  "finished_at_unix": 1796014341,
+  "fresh_schema_unique_relay_index_present": true,
+  "guard_stop_core_still_running": true,
+  "guard_stop_mode": "endpoint_removed_no_fallback",
+  "guard_stop_no_fallback": {
+    "four_nonallowed_targets_denied": [
+      {
+        "denied": true,
+        "errno": 101,
+        "errno_name": "ENETUNREACH",
+        "port": 25,
+        "target": "172.29.254.11"
+      },
+      {
+        "denied": true,
+        "errno": 101,
+        "errno_name": "ENETUNREACH",
+        "port": 587,
+        "target": "fd2a:7c19:35::11"
+      },
+      {
+        "denied": true,
+        "errno": 101,
+        "errno_name": "ENETUNREACH",
+        "port": 63337,
+        "target": "172.29.254.1"
+      },
+      {
+        "denied": true,
+        "errno": 101,
+        "errno_name": "ENETUNREACH",
+        "port": 63337,
+        "target": "fd2a:7c19:35::1"
+      }
+    ],
+    "netns_inode": 4026532719
+  },
+  "guard_stop_semantic_snapshot_match": true,
+  "host_ports_published": false,
+  "images": {
+    "CORE_IMAGE": "billionmail-core@sha256:a559eb3a75599f90b666962b8acbbc75e886acbea6d4a3e7ed3617ade72bf6a8",
+    "GUARD_IMAGE": "okwhip-console-guard@sha256:cc5fd0ff161d2ca22768697c98f5e306cc71625af93c7a9b88712a3a84dc91a5",
+    "PG_IMAGE": "postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "REDIS_IMAGE": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+  },
+  "invalid_startup_refused": [
+    "missing-marker",
+    "wrong-namespace",
+    "delivery-true"
+  ],
+  "log_checks": {
+    "core": {
+      "credential_values_present_before_scrub": false,
+      "docker_api_error_present": false,
+      "jwt_like_values_present": false,
+      "panic_present": false
+    },
+    "guard": {
+      "credential_values_present_before_scrub": false,
+      "docker_api_error_present": false,
+      "jwt_like_values_present": false,
+      "panic_present": false
+    },
+    "pgsql": {
+      "credential_values_present_before_scrub": false,
+      "docker_api_error_present": false,
+      "jwt_like_values_present": false,
+      "panic_present": false
+    },
+    "redis": {
+      "credential_values_present_before_scrub": false,
+      "docker_api_error_present": false,
+      "jwt_like_values_present": false,
+      "panic_present": false
+    }
+  },
+  "mail_daemons_started": false,
+  "negative_fixture_cleanup": "verified-own-IDs-only",
+  "network_after_guard_stop": {
+    "interfaces": [
+      "lo"
+    ],
+    "netns_inode": 4026532719,
+    "routes4": [],
+    "routes6": [
+      "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo",
+      "00000000000000000000000000000001 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000003 00000000 80200001       lo",
+      "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo"
+    ]
+  },
+  "network_before_guard_stop": {
+    "interfaces": [
+      "eth0",
+      "lo"
+    ],
+    "netns_inode": 4026532719,
+    "routes4": [
+      "eth0\t00FE1DAC\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0                                                                               "
+    ],
+    "routes6": [
+      "fd2a7c19003500000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000002 00000000 00000001     eth0",
+      "fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0",
+      "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo",
+      "00000000000000000000000000000001 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000003 00000000 80200001       lo",
+      "fd2a7c19003500000000000000000012 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000003 00000000 80200001     eth0",
+      "fe8000000000000044ba5ffffe1874fc 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000002 00000000 80200001     eth0",
+      "ff000000000000000000000000000000 08 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 0000000a 00000000 00000001     eth0",
+      "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo"
+    ]
+  },
+  "private_fixture_env_removed": true,
+  "provider_calls_authorized": false,
+  "remaining_negative_fixture_ids": [],
+  "remaining_owned_resources": {
+    "containers": [],
+    "networks": [],
+    "volumes": []
+  },
+  "scope": "actual local console-only four-service composition",
+  "source_sha256": {
+    "compose.yaml": "910552b4472b0e354d4e7e4619f9ae1721532392d8b1272322c4fa366cecea5a",
+    "entrypoint.py": "df8f0680014be3ff762a9b99884e278de58e89e8ced0613552a0913ad6bc5da7",
+    "launch.py": "8417c7f299ee33a064a859abcb40bf3a04f34b9c922ae2aa3ae84320da8bdd42",
+    "runtime.env.example": "eea7776da057330bba9fc59f17063480971cb1c8606f264edfc09eaea98c1d23"
+  },
+  "status": "local_real_console_smoke_passed",
+  "stopped_guard_new_namespace_join_refused": true,
+  "verification_source_sha256": {
+    "core_checks.py": "d88a5ace16f64ec7b9bae7bfeac1ba16282f4243dc1a80dccbdc0b7da8b82539",
+    "fixtures.py": "879905577971f6cdeeb3e3548055d501ef52d2041942c65b1aef34a7204afdf4",
+    "smoke.py": "4bf1e829efb3257c5090d88ecb09258512930284cfeb9d261b205be42afb35ff"
+  }
+}
