@@ -19,9 +19,12 @@
 						autocomplete="new-password"
 						:placeholder="hasApiKey ? '已配置；留空保留原 Key' : '尚未配置 API Key'" />
 				</n-form-item>
-				<n-checkbox v-model:checked="storageRightsConfirmed"
-					>我已核对所用 Brave 计划允许持久存储本次搜索结果</n-checkbox
-				>
+				<n-form-item label="结果存储权利（只读）">
+					<n-tag :type="storageRightsConfirmed ? 'success' : 'warning'">{{
+						storageRightsConfirmed ? '后台已确认' : '待后台确认'
+					}}</n-tag>
+				</n-form-item>
+				<p>需先提供书面套餐名称和确认日期，再由后台核对并配置结果存储权利；本页不能修改此状态。</p>
 			</n-form>
 			<p>
 				当前编辑：{{ enabled ? '已启用' : '未启用' }} · Key {{ hasApiKey ? '已保存' : '未配置' }} ·
@@ -106,7 +109,6 @@ async function save() {
 			'/askai/local_search/set_config',
 			{
 				enabled: enabled.value,
-				storageRightsConfirmed: storageRightsConfirmed.value,
 				...keyUpdate(apiKey.value),
 			}
 		)

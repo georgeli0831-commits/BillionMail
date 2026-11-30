@@ -28,6 +28,7 @@ def validate(config,values,state,env):
  if set(config.get('services',{}))!={'core','guard','pgsql','redis','broker'} or set(config.get('networks',{}))!={'isolated','egress'} or set(config.get('volumes',{}))!=VOLUMES:fail('fixed local services/networks/volumes required')
  if config.get('configs') or config.get('secrets'):fail('unexpected configuration sources')
  expected_labels={OWNER_LABEL:values['OWNER_ID'],PROFILE_LABEL:PROFILE}
+ if values['CONSOLE_IPV4']!='172.29.253.12':fail('fixed UI reverse-proxy core address required')
  for kind in ('networks','volumes'):
   for role,item in config[kind].items():
    if item.get('name')!=PROJECT+'_'+role or item.get('external') or item.get('driver_opts') or item.get('labels')!=expected_labels:fail('owned fixed resource definitions required')
@@ -57,7 +58,7 @@ def validate(config,values,state,env):
   if name!='pgsql' and (not service.get('read_only') or set(service.get('cap_drop',[]))!={'ALL'}):fail('read-only unprivileged service required')
   if set(service.get('cap_add',[]))!={'guard':{'NET_ADMIN'},'core':{'NET_BIND_SERVICE'}}.get(name,set()):fail('unexpected capabilities refused')
   if name=='pgsql' and set(service.get('cap_drop',[]))!={'NET_ADMIN','NET_RAW'}:fail('PostgreSQL namespace capabilities refused')
-  if service.get('ports') and name!='guard':fail('only fixed loopback UI may be published')
+  if service.get('ports') and name!='broker':fail('only fixed loopback UI may be published')
   if service.get('extra_hosts') and name!='guard':fail('custom host mapping refused')
   expected_tmpfs={'core':['/tmp:rw,noexec,nosuid,size=64m'],'broker':['/tmp:rw,noexec,nosuid,size=32m'],'redis':['/tmp:rw,noexec,nosuid,size=16m','/data:rw,noexec,nosuid,size=16m']}.get(name,[])
   if service.get('tmpfs',[])!=expected_tmpfs:fail('unexpected temporary mount')
@@ -84,12 +85,12 @@ def validate(config,values,state,env):
   if name=='core' and metadata.get('Config',{}).get('Labels',{}).get('org.okwhip.local-ai.profile')!=PROFILE:fail('verified new local-functional core image required')
   if name=='guard' and metadata.get('Config',{}).get('Labels',{}).get('org.okwhip.console-guard.policy')!='console-v1':fail('verified guard runtime base required')
  guard=config['services']['guard'];core=config['services']['core'];broker=config['services']['broker']
- ports=guard.get('ports',[])
+ ports=broker.get('ports',[])
  if len(ports)!=1 or any(ports[0].get(k)!=v for k,v in {'host_ip':'127.0.0.1','published':'4361','target':80,'protocol':'tcp'}.items()):fail('UI publication must be exactly127.0.0.1:4361:80/tcp')
  if guard.get('extra_hosts')!=['redis='+values['REDIS_IPV4']]:fail('only fixed Redis hosts entry allowed')
  for key,wanted in {'BILLIONMAIL_MAIL_DELIVERY_ENABLED':'false','BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED':'true','BILLIONMAIL_AI_BROKER_URL':'http://'+values['BROKER_IPV4']+':8088','BILLIONMAIL_AI_BROKER_TOKEN_FILE':'/run/secrets/ai-broker-token','BILLIONMAIL_AI_MASTER_KEY_FILE':'/run/secrets/ai-master-key','FAIL2BAN_INIT':'n','HTTP_PORT':'80','HTTPS_PORT':'443'}.items():
   if core.get('environment',{}).get(key)!=wanted:fail('local safety environment changed')
- wanted_broker={'PYTHONDONTWRITEBYTECODE':'1','BILLIONMAIL_AI_BROKER_TOKEN_FILE':'/run/secrets/ai-broker-token','BILLIONMAIL_AI_BROKER_CORE_IPS':values['CONSOLE_IPV4']+','+values['CONSOLE_IPV6'],'BILLIONMAIL_AI_PROVIDER_CATALOG':'/opt/billionmail/local-ai/providers.json'}
+ wanted_broker={'PYTHONDONTWRITEBYTECODE':'1','BILLIONMAIL_LOCAL_UI_PORT':'4361','BILLIONMAIL_AI_BROKER_TOKEN_FILE':'/run/secrets/ai-broker-token','BILLIONMAIL_AI_BROKER_CORE_IPS':values['CONSOLE_IPV4']+','+values['CONSOLE_IPV6'],'BILLIONMAIL_AI_PROVIDER_CATALOG':'/opt/billionmail/local-ai/providers.json'}
  if broker.get('environment')!=wanted_broker:fail('broker must receive only fixed private token/catalog and core addresses')
  if set(core.get('depends_on',{}))!={'guard','pgsql','redis','broker'} or any(x.get('condition')!='service_healthy' for x in core['depends_on'].values()):fail('core must wait for all dependencies healthy')
 

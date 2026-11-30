@@ -2,6 +2,7 @@
 	<div class="wrapper">
 		<div class="page-tit">
 			<span class="tit-content">{{ $t('template.ai.title') }}</span>
+			<n-tag type="warning">仅草稿，发信未开通</n-tag>
 		</div>
 
 		<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
@@ -129,6 +130,7 @@
 									</n-input-number>
 								</div>
 							</div>
+							<span class="text-secondary">生成会消耗模型 token 额度；仅保存邮件草稿。</span>
 							<div class="send-btn">
 								<!-- <i
                                 class="i-icon-park-twotone:new-picture text-8 text-[var(--color-primary-1)] hover-text-[var(--color-primary-hover-1)]"></i> -->
@@ -178,11 +180,11 @@
 								type="primary"
 								:disabled="!previewCode || isChat || saving"
 								:loading="saving"
-								@click="goToSendEmail">
+								@click="saveMailDraft">
 								<template #icon>
-									<i class="i-mingcute:mail-send-fill"></i>
+									<i class="i-mingcute:save-2-line"></i>
 								</template>
-								保存到任务草稿
+								保存邮件草稿
 							</n-button>
 						</div>
 						<n-scrollbar style="height: calc(100% - 40px)">
@@ -209,7 +211,7 @@
 </template>
 
 <script setup lang="ts">
-import { useGlobalStore } from '@/store'
+import { Message } from '@/utils'
 import {
 	initialTemplateInfo,
 	sendChat,
@@ -225,8 +227,6 @@ import MarkdownRender from './components/MarkdownRender.vue'
 import { useTemplateStore } from './store'
 import { TemplateStore } from './dto'
 import BtEditor from '@/components/base/bt-editor/index.vue'
-const globalStore = useGlobalStore()
-const router = useRouter()
 const store = useTemplateStore()
 provide<TemplateStore>('modelStore', store)
 const {
@@ -337,22 +337,15 @@ function handleScroll(event: WheelEvent) {
 	}
 }
 
-/**
- * @description Go to send email
- */
-async function goToSendEmail() {
+/** Save the existing email template/chat draft without opening a send task. */
+async function saveMailDraft() {
 	if (saving.value || isChat.value) return
 	saving.value = true
-	const saved = await saveCodeChange(store)
-	saving.value = false
-	if (!saved) return
-	globalStore.temp_subject = previewTit.value
-	router.push({
-		path: '/market/task/edit',
-		query: {
-			chat_id: chatInfo.value.chatId,
-		},
-	})
+	try {
+		if (await saveCodeChange(store)) Message.success('邮件草稿已保存；发信未开通。')
+	} finally {
+		saving.value = false
+	}
 }
 
 onUnmounted(() => disposeChat(store))

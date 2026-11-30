@@ -95,12 +95,16 @@ func cleanResultURL(value string) (string, bool) {
 // Storage rights are a prerequisite even for this adapter; it never writes to a
 // database or log. A success does not prove any result company meets filters.
 func (b *BraveClient) Search(ctx context.Context, input BraveQuery) (BravePage, error) {
+	return b.search(ctx, input, true)
+}
+
+func (b *BraveClient) search(ctx context.Context, input BraveQuery, requireStorage bool) (BravePage, error) {
 	page := BravePage{Results: []BraveResult{}}
 	status := b.Status()
 	if !status.Configured {
 		return page, ErrNotConfigured
 	}
-	if !status.StorageRightsConfirmed {
+	if requireStorage && !status.StorageRightsConfirmed {
 		return page, ErrStorageRightsRequired
 	}
 	if err := ValidateConfig(); err != nil {

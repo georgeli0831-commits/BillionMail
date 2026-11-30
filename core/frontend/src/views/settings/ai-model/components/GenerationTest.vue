@@ -24,6 +24,7 @@
 			@click="generate"
 			>生成测试（实际调用）</n-button
 		>
+		<span class="ml-12px text-secondary">会消耗所选模型的 token 额度；费用以提供方计费为准。</span>
 		<p v-if="!provider.hasApiKey">请先保存 API Key。留空输入会保留已保存的 Key。</p>
 		<n-alert v-if="error" type="error" class="mt-12px" role="alert">{{ error }}</n-alert>
 		<template v-if="result">

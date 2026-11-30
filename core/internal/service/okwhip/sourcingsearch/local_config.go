@@ -17,9 +17,8 @@ var localConfigLock sync.Mutex
 var errLocalConfig = errors.New("local search configuration unavailable")
 
 type localSearchFile struct {
-	Enabled                bool   `json:"enabled"`
-	Key                    string `json:"encrypted_key"`
-	StorageRightsConfirmed bool   `json:"storage_rights_confirmed"`
+	Enabled bool   `json:"enabled"`
+	Key     string `json:"encrypted_key"`
 }
 type LocalSearchState struct {
 	Provider               string `json:"provider"`
@@ -75,7 +74,13 @@ func localBraveConfig() (BraveConfig, error) {
 			return BraveConfig{}, errLocalConfig
 		}
 	}
-	return BraveConfig{Enabled: value.Enabled, APIKey: key, StorageRightsConfirmed: value.StorageRightsConfirmed}, nil
+	return BraveConfig{Enabled: value.Enabled, APIKey: key, StorageRightsConfirmed: localStorageRights()}, nil
+}
+
+// Storage entitlement is operator configuration after written plan/date review,
+// never a browser-supplied value or a legacy supplier-file checkbox.
+func localStorageRights() bool {
+	return os.Getenv("BILLIONMAIL_OKWHIP_SEARCH_BRAVE_STORAGE_RIGHTS_CONFIRMED") == "true"
 }
 
 func GetLocalSearchConfig() (LocalSearchState, error) {
@@ -91,7 +96,7 @@ func GetLocalSearchConfig() (LocalSearchState, error) {
 }
 
 // Save does no networking. An empty key preserves the existing encrypted key.
-func SetLocalSearchConfig(enabled bool, key string, rights bool) (LocalSearchState, error) {
+func SetLocalSearchConfig(enabled bool, key string) (LocalSearchState, error) {
 	if !brokerhttp.Enabled() || len(key) > 4096 || strings.ContainsAny(key, "\r\n\x00") {
 		return LocalSearchState{}, errLocalConfig
 	}
@@ -107,7 +112,7 @@ func SetLocalSearchConfig(enabled bool, key string, rights bool) (LocalSearchSta
 			return LocalSearchState{}, errLocalConfig
 		}
 	}
-	value.Enabled, value.StorageRightsConfirmed = enabled, rights
+	value.Enabled = enabled
 	if enabled && value.Key == "" {
 		return LocalSearchState{}, errors.New("请先填写搜索 API Key")
 	}
@@ -143,6 +148,7 @@ func SetLocalSearchConfig(enabled bool, key string, rights bool) (LocalSearchSta
 		return LocalSearchState{}, errLocalConfig
 	}
 	state := "not_configured"
+	rights := localStorageRights()
 	if enabled && value.Key != "" {
 		state = "storage_rights_required"
 		if rights {

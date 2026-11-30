@@ -153,7 +153,8 @@ test('Brave settings read metadata only and preserve server key on empty edits',
 	await state.save()
 	assert.equal(calls[1][0], '/askai/local_search/set_config')
 	assert.equal(Object.hasOwn(calls[1][1], 'apiKey'), false)
-	assert.equal(calls[1][1].storageRightsConfirmed, true)
+	assert.equal(Object.hasOwn(calls[1][1], 'storageRightsConfirmed'), false)
+	assert.deepEqual(Object.keys(calls[1][1]), ['enabled'])
 	assert.equal(calls.length, 2)
 })
 test('SSE retains every split boundary, UTF-16 content and CRLF events', () => {
@@ -181,6 +182,7 @@ test('SSE rejects interrupted, malformed and typed error responses', () => {
 })
 
 for (const path of [
+	'ai-center/research/SearchPreview.vue',
 	'settings/ai-model/index.vue',
 	'settings/ai-model/components/AddProvider.vue',
 	'settings/ai-model/components/ModelManager.vue',
@@ -196,20 +198,53 @@ for (const path of [
 		assert.ok(compileScript(parsed.descriptor, { id: path, inlineTemplate: true }).content)
 	})
 
-
 test('model markdown escapes raw HTML while preserving the original source for preview and saving', async () => {
- const { default: MarkdownIt } = await import('markdown-it')
- const { default: highlight } = await import('highlight.js')
- const content = '<img src=x onerror="window.fixture=true"><script>window.fixture=true</script>'
- const store = { currentChatRecordKey: vue.ref(''), previewCode: vue.ref('') }
- const state = await componentAt('template/pages/AITemplate/components/MarkdownRender.vue', { content, chatRecordKey: 'fixture' }, {
-  'markdown-it': { default: MarkdownIt }, 'highlight.js': { default: highlight }, '../highlight.theme.css': {},
-  '../controller': { removeHtmlCodeBlockMarkers: value => value, removeSignCode: value => value, saveCodeChange() {} },
-  '@vueuse/core': { useClipboard: () => ({ copy() {}, copied: false }) },
- }, { inject: () => store })
- assert.ok(state.codeHtml.value.includes('&lt;img'))
- assert.ok(!state.codeHtml.value.includes('<img'))
- state.viewCodeRender()
- await vue.nextTick()
- assert.equal(store.previewCode.value, content)
+	const { default: MarkdownIt } = await import('markdown-it')
+	const { default: highlight } = await import('highlight.js')
+	const content = '<img src=x onerror="window.fixture=true"><script>window.fixture=true</script>'
+	const store = { currentChatRecordKey: vue.ref(''), previewCode: vue.ref('') }
+	const state = await componentAt(
+		'template/pages/AITemplate/components/MarkdownRender.vue',
+		{ content, chatRecordKey: 'fixture' },
+		{
+			'markdown-it': { default: MarkdownIt },
+			'highlight.js': { default: highlight },
+			'../highlight.theme.css': {},
+			'../controller': {
+				removeHtmlCodeBlockMarkers: value => value,
+				removeSignCode: value => value,
+				saveCodeChange() {},
+			},
+			'@vueuse/core': { useClipboard: () => ({ copy() {}, copied: false }) },
+		},
+		{ inject: () => store }
+	)
+	assert.ok(state.codeHtml.value.includes('&lt;img'))
+	assert.ok(!state.codeHtml.value.includes('<img'))
+	state.viewCodeRender()
+	await vue.nextTick()
+	assert.equal(store.previewCode.value, content)
+})
+
+test('search storage rights are read-only and actual search/generation actions disclose quota use', async () => {
+	const search = await fs.readFile(
+		new URL('settings/ai-model/components/SearchConfig.vue', base),
+		'utf8'
+	)
+	assert.ok(!search.includes('v-model:checked="storageRightsConfirmed"'))
+	assert.ok(search.includes('书面套餐名称和确认日期'))
+	assert.ok(search.includes('结果存储权利（只读）'))
+	const editor = await fs.readFile(new URL('template/pages/AITemplate/index.vue', base), 'utf8')
+	assert.ok(editor.includes('仅草稿，发信未开通'))
+	assert.ok(editor.includes('消耗模型 token 额度'))
+	const discovery = await fs.readFile(
+		new URL('ai-center/research/ExternalDiscovery.vue', base),
+		'utf8'
+	)
+	assert.ok(discovery.includes('消耗 1 次请求额度'))
+	const generation = await fs.readFile(
+		new URL('settings/ai-model/components/GenerationTest.vue', base),
+		'utf8'
+	)
+	assert.ok(generation.includes('消耗所选模型的 token 额度'))
 })

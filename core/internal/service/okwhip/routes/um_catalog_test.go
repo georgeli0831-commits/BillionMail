@@ -37,8 +37,8 @@ func TestUMMainRoutesContainOnlyProtectedOwnerManagement(t *testing.T) {
 			bound[authz.Endpoint{Method: route.Method, Path: route.Route}]++
 		}
 	}
-	if len(bound) != 214 || len(catalog) != 214 {
-		t.Fatal("expected original206 + U1five + UMthree exact routes")
+	if len(bound) != baselineAPIEndpointCount+5+3 || len(catalog) != baselineAPIEndpointCount+5+3 {
+		t.Fatal("expected baseline210 + U1five + UMthree exact routes")
 	}
 	for _, endpoint := range wanted {
 		if bound[endpoint] != 1 {

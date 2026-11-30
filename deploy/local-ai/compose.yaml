@@ -25,8 +25,6 @@ services:
     volumes:
       - ./guard:/opt/billionmail/local-ai/guard:ro
       - guard-state:/run/local-ai-guard
-    ports:
-      - {host_ip: 127.0.0.1, published: "4361", target: 80, protocol: tcp}
     healthcheck:
       test: [CMD, /usr/bin/python3, /opt/billionmail/local-ai/guard/guard.py, health]
       interval: 2s
@@ -91,11 +89,14 @@ services:
     entrypoint: [/usr/bin/python3, /opt/billionmail/local-ai/broker/server.py]
     command: []
     working_dir: /opt/billionmail/local-ai/broker
+    ports:
+      - {host_ip: 127.0.0.1, published: "4361", target: 80, protocol: tcp}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
+      BILLIONMAIL_LOCAL_UI_PORT: "4361"
       BILLIONMAIL_AI_BROKER_TOKEN_FILE: /run/secrets/ai-broker-token
       BILLIONMAIL_AI_BROKER_CORE_IPS: "${CONSOLE_IPV4},${CONSOLE_IPV6}"
       BILLIONMAIL_AI_PROVIDER_CATALOG: /opt/billionmail/local-ai/providers.json

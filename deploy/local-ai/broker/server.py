@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from policy import Refused, operation
 from upstream import open_response, chunks
 from cancellation import Cancellation
+from ui_proxy import make_server
 
 SLOTS = threading.BoundedSemaphore(4)
 
@@ -148,9 +149,10 @@ def main():
     core_ips = set(os.environ.get('BILLIONMAIL_AI_BROKER_CORE_IPS', '').split(','))
     if not core_ips or any(not ipaddress.ip_address(ip).is_private for ip in core_ips):
         raise ValueError('exact private core addresses required')
-    with BrokerServer(('::', 8088), Handler) as server:
+    with BrokerServer(('::', 8088), Handler) as server, make_server() as ui:
         server.daemon_threads = True
         server.token, server.catalog, server.core_ips = token, catalog, core_ips
+        threading.Thread(target=ui.serve_forever, daemon=True).start()
         server.serve_forever()
 
 

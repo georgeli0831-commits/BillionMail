@@ -1,5 +1,6 @@
 <template>
 	<provider-status @status="status = $event" />
+	<SearchPreview />
 	<n-card title="外部关键词发现" class="mb-16px">
 		<p>
 			使用上方选定的策略版本。每次只请求一页，最多 20
@@ -41,6 +42,7 @@
 				<n-button type="primary" attr-type="submit" :loading="busy" :disabled="!canSearch"
 					>搜索公网一页</n-button
 				>
+				<span class="text-secondary">本页搜索消耗 1 次请求额度；查询下一页另计。</span>
 				<n-button v-if="busy" @click="stop">停止本页等待</n-button>
 				<span v-if="!strategy">请先在上方选择开发策略。</span>
 				<span v-else-if="status?.status !== 'ready'">搜索服务或存储权利未就绪。</span>
@@ -71,6 +73,7 @@
 import type { Strategy, SourcingFilters } from '@/types/sourcing'
 import type { SearchProviderStatus } from '@/types/sourcing-search'
 import ProviderStatus from './ProviderStatus.vue'
+import SearchPreview from './SearchPreview.vue'
 import DiscoveryResults from './DiscoveryResults.vue'
 import { useDiscovery } from './use-discovery'
 import { copyFilters } from './state'

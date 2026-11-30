@@ -133,6 +133,13 @@ func TestPurchaseWindowUnsupportedAndCompleteness(t *testing.T) {
 }
 
 func TestExclusionsAndCorpusLimits(t *testing.T) {
+	for _, channel := range []string{"Smoke shop", "vape shop", "head shop", "Smoke & Vape store", "电子烟店"} {
+		r := sample()
+		r.evidence = []sourcing.Evidence{fact("company_type", channel, 1)}
+		if evaluate(r, filters(), nil).Classification != "excluded" {
+			t.Fatalf("unsuitable channel survived search: %s", channel)
+		}
+	}
 	for _, role := range []string{"forwarder", "broker"} {
 		r := sample()
 		r.company.EntityRole = role

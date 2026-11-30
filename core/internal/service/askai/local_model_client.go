@@ -153,6 +153,9 @@ type GenerateTestResult struct {
 // GenerateTest is a single explicit saved-credential text probe, not research,
 // a website tool, or mail delivery. The SDK and this function do not retry.
 func GenerateTest(ctx context.Context, supplier, model, prompt string) (*GenerateTestResult, error) {
+	if !brokerhttp.Enabled() {
+		return nil, errors.New("生成测试仅在本地 AI 功能模式可用")
+	}
 	if !validModelID(model) {
 		return nil, errors.New("请填写有效模型 ID")
 	}

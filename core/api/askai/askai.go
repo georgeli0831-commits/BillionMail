@@ -16,6 +16,7 @@ type IAskAiV1 interface {
 	GenerateTest(req *v1.GenerateTestReq) (res *v1.GenerateTestRes, err error)
 	LocalSearchGet(req *v1.LocalSearchGetReq) (res *v1.LocalSearchRes, err error)
 	LocalSearchSet(req *v1.LocalSearchSetReq) (res *v1.LocalSearchRes, err error)
+	LocalSearchPreview(req *v1.LocalSearchPreviewReq) (res *v1.LocalSearchRes, err error)
 	GetSupplierConfig(req *v1.GetSupplierConfigReq) (res *v1.GetSupplierConfigRes, err error)
 	SetSupplierStatus(req *v1.SetSupplierStatusReq) (res *api_v1.StandardRes, err error)
 	SetModelStatus(req *v1.SetModelStatusReq) (res *api_v1.StandardRes, err error)

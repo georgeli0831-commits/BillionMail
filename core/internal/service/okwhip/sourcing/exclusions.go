@@ -61,7 +61,7 @@ func explicitMisuseFact(input EvidenceInput) bool {
 	if oneOf(value, "tobacco", "vape", "smoke shop", "head shop", "recreational n2o", "recreational nitrous oxide") {
 		return true
 	}
-	for _, phrase := range []string{"tobacco shop", "vape shop", "smoke shop", "head shop", "recreational n2o", "recreational nitrous", "n2o for inhalation", "nitrous oxide for inhalation", "get high", "party supplies", "电子烟店", "烟草店", "娱乐用氧化亚氮", "笑气吸入"} {
+	for _, phrase := range []string{"tobacco shop", "tobacco store", "vape shop", "vape store", "smoke shop", "smoke store", "head shop", "headshop", "recreational n2o", "recreational nitrous", "n2o for inhalation", "nitrous oxide for inhalation", "get high", "party supplies", "电子烟店", "烟草店", "烟店", "娱乐用氧化亚氮", "笑气吸入"} {
 		if positivePhrase(value, phrase) {
 			return true
 		}

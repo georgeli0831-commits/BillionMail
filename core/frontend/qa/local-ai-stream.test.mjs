@@ -105,3 +105,57 @@ test('saving failure reports false and never replaces edited HTML', async () => 
 	assert.equal(store.previewCode.value, '<html>preserved draft</html>')
 	assert.ok(store.error.value)
 })
+
+test('save mail draft persists in the current editor without creating or navigating to a send task', async () => {
+	const { componentAt } = await import('./local-ai-fixtures.mjs')
+	const storeModule = await moduleAt('template/pages/AITemplate/store/index.ts', {})
+	const store = storeModule.useTemplateStore()
+	store.previewCode.value = '<html>owned draft</html>'
+	let saved = true,
+		saves = 0,
+		successMessages = 0
+	const navigations = [],
+		globalState = {}
+	const noop = () => {}
+	const state = await componentAt(
+		'template/pages/AITemplate/index.vue',
+		{},
+		{
+			'@/utils': { Message: { success: () => successMessages++ } },
+			'@/store': { useGlobalStore: () => globalState },
+			'./controller': {
+				initialTemplateInfo: async () => {},
+				sendChat: noop,
+				removeHtmlCodeBlockMarkers: value => value,
+				getHtmlTemplateContent: async () => {},
+				saveCodeChange: async () => {
+					saves++
+					return saved
+				},
+				stopChat: noop,
+				disposeChat: noop,
+				removeSignCode: value => value,
+				getContentFromTitleTags: () => '',
+			},
+			'./components/MarkdownRender.vue': {},
+			'./store': { useTemplateStore: () => store },
+			'@/components/base/bt-editor/index.vue': {},
+		},
+		{
+			provide: noop,
+			useRoute: () => ({ params: { chatId: 'fixture-chat' } }),
+			useRouter: () => ({ push: value => navigations.push(value) }),
+		}
+	)
+	await state.saveMailDraft()
+	assert.equal(saves, 1)
+	assert.equal(successMessages, 1)
+	assert.equal(navigations.length, 0)
+	assert.equal(Object.hasOwn(globalState, 'temp_subject'), false)
+	assert.equal(store.previewCode.value, '<html>owned draft</html>')
+	saved = false
+	await state.saveMailDraft()
+	assert.equal(saves, 2)
+	assert.equal(successMessages, 1)
+	assert.equal(navigations.length, 0)
+})
