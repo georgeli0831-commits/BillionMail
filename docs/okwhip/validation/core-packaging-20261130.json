@@ -1,0 +1,74 @@
+{
+  "scope": "packaging-only; frozen previously verified amd64 application binary",
+  "source_commit": "48de0d29aa65e6e2ab7ee2742895af0c826ba9fa",
+  "platform": "linux/amd64",
+  "mail_entrypoint_started": false,
+  "full_application_smoke": false,
+  "image_pushed": false,
+  "server_connection": false,
+  "deployment_performed": false,
+  "image_tag": "billionmail-core:prelaunch-packaging-20261130",
+  "image_runtime_ref": "billionmail-core@sha256:bf7c4ad4f07bd948a7c3058d183e13f133e428f1466c87b57fc748d48bfc8c15",
+  "inspect_id": "sha256:499ff6e43458b0d97e956ad16242566d584eb4b6f058ffc9befeeb7f4a0d88ab",
+  "binary": {
+    "sha256": "9471fc9915947057174bac844e5b94c8ff84f3e793fd4cd7eb1e2cc90be8c940",
+    "format": "ELF64 x86-64",
+    "equal_frozen_input": true
+  },
+  "assets": {
+    "files": 280,
+    "all_paths_and_sha256_equal": true,
+    "style_checks": {
+      "css_files": 45,
+      "checked_selectors": 98,
+      "icon_selectors": 95,
+      "mdi_selectors": 28,
+      "missing_selectors": []
+    }
+  },
+  "runtime_probe": {
+    "uname_m": "x86_64",
+    "apk_arch": "x86_64",
+    "alpine_release": "3.24.4",
+    "fail2ban_version": "Fail2Ban v1.1.0",
+    "supervisor_version": "4.3.0",
+    "psql_version": "psql (PostgreSQL) 18.7",
+    "fail2ban_runtime_files_scanned": 96,
+    "fail2ban_tests_absent": true,
+    "fail2ban_runtime_private_key_markers": 0,
+    "pinned_requested_packages": [
+      "bash-5.3.9-r1",
+      "ca-certificates-20261020-r0",
+      "curl-8.23.0-r0",
+      "supervisor-4.3.0-r1",
+      "rsyslog-8.2610.0-r1",
+      "tzdata-2026f-r0",
+      "busybox-extras-1.37.0-r31",
+      "postgresql18-client-18.7-r0",
+      "fail2ban-1.1.0-r3",
+      "iptables-1.8.13-r0",
+      "ipset-7.24-r0"
+    ],
+    "fail2ban_synthetic_configuration_test": {
+      "exit_code": 0,
+      "stdout": "OK: configuration test is successful",
+      "stderr": ""
+    },
+    "binary_sha256": "9471fc9915947057174bac844e5b94c8ff84f3e793fd4cd7eb1e2cc90be8c940",
+    "limits": "No daemon/firewall execution, mail entrypoint or full application startup; package versions alone do not pin future transitive repository contents.",
+    "runtime_module_count": 35
+  },
+  "image_indicator_scan": {
+    "files": 3785,
+    "bytes": 183252612,
+    "private_key_markers": [
+      "opt/billionmail/core/public/dist/static/js/index.159edc46.js"
+    ],
+    "complete_private_keys": [],
+    "fail2ban_test_paths": [],
+    "api_secret_prefixes": []
+  },
+  "status": "packaging_binary_assets_runtime_imports_and_config_passed",
+  "finished_at_utc": "2026-11-30T03:54:18Z",
+  "input_core_tree_equal_reviewed_main": "43eb6b004b1df55a059d6c6f6328d2e9c67c51cb"
+}
