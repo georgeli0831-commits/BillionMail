@@ -7,6 +7,7 @@ import provider_checks
 import template_checks
 import sourcing_checks
 import blocked_checks
+import new_provider_checks
 
 
 def main():
@@ -15,6 +16,7 @@ def main():
     result = {'stage': stage, 'real_go_pg_typed_broker': True, 'provider_protocols_are_qa_fixtures': True, 'tls_verified_and_leaf_pinned': True}
     if stage == 'initial':
         result['providers'] = provider_checks.initial(api)
+        result['additional_search_providers'] = new_provider_checks.initial(api)
         result['sourcing'] = sourcing_checks.initial(api)
         result['template'] = template_checks.initial(api)
     elif stage == 'entitled':
@@ -23,6 +25,7 @@ def main():
     elif stage == 'restart':
         state = json.load(sys.stdin)
         result['providers'] = provider_checks.restart(api)
+        result['additional_search_providers'] = new_provider_checks.restart(api)
         result['sourcing'] = sourcing_checks.restart(api, state['sourcing'])
         result['template'] = template_checks.restart(api, state['template'])
     else:

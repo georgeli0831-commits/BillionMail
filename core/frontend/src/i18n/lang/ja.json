@@ -1418,6 +1418,11 @@
 				"clearing": "Clearing, please wait..."
 			}
 		},
+		"search": {
+			"title": "検索・見込み客情報 API",
+			"tab": "検索・見込み客情報 API",
+			"link": "検索・見込み客情報 API の設定"
+		},
 		"aiModel": {
 			"modelId": "Model ID",
 			"modelAlias": "Model Alias",

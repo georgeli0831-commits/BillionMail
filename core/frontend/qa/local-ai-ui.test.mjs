@@ -134,8 +134,8 @@ test('Brave settings read metadata only and preserve server key on empty edits',
 			status: 'configured',
 		}
 	const state = await componentAt(
-		'settings/ai-model/components/SearchConfig.vue',
-		{},
+		'settings/search/components/ProviderConfig.vue',
+		{ provider: 'brave' },
 		{
 			'@/api': {
 				instance: {
@@ -145,7 +145,7 @@ test('Brave settings read metadata only and preserve server key on empty edits',
 					},
 				},
 			},
-			'../providers': { keyUpdate },
+			'../../ai-model/providers': { keyUpdate },
 		}
 	)
 	await state.load()
@@ -154,7 +154,8 @@ test('Brave settings read metadata only and preserve server key on empty edits',
 	assert.equal(calls[1][0], '/askai/local_search/set_config')
 	assert.equal(Object.hasOwn(calls[1][1], 'apiKey'), false)
 	assert.equal(Object.hasOwn(calls[1][1], 'storageRightsConfirmed'), false)
-	assert.deepEqual(Object.keys(calls[1][1]), ['enabled'])
+	assert.deepEqual(Object.keys(calls[1][1]), ['provider', 'enabled'])
+	assert.equal(calls[1][1].provider, 'brave')
 	assert.equal(calls.length, 2)
 })
 test('SSE retains every split boundary, UTF-16 content and CRLF events', () => {
@@ -183,11 +184,13 @@ test('SSE rejects interrupted, malformed and typed error responses', () => {
 
 for (const path of [
 	'ai-center/research/SearchPreview.vue',
+	'ai-center/research/PreviewResults.vue',
+	'settings/search/index.vue',
 	'settings/ai-model/index.vue',
 	'settings/ai-model/components/AddProvider.vue',
 	'settings/ai-model/components/ModelManager.vue',
 	'settings/ai-model/components/GenerationTest.vue',
-	'settings/ai-model/components/SearchConfig.vue',
+	'settings/search/components/ProviderConfig.vue',
 	'template/pages/AITemplate/index.vue',
 	'template/components/CreateTplModal.vue',
 ])
@@ -228,7 +231,7 @@ test('model markdown escapes raw HTML while preserving the original source for p
 
 test('search storage rights are read-only and actual search/generation actions disclose quota use', async () => {
 	const search = await fs.readFile(
-		new URL('settings/ai-model/components/SearchConfig.vue', base),
+		new URL('settings/search/components/ProviderConfig.vue', base),
 		'utf8'
 	)
 	assert.ok(!search.includes('v-model:checked="storageRightsConfirmed"'))

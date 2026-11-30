@@ -8,6 +8,7 @@ import socket
 import threading
 from urllib.parse import urlsplit, parse_qsl
 from public_dns import resolve_doh
+from search_operations import validate_search
 
 
 class Refused(ValueError):
@@ -115,17 +116,10 @@ def operation(data, catalog):
         if headers.get('x-subscription-token'):
             raise Refused('AI_HEADERS_REFUSED')
     elif purpose == 'search':
-        if host != catalog['search']['host'] or u.path != catalog['search']['path'] or method != 'GET' or body:
-            raise Refused('SEARCH_OPERATION_REFUSED')
-        pairs = parse_qsl(u.query, keep_blank_values=True)
-        allowed_query = {'q', 'count', 'offset', 'country', 'search_lang', 'ui_lang', 'freshness', 'result_filter', 'text_decorations', 'spellcheck', 'safesearch'}
-        if len(pairs) > 14 or len({k for k, v in pairs}) != len(pairs) or any(k not in allowed_query for k, v in pairs):
-            raise Refused('SEARCH_QUERY_REFUSED')
-        query = dict(pairs)
-        if not query.get('q') or len(query['q']) > 600 or len(query['q'].split()) > 75:
-            raise Refused('SEARCH_QUERY_REFUSED')
-        if not headers.get('x-subscription-token') or headers.get('authorization') or headers.get('x-api-key'):
-            raise Refused('SEARCH_HEADERS_REFUSED')
+        try:
+            validate_search(u, host, method, headers, body, catalog)
+        except ValueError:
+            raise Refused('SEARCH_OPERATION_REFUSED') from None
     elif purpose == 'web':
         if method != 'GET' or body or any(k in headers for k in ('authorization', 'x-api-key', 'x-subscription-token')):
             raise Refused('WEB_OPERATION_REFUSED')

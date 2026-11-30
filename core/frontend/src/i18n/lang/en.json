@@ -1512,6 +1512,11 @@
 				"clearing": "Clearing, please wait..."
 			}
 		},
+		"search": {
+			"title": "Search and prospecting APIs",
+			"tab": "Search and prospecting APIs",
+			"link": "Configure search and prospecting APIs"
+		},
 		"aiModel": {
 			"modelId": "Model ID",
 			"modelAlias": "Model Alias",

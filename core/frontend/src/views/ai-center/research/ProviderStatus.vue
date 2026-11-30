@@ -1,5 +1,5 @@
 <template>
-	<n-card title="外部网络发现" class="mb-16px">
+	<n-card title="持久发现配置（Brave）" class="mb-16px">
 		<n-flex align="center" class="mb-16px"
 			><n-tag :type="status?.status === 'ready' ? 'success' : 'warning'">{{
 				failed
@@ -18,8 +18,8 @@
 			>无法确认服务状态，不会启动外部查询或展示模拟结果。</n-alert
 		>
 		<n-alert v-else type="info" class="mb-16px"
-			>外部发现调用 Brave
-			搜索服务；下方明确启动后才会消耗搜索额度。搜索摘要未经企业核实，不能证明客户类型或采购意向。AI
+			>本卡仅显示原有 Brave 持久发现服务；其它引擎可在临时测试中选择。
+			明确启动后才会消耗搜索额度。搜索摘要未经企业核实，不能证明客户类型或采购意向。AI
 			网页研判在客户研究中另行启动。</n-alert
 		>
 		<n-descriptions v-if="status" :column="3" label-placement="top" bordered>
@@ -37,7 +37,7 @@
 			<li>
 				使用正式搜索计划：由业主配置 Brave
 				服务并确认结果持久存储权利。未配置或未确认时不得把外部结果存成客户资料；API
-				密钥不会进入本页。请到<router-link to="/settings/ai-model">AI 与搜索服务设置</router-link
+				密钥不会进入本页。请到<router-link to="/settings/search">搜索与获客 API 设置</router-link
 				>配置；保存后点击刷新状态。
 			</li>
 			<li>

@@ -46,6 +46,12 @@ const route: RouteRecordRaw = {
 					component: () => import('@/views/settings/ai-model/index.vue'),
 				},
 				{
+					path: 'search',
+					name: 'SettingsSearch',
+					meta: { title: 'Search and Prospecting APIs', titleKey: 'settings.search.tab' },
+					component: () => import('@/views/settings/search/index.vue'),
+				},
+				{
 					path: 'send-queue',
 					name: 'SendQueue',
 					meta: { title: 'Send Queue', titleKey: 'overview.sendQueue.title' },

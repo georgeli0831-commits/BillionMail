@@ -77,6 +77,28 @@ class FixtureProtocolTest(unittest.TestCase):
         with self.assertRaises(policy.Refused):
             broker_fixture.resolve_fixture('undeclared.example.org')
 
+    def test_four_additional_search_protocols_through_production_broker(self):
+        requests = [
+            ('serper', 'google.serper.dev', '/search', {'q': 'synthetic cream WhatsApp wa.me', 'num': 2, 'gl': 'us', 'hl': 'en'}),
+            ('tavily', 'api.tavily.com', '/search', {'query': 'synthetic cream WhatsApp wa.me', 'max_results': 2, 'search_depth': 'basic', 'topic': 'general', 'auto_parameters': False, 'include_answer': False, 'include_raw_content': False, 'include_images': False}),
+            ('exa', 'api.exa.ai', '/search', {'query': 'synthetic cream WhatsApp wa.me', 'type': 'auto', 'numResults': 2, 'contents': {'highlights': True}}),
+            ('hunter', 'api.hunter.io', '/v2/domain-search?domain=qa-supplier.example.org&limit=4&provenance=found', None),
+        ]
+        for name, host, path, value in requests:
+            with self.subTest(provider=name):
+                key = 'synthetic-key-' + name
+                headers = {'authorization': 'Bearer ' + key} if name in ('tavily', 'hunter') else {'x-api-key': key}
+                if value is not None:
+                    headers['content-type'] = 'application/json'
+                op = policy.operation({'purpose': 'search', 'method': 'GET' if value is None else 'POST', 'url': 'https://' + host + path, 'headers': headers, 'body': '' if value is None else base64.b64encode(json.dumps(value).encode()).decode()}, self.catalog)
+                connection, response = upstream.open_response(op)
+                try:
+                    self.assertEqual(response.status, 200)
+                    parsed = json.loads(b''.join(upstream.chunks(op, response)))
+                    self.assertTrue(parsed.get('data') or parsed.get('results') or parsed.get('organic'))
+                finally:
+                    response.close();connection.close()
+
 
 if __name__ == '__main__':
     unittest.main()

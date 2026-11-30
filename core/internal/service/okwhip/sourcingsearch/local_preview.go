@@ -7,10 +7,14 @@ import (
 )
 
 type LocalSearchPreview struct {
-	Results         []BraveResult `json:"results"`
-	RequestsUsed    int           `json:"requests_used"`
-	Ephemeral       bool          `json:"ephemeral"`
-	ExcludedResults int           `json:"excluded_results"`
+	Results            []LocalSearchResult `json:"results"`
+	RequestsUsed       int                 `json:"requests_used"`
+	Ephemeral          bool                `json:"ephemeral"`
+	ExcludedResults    int                 `json:"excluded_results"`
+	Provider           string              `json:"provider"`
+	ProviderStatus     string              `json:"provider_status"`
+	UnsupportedFilters []string            `json:"unsupported_filters"`
+	ContactChannel     string              `json:"contact_channel"`
 }
 
 // PreviewLocalSearch has no Store/DB dependency, queue, log or save operation.
@@ -27,7 +31,7 @@ func PreviewLocalSearch(ctx context.Context, input BraveQuery) (LocalSearchPrevi
 }
 
 func previewSearch(ctx context.Context, input BraveQuery, client *BraveClient) (LocalSearchPreview, error) {
-	result := LocalSearchPreview{Results: []BraveResult{}, Ephemeral: true}
+	result := LocalSearchPreview{Results: []LocalSearchResult{}, Ephemeral: true, Provider: "brave", ProviderStatus: "completed", UnsupportedFilters: []string{}, ContactChannel: "any"}
 	if input.Count < 1 || input.Count > 10 || input.Offset != 0 || !validBraveQuery(input) {
 		return result, &sourcing.ValidationError{Message: "临时搜索限单页 1–10 条，请核对关键词、国家和语言参数"}
 	}
@@ -46,7 +50,7 @@ func previewSearch(ctx context.Context, input BraveQuery, client *BraveClient) (
 			result.ExcludedResults++
 			continue
 		}
-		result.Results = append(result.Results, row)
+		result.Results = append(result.Results, LocalSearchResult{URL: row.URL, Title: row.Title, Description: row.Description, Contacts: searchContacts(row.URL, row.Title+" "+row.Description)})
 	}
 	return result, nil
 }

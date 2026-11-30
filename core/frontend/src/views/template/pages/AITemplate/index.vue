@@ -100,7 +100,7 @@
 							type="textarea"
 							class="question-input"
 							:autosize="{ minRows: 4 }"
-							:placeholder="$t('template.ai.welcomeMessage', { domain: chatInfo.domain })"
+							:placeholder="$t('template.ai.welcomeMessage', { domain: displayBrand })"
 							@keydown.enter="e => sendChat(store, e)">
 						</n-input>
 						<div class="question-tools">
@@ -108,6 +108,9 @@
 								<div class="w-160px">
 									<n-select
 										:value="currentModelKey"
+										:placeholder="
+											modelOptions.length ? '请选择 AI 模型' : '暂无可用模型，请先到设置中配置'
+										"
 										:disabled="isChat"
 										:options="modelOptions"
 										:consistent-menu-width="false"
@@ -255,7 +258,16 @@ const previewStatus = ref('view')
 const saving = ref(false)
 const modelKey = (item: { supplierName: string; modelId: string }) =>
 	JSON.stringify([item.supplierName, item.modelId])
-const currentModelKey = computed(() => modelKey(currentModel.value))
+const currentModelKey = computed(() =>
+	currentModel.value.supplierName && currentModel.value.modelId
+		? modelKey(currentModel.value)
+		: null
+)
+const displayBrand = computed(() =>
+	!chatInfo.value.domain || chatInfo.value.domain === 'draft.local.invalid'
+		? '您的品牌'
+		: chatInfo.value.domain
+)
 const modelOptions = computed(() =>
 	modelList.value.map(item => ({
 		label: `${item.supplierName} · ${item.title || item.modelId}`,
