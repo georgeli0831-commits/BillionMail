@@ -8,6 +8,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/okwhip/unsubscribe_contacts"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -77,7 +78,7 @@ func (c *ControllerV1) UnsubscribeNew(ctx context.Context, req *v1.UnsubscribeNe
 
 	hostUrl := domains.GetBaseURL()
 
-	if groupInfo.SendUnsubscribeEmail == 1 && (!unsubscribe.Enabled() || changed) {
+	if outboundpolicy.Enabled() && groupInfo.SendUnsubscribeEmail == 1 && (!unsubscribe.Enabled() || changed) {
 		if groupInfo.UnsubscribeMailHtml == "" {
 			//groupInfo.UnsubscribeMailHtml, _ = readTemplateUnsubscribeFiles()
 			groupInfo.UnsubscribeMailHtml, _ = subscribe_list.GetDefaultTemplate(3)

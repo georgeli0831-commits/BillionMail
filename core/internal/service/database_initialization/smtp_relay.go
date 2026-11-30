@@ -101,14 +101,15 @@ func cleanupAndIndexRelayDomainMapping(ctx context.Context) error {
 		return gerror.New("Table bm_relay_domain_mapping does not exist")
 	}
 
-	var exists int
-	err := g.DB().Model("pg_indexes").Fields("1").
+	exists, err := g.DB().Model("pg_indexes").Ctx(ctx).
+		Where("schemaname", "public").
+		Where("tablename", "bm_relay_domain_mapping").
 		Where("indexname", "uk_relay_domain").
-		Scan(&exists)
+		Count()
 	if err != nil {
 		return err
 	}
-	if exists == 1 {
+	if exists > 0 {
 		g.Log().Info(ctx, "Unique index uk_relay_domain already exists, skip cleanup.")
 		return nil
 	}
@@ -329,7 +330,7 @@ func RenameRelayTable(ctx context.Context) error {
 	}
 
 	existsOld := checkTableExists(ctx, "bm_relay_old")
-	if !existsOld {
+	if existsOld {
 		return gerror.New("Table bm_relay_old already exists, skipping rename operation")
 	}
 

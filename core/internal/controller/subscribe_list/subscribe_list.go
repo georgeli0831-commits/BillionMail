@@ -13,6 +13,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/webhook"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"database/sql"
@@ -187,6 +188,10 @@ func SendSubscriptionMail(ctx context.Context, emailHtml, email, subject, confir
 }
 
 func sendMail(ctx context.Context, emailHtml, email, subject, confirmUrl string, protected bool) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	if protected && suppression.Enabled() {
 		if err := suppression.Check(ctx, g.DB(), email); err != nil {
 			return err

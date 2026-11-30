@@ -4,6 +4,7 @@ import (
 	"billionmail-core/internal/service/contact_activity"
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -76,7 +77,7 @@ func (c *ControllerV1) SubscribeConfirm(ctx context.Context, req *v1.SubscribeCo
 	contact_activity.UpdateActivityByEmailAndGroup(email, group.Id)
 
 	// 5. Send welcome email
-	if group.SendWelcomeEmail == 1 {
+	if group.SendWelcomeEmail == 1 && outboundpolicy.Enabled() {
 		if group.WelcomeHtml == "" {
 			group.WelcomeHtml, _ = GetDefaultTemplate(1)
 		}

@@ -8,11 +8,10 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"github.com/gogf/gf/v2/frame/g"
-	"io/fs"
 	"math/big"
 	random "math/rand"
-	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -67,14 +66,19 @@ func (sp *selfSignedCertProvider) createOffline() error {
 		return err
 	}
 
-	err = os.WriteFile(sp.certFile, csr, fs.ModePerm)
+	err = os.WriteFile(sp.certFile, csr, 0644)
 
 	if err != nil {
 		g.Log().Error(context.Background(), "Failed to generate self-signed certificate:", err)
 		return err
 	}
 
-	err = os.WriteFile(sp.privateKeyFile, key, fs.ModePerm)
+	// A partial old pair may already contain a key with unsafe permissions.
+	// Tighten it before replacement; complete existing pairs are never touched.
+	if err = os.Chmod(sp.privateKeyFile, 0600); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	err = os.WriteFile(sp.privateKeyFile, key, 0600)
 
 	if err != nil {
 		g.Log().Error(context.Background(), "Failed to generate self-signed certificate:", err)
@@ -95,7 +99,10 @@ func (sp *selfSignedCertProvider) createCertWithRoot(rootCa, rootKey []byte) ([]
 	}
 
 	// Generate certificate template
-	templateCsr := sp.generateCertTemplate()
+	templateCsr, err := sp.generateCertTemplate()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// Issue certificate
 	csr, key, err := sp.generateCert(ca, templateCsr, caKey)
@@ -125,6 +132,9 @@ func (sp *selfSignedCertProvider) createCertWithDynamic() ([]byte, []byte, error
 func (sp *selfSignedCertProvider) loadRootCertificate(rootCa, rootKey []byte) (*x509.Certificate, *rsa.PrivateKey, error) {
 	// Parse root certificate
 	caBlock, _ := pem.Decode(rootCa)
+	if caBlock == nil || caBlock.Type != "CERTIFICATE" {
+		return nil, nil, errors.New("invalid self-signed root certificate PEM")
+	}
 	rootCert, err := x509.ParseCertificate(caBlock.Bytes)
 
 	if err != nil {
@@ -133,6 +143,9 @@ func (sp *selfSignedCertProvider) loadRootCertificate(rootCa, rootKey []byte) (*
 
 	// Parse private key
 	keyBlock, _ := pem.Decode(rootKey)
+	if keyBlock == nil {
+		return nil, nil, errors.New("invalid self-signed root key PEM")
+	}
 	praKey, err := x509.ParsePKCS1PrivateKey(keyBlock.Bytes)
 	if err != nil {
 		return nil, nil, err
@@ -168,16 +181,12 @@ func (sp *selfSignedCertProvider) generateCACertTemplate() *x509.Certificate {
 }
 
 // generateCertTemplate generates certificate template
-func (sp *selfSignedCertProvider) generateCertTemplate() *x509.Certificate {
-	// Get server IP
-	serverIp, localIp, err := GetServerIPAndLocalIP()
-
+func (sp *selfSignedCertProvider) generateCertTemplate() (*x509.Certificate, error) {
+	commonName, dnsNames, ipAddresses, err := currentSelfSignedIdentity()
 	if err != nil {
-		g.Log().Error(context.Background(), "Failed to get server IP:", err)
-		return nil
+		return nil, err
 	}
 
-	commonName := "Billion-Mail"
 	rd := random.New(random.NewSource(time.Now().UnixNano()))
 	cer := &x509.Certificate{
 		SerialNumber: big.NewInt(rd.Int63()), // Certificate serial number
@@ -196,15 +205,18 @@ func (sp *selfSignedCertProvider) generateCertTemplate() *x509.Certificate {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth}, // Certificate purposes
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageDataEncipherment,
 		EmailAddresses:        []string{"billionmail@aapanel.com"},
-		IPAddresses:           []net.IP{net.ParseIP(serverIp), net.ParseIP(localIp)}, // Supported IP addresses
-		DNSNames:              []string{},                                            // Supported domains
+		IPAddresses:           ipAddresses,
+		DNSNames:              dnsNames,
 	}
 
-	return cer
+	return cer, nil
 }
 
 // generateCACert issues CA certificate
 func (sp *selfSignedCertProvider) generateCACert(templateCert *x509.Certificate) ([]byte, []byte, error) {
+	if templateCert == nil {
+		return nil, nil, errors.New("self-signed CA template is missing")
+	}
 	// Generate key pair
 	priKey, err := rsa.GenerateKey(rand.Reader, 4096)
 	if err != nil {
@@ -234,8 +246,11 @@ func (sp *selfSignedCertProvider) generateCACert(templateCert *x509.Certificate)
 
 // generateCert issues certificate using CA
 func (sp *selfSignedCertProvider) generateCert(rootCert, templateCert *x509.Certificate, rootKey *rsa.PrivateKey) ([]byte, []byte, error) {
+	if rootCert == nil || templateCert == nil || rootKey == nil {
+		return nil, nil, errors.New("self-signed certificate signing inputs are missing")
+	}
 	// Generate key pair
-	priKey, err := rsa.GenerateKey(rand.Reader, 1024)
+	priKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1,6 +1,7 @@
 package mail_service
 
 import (
+	"billionmail-core/internal/service/outboundpolicy"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -66,6 +67,9 @@ func localSMTPSubmission(host string) bool {
 }
 
 func (e *EmailSender) connectSMTP(implicit bool) (err error) {
+	if err = outboundpolicy.Require(); err != nil {
+		return err
+	}
 	requireTLS := implicit || e.RequireTLS || e.Port == "587" || !localSMTPSubmission(e.Host)
 	var tlsConfig *tls.Config
 	if requireTLS {
@@ -96,6 +100,9 @@ func (e *EmailSender) connectSMTP(implicit bool) (err error) {
 		}
 		conn = tlsConn
 	}
+	if err = outboundpolicy.Require(); err != nil {
+		return err
+	}
 	client, err := smtp.NewClient(conn, e.Host)
 	if err != nil {
 		return fmt.Errorf("new SMTP client: %w", err)
@@ -114,6 +121,9 @@ func (e *EmailSender) connectSMTP(implicit bool) (err error) {
 		}
 	}
 	if requireTLS && !implicit {
+		if err = outboundpolicy.Require(); err != nil {
+			return err
+		}
 		if ok, _ := client.Extension("STARTTLS"); !ok {
 			return errors.New("SMTP relay does not advertise required STARTTLS")
 		}

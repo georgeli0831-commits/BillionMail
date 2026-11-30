@@ -3,6 +3,7 @@ package settings
 import (
 	"billionmail-core/api/settings/v1"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/relay"
 	"context"
@@ -18,6 +19,11 @@ import (
 
 func (c *ControllerV1) SetBlacklistAlertSettings(ctx context.Context, req *v1.SetBlacklistAlertSettingsReq) (res *v1.SetBlacklistAlertSettingsRes, err error) {
 	res = &v1.SetBlacklistAlertSettingsRes{}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
+		return res, nil
+	}
 
 	if err := validateAlertSettings(req); err != nil {
 		res.SetError(gerror.Newf(public.LangCtx(ctx, "Parameter validation failed: {}", err.Error())))
@@ -98,6 +104,10 @@ func validateAlertSettings(settings *v1.SetBlacklistAlertSettingsReq) error {
 }
 
 func testSMTPConnectionWithRelay(ctx context.Context, settings *v1.SetBlacklistAlertSettingsReq) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	//g.Log().Infof(ctx, "Testing SMTP connection to %s:%d", settings.SMTPServer, settings.SMTPPort)
 
 	result := relay.TestSmtpConnection(
@@ -116,6 +126,10 @@ func testSMTPConnectionWithRelay(ctx context.Context, settings *v1.SetBlacklistA
 }
 
 func sendTestEmailWithMailService(ctx context.Context, settings *v1.SetBlacklistAlertSettingsReq) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	//g.Log().Infof(ctx, "Sending test email to %v", settings.RecipientList)
 
 	subject := "Blacklist Alert Test - BillionMail"

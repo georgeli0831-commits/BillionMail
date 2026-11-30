@@ -3,6 +3,7 @@ package docker
 import (
 	v1 "billionmail-core/api/dockerapi/v1"
 	"billionmail-core/internal/consts"
+	"billionmail-core/internal/service/outboundpolicy"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -29,6 +30,9 @@ type DockerAPI struct {
 
 // NewDockerAPI creates a new DockerAPI instance
 func NewDockerAPI() (*DockerAPI, error) {
+	if !outboundpolicy.Enabled() {
+		return NewConsoleAPI()
+	}
 	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Docker client: %v", err)

@@ -1,6 +1,7 @@
 package mail_boxes
 
 import (
+	"billionmail-core/internal/service/outboundpolicy"
 	"context"
 	"database/sql"
 	"fmt"
@@ -40,6 +41,9 @@ var (
 
 // CheckMailboxesQuotaAlerts 域名/邮箱配额告警
 func CheckMailboxesQuotaAlerts(ctx context.Context) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
 
 	domainAlerts := collectDomainQuotaAlerts(ctx)
 	mailboxAlerts := collectMailboxQuotaAlerts(ctx)
@@ -165,6 +169,10 @@ func markAlertSent(a quotaAlertTarget) {
 //}
 
 func sendQuotaAlertEmail(ctx context.Context, a quotaAlertTarget) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	domain := ""
 	if a.Kind == "mailbox" {
 		parts := strings.Split(a.Target, "@")

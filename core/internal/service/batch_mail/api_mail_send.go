@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
+	"billionmail-core/internal/service/outboundpolicy"
 
 	"billionmail-core/internal/service/public"
 	"context"
@@ -69,6 +70,10 @@ type WorkerPool struct {
 
 // Start the worker pool
 func (p *WorkerPool) Start(ctx context.Context) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
+
 	for i := 0; i < p.workers; i++ {
 		p.wg.Add(1)
 		go p.worker(ctx)
@@ -94,6 +99,10 @@ func (p *WorkerPool) worker(ctx context.Context) {
 
 // Process a single email
 func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
+
 	if err := apiDispatchGuard(ctx, log); err != nil {
 		return
 	}
@@ -166,6 +175,10 @@ func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
 
 // Queue processing with distributed lock
 func ProcessApiMailQueueWithLock(ctx context.Context) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
+
 	// Attempt to acquire the distributed lock
 	err := g.Redis().SetEX(ctx, LockKey, "1", LockTimeout)
 	if err != nil {
@@ -211,6 +224,10 @@ func ProcessApiMailQueueWithLock(ctx context.Context) {
 
 // Batch process emails
 func ProcessApiMailQueue(ctx context.Context) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, QueryTimeout*time.Second)
 	defer cancel()
 
@@ -268,6 +285,9 @@ func ProcessApiMailQueue(ctx context.Context) {
 				for i := 0; i < maxSenderGoroutinesPerAddresser; i++ {
 					sender, err := mail_service.NewEmailSenderWithLocal(addresser)
 					if err != nil {
+						if outboundpolicy.IsDisabled(err) {
+							return
+						}
 						g.Log().Errorf(ctx, "Failed to create sender for %s: %v", addresser, err)
 						for _, log := range logs {
 							updateLogStatus(ctx, log.Id, StatusFailed, "Failed to create sender: "+err.Error())
@@ -476,7 +496,9 @@ func sendApiMail(ctx context.Context, apiTemplate *entity.ApiTemplates, subject 
 	// create email sender
 	sender, err := mail_service.NewEmailSenderWithLocal(log.Addresser)
 	if err != nil {
-		updateLogStatus(ctx, log.Id, 3, err.Error())
+		if !outboundpolicy.IsDisabled(err) {
+			updateLogStatus(ctx, log.Id, StatusFailed, err.Error())
+		}
 		return err
 	}
 	defer sender.Close()

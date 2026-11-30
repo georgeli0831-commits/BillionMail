@@ -3,6 +3,7 @@ package relay
 import (
 	"billionmail-core/api/relay/v1"
 	"billionmail-core/internal/consts"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/relay"
 	"context"
@@ -12,6 +13,11 @@ import (
 // TestSmtpConnection
 func (c *ControllerV1) TestSmtpConnection(ctx context.Context, req *v1.TestSmtpConnectionReq) (res *v1.TestSmtpConnectionRes, err error) {
 	res = &v1.TestSmtpConnectionRes{}
+	if err := outboundpolicy.Require(); err != nil {
+		res.Code = 503
+		res.SetError(err)
+		return res, nil
+	}
 
 	result := relay.TestSmtpConnectionWithOptions(
 		req.RelayHost,
