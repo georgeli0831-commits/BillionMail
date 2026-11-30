@@ -44,4 +44,4 @@ pg_restore --exit-on-error --single-transaction --no-owner --no-acl <fresh-targe
 2. PG之外的必需卷/密钥/模板/附件清单及加密保管、恢复顺序；备份与运行凭据分开，不把私钥/真实数据放进公共仓库。
 3. 备份调度、保留与失败告警，磁盘/远端存储恢复演练；生产挂载和真实reload另验。未演练不能写成已完成。
 
-本机证据：`artifacts/pg-backup-restore-validation/run-0658dc1be1db/result.json`，以及同级 `run.py`、`checks.py`、`fixtures.py` 与 README。收据完整比较before/after并保留负例退出码；脚本是本轮本地Docker fixture，不是经过生产发布审核的通用运维工具。
+[原始结构化收据](validation/pg-backup-restore-20261130.json)与本机 `artifacts/pg-backup-restore-validation/run-0658dc1be1db/result.json` 字节一致；证据脚本 `run.py`、`checks.py`、`fixtures.py` 与 README 留在本机同级目录。收据完整比较before/after并保留负例退出码；脚本是本轮本地Docker fixture，不是经过生产发布审核的通用运维工具。
