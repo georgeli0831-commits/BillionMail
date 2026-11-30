@@ -1,14 +1,19 @@
 """Host forward policy for the production profile (pure; never applied here).
 
 Replaces the lean HOST_ONLY "forward: drop everything" chain for exactly the
-production bridges. Input/output host rules (SSH key entry only, no root egress,
-containers -> host dropped) stay as reviewed in the lean host profile; this
-module only describes forwarded packets. Docker's own tables are not touched;
-a packet must be accepted by Docker's chains and by this chain.
+production bridges, and adds the IPv6 neighbour-discovery control plane the
+egress bridges need to the lean input/output chains, in one nft transaction
+(`transaction`). Business traffic from containers to the host stays dropped by
+lean: the inserted input/output rules are ICMPv6 NS/NA with hop limit 255,
+code 0, an exact bridge, exact gateway/endpoint addresses and an exact target,
+plus PMTU errors the host itself sends for an allowed flow. Docker's own tables
+are not touched; a packet must be accepted by Docker's chains and by ours.
 
-Every accept names the bridge, the exact endpoint addresses and ports, and the
-conntrack direction. Replies are matched by their own tuple, never by a bare
-"established" rule. Everything else, including SMTP, is counted and dropped.
+Every forward accept names the bridge, the exact endpoint addresses and ports,
+and the conntrack direction. Replies are matched by their own tuple, never by a
+bare "established" rule, and ICMP errors only by the exact original tuple of an
+allowed flow (`ct original ...`), never by a bare "related" rule. Everything
+else, including SMTP, is counted and dropped.
 Okwhip modification, 2026-11-30.
 """
 import ipaddress
@@ -24,7 +29,14 @@ POLICY = "production-host-v1"
 IFNAME = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 BRIDGE = re.compile(r"br-[0-9a-f]{12}")
 COUNTERS = ("redis", "broker_api", "origin", "broker_https", "broker_dns", "edge", "connector_dns",
-            "drop_smtp", "drop_other")
+            "nd", "icmp_error", "drop_smtp", "drop_other")
+CHAIN = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+LINK_LOCAL = ipaddress.ip_network("fe80::/64")
+# Errors needed for path MTU discovery and prompt failure. time-exceeded and
+# parameter-problem are not needed by these TCP/DNS flows and are not allowed.
+ERRORS = {4: "icmp type destination-unreachable", 6: "icmpv6 type { destination-unreachable, packet-too-big }"}
+# What the host itself may send back to a container for an allowed flow (PMTU only).
+HOST_ERRORS = {4: "icmp type destination-unreachable icmp code frag-needed", 6: "icmpv6 type packet-too-big"}
 SMTP_PORTS = "{ 25, 465, 587, 2525 }"
 
 
@@ -52,6 +64,18 @@ def configuration(values, binding):
     config["WAN6"] = _ifname(binding["wan6"]) if binding.get("wan6") else None
     if config["WAN4"] in bridges.values() or config["WAN6"] in bridges.values():
         raise ValueError("WAN cannot be a production bridge")
+    # The host's own link-local address on each egress bridge, read fresh; None when absent.
+    config["HOST_LL"] = {}
+    for role in ("broker-egress", "tunnel-egress"):
+        raw = (binding.get("link_local") or {}).get(role)
+        if raw is not None:
+            ll = ipaddress.IPv6Address(raw)
+            if ll not in LINK_LOCAL:
+                raise ValueError("host link-local address must be in fe80::/64")
+            raw = str(ll)
+        config["HOST_LL"][role] = raw
+    for k in ("BROKER_EGRESS_GATEWAY6", "TUNNEL_EGRESS_GATEWAY6"):
+        config[k] = str(ipaddress.IPv6Address(values[k]))
     return config
 
 
@@ -69,19 +93,59 @@ def _set(items):
     return "{ " + ", ".join(items) + " }"
 
 
-def rules(config, replace=False):
+def solicited_node(addr):
+    """RFC 4291 solicited-node multicast address of an IPv6 unicast address."""
+    low = int(ipaddress.IPv6Address(addr)) & 0xFFFFFF
+    return str(ipaddress.IPv6Address(int(ipaddress.IPv6Address("ff02::1:ff00:0")) | low))
+
+
+def _nd(ns_src, target, na_dst, prefix, counter=""):
+    """One resolution of `target`: the solicitation (from ns_src to the target's
+    solicited-node group or the target itself) and its solicited advertisement
+    (from the target back to ns_src). Hop limit 255 and code 0 are required."""
+    lim = "ip6 hoplimit 255"
+    return [
+        f'{prefix} ip6 saddr {_set(ns_src)} ip6 daddr {_set([solicited_node(target), target])} {lim} '
+        f'icmpv6 type nd-neighbor-solicit icmpv6 code 0 icmpv6 taddr {target} {counter}accept',
+        f'{prefix} ip6 saddr {target} ip6 daddr {_set(na_dst)} {lim} '
+        f'icmpv6 type nd-neighbor-advert icmpv6 code 0 icmpv6 taddr {target} {counter}accept',
+    ]
+
+
+def _bridge_nd(bridge, a, b):
+    """Same-bridge resolution between two production endpoints, both ways. Only
+    reaches the host forward hook when bridge-nf-call-ip6tables is 1."""
+    where = f'  iifname "{bridge}" oifname "{bridge}"'
+    counter = "counter name nd "
+    return (_nd([a, str(LINK_LOCAL)], b, [a, str(LINK_LOCAL)], where, counter)
+            + _nd([b, str(LINK_LOCAL)], a, [b, str(LINK_LOCAL)], where, counter))
+
+
+def _errors(iif, oif, family, egress, dst, l4, ports):
+    """ICMP errors about an allowed original-direction flow, sent back toward
+    the container: tied to the master conntrack's exact original tuple."""
+    ip = "ip" if family == 4 else "ip6"
+    proto = "icmp" if family == 4 else "ipv6-icmp"
+    return [f'  iifname "{iif}" oifname "{oif}" {ip} daddr {egress} meta l4proto {proto} {ERRORS[family]} '
+            f'ct state related ct direction reply ct original {ip} saddr {egress} ct original {ip} daddr {dst} '
+            f'ct original protocol {l4} ct original proto-dst {ports} counter name icmp_error accept']
+
+
+def forward_rules(config):
+    """Ordered forward-chain rule bodies (policy drop is the caller's chain
+    header). Uses the named counters in COUNTERS, which the table must declare."""
     b = config["BRIDGES"]
     inner, broker, tunnel = b["isolated"], b["broker-egress"], b["tunnel-egress"]
-    lines = (["delete table inet " + TABLE] if replace else []) + ["table inet " + TABLE + " {"]
-    lines += [" counter " + name + " {}" for name in COUNTERS]
-    lines += [" chain forward {", "  type filter hook forward priority filter - 5; policy drop;",
-              "  ct state invalid counter name drop_other drop",
-              f"  tcp dport {SMTP_PORTS} counter name drop_smtp drop"]
+    lines = ["  ct state invalid counter name drop_other drop",
+             f"  tcp dport {SMTP_PORTS} counter name drop_smtp drop"]
     for v in ("4", "6"):
         c, r, k, n = (config[x + "_IPV" + v] for x in ("CORE", "REDIS", "BROKER", "CONNECTOR"))
         lines += _pair(inner, inner, int(v), c, r, "tcp", 6379, "redis")
         lines += _pair(inner, inner, int(v), c, k, "tcp", 8088, "broker_api")
         lines += _pair(inner, inner, int(v), n, c, "tcp", 443, "origin")
+    lines += _bridge_nd(inner, config["CORE_IPV6"], config["REDIS_IPV6"])
+    lines += _bridge_nd(inner, config["CORE_IPV6"], config["BROKER_IPV6"])
+    lines += _bridge_nd(inner, config["CONNECTOR_IPV6"], config["CORE_IPV6"])
     wans = [(4, config["WAN4"])] + ([(6, config["WAN6"])] if config["WAN6"] else [])
     resolver = config["RESOLVER_IPV4"]
     for family, wan in wans:
@@ -94,13 +158,107 @@ def rules(config, replace=False):
             f'  iifname "{wan}" oifname "{broker}" {ip} saddr != {nonpublic} {ip} daddr {egress} tcp sport 443 '
             f'ct state established ct direction reply counter name broker_https accept',
         ]
+        lines += _errors(wan, broker, family, egress, "!= " + nonpublic, "tcp", 443)
         edges = config["EDGE_IPV" + str(family)]
         connector = config["CONNECTOR_EGRESS_IPV" + str(family)]
         if edges:
             lines += _pair(tunnel, wan, family, connector, _set(edges), "tcp", 7844, "edge")
+            lines += _errors(wan, tunnel, family, connector, _set(edges), "tcp", 7844)
         if family == 4:
             for l4 in ("udp", "tcp"):
                 lines += _pair(broker, wan, 4, egress, resolver, l4, 53, "broker_dns")
                 lines += _pair(tunnel, wan, 4, connector, resolver, l4, 53, "connector_dns")
-    lines += ["  counter name drop_other drop", " }", "}"]
+                lines += _errors(wan, broker, 4, egress, resolver, l4, 53)
+                lines += _errors(wan, tunnel, 4, connector, resolver, l4, 53)
+    lines += ["  counter name drop_other drop"]
+    return [l.strip() for l in lines]
+
+
+def fragments(config):
+    """For an integrator that owns one table: the counters to declare, the
+    forward body (base chain, policy drop), and the bodies that must sit at the
+    head of the host input and output chains, ahead of the container drop."""
+    return {"counters": list(COUNTERS), "forward": forward_rules(config),
+            "input_head": host_input(config), "output_head": host_output(config)}
+
+
+def rules(config, replace=False):
+    lines = (["delete table inet " + TABLE] if replace else []) + ["table inet " + TABLE + " {"]
+    lines += [" counter " + name + " {}" for name in COUNTERS]
+    lines += [" chain forward {", "  type filter hook forward priority filter - 5; policy drop;"]
+    lines += ["  " + l for l in forward_rules(config)]
+    lines += [" }", "}"]
     return "\n".join(lines) + "\n"
+
+
+def _egress(config):
+    """(bridge, family, container egress address, gateway, allowed (l4, ports)) per egress role."""
+    b = config["BRIDGES"]
+    out = []
+    for role, prefix, host, ports in (("broker-egress", "BROKER_EGRESS", "BROKER_EGRESS", (("tcp", "{ 53, 443 }"), ("udp", "53"))),
+                                       ("tunnel-egress", "TUNNEL_EGRESS", "CONNECTOR_EGRESS", (("tcp", "{ 53, 7844 }"), ("udp", "53")))):
+        out.append((role, b[role], config[host + "_IPV4"], config[host + "_IPV6"], config[prefix + "_GATEWAY6"], ports))
+    return out
+
+
+def host_input(config):
+    """Rule bodies for the lean input chain, ahead of its container drop. IPv6
+    ND only (needs an IPv6 WAN): a container resolving its gateway, and a
+    container answering the host's solicitation. No TCP/UDP is accepted."""
+    if not config["WAN6"]:
+        return []
+    rules_ = []
+    for role, bridge, _, ep6, gw6, _ in _egress(config):
+        host = [gw6] + ([config["HOST_LL"][role]] if config["HOST_LL"][role] else [])
+        where = f'iifname "{bridge}"'
+        solicit, _advert = _nd([ep6, str(LINK_LOCAL)], gw6, [], where)
+        _solicit, advert = _nd(host, ep6, host, where)
+        rules_ += [solicit.replace("accept", "counter accept"), advert.replace("accept", "counter accept")]
+    return rules_
+
+
+def host_output(config):
+    """Rule bodies for the lean output chain: the host's ND answers and
+    solicitations on the egress bridges, and the PMTU error the host sends
+    back for an allowed original-direction flow when its WAN MTU is smaller."""
+    rules_ = []
+    families = [4] + ([6] if config["WAN6"] else [])
+    for role, bridge, ep4, ep6, gw6, ports in _egress(config):
+        where = f'oifname "{bridge}"'
+        if config["WAN6"]:
+            host = [gw6] + ([config["HOST_LL"][role]] if config["HOST_LL"][role] else [])
+            _solicit, advert = _nd([ep6, str(LINK_LOCAL)], gw6, [ep6, str(LINK_LOCAL)], where)
+            solicit, _advert = _nd(host, ep6, [], where)
+            rules_ += [solicit.replace("accept", "counter accept"), advert.replace("accept", "counter accept")]
+        for family in families:
+            ip = "ip" if family == 4 else "ip6"
+            ep = ep4 if family == 4 else ep6
+            proto = "icmp" if family == 4 else "ipv6-icmp"
+            for l4, port in ports:
+                rules_.append(f'{where} {ip} daddr {ep} meta l4proto {proto} {HOST_ERRORS[family]} ct state related '
+                              f'ct direction reply ct original {ip} saddr {ep} ct original protocol {l4} '
+                              f'ct original proto-dst {port} counter accept')
+    return rules_
+
+
+def transaction(config, lean):
+    """One atomic nft input: drop lean's forward chain, put the ND/PMTU control
+    rules at the head of lean's input and output chains (ahead of the container
+    drop), and add the production forward table. lean = {"table", "input",
+    "output", "forward"} names of the reviewed lean inet table and chains."""
+    names = {k: lean[k] for k in ("table", "input", "output", "forward")}
+    if not all(isinstance(v, str) and CHAIN.fullmatch(v) for v in names.values()) or names["table"] == TABLE:
+        raise ValueError("exact lean table/chain names required")
+    t = "inet " + names["table"]
+    lines = [f"flush chain {t} {names['forward']}", f"delete chain {t} {names['forward']}"]
+    # insert puts a rule at the head, so insert in reverse to keep the listed order.
+    for chain, body in ((names["input"], host_input(config)), (names["output"], host_output(config))):
+        lines += [f"insert rule {t} {chain} {rule}" for rule in reversed(body)]
+    return "\n".join(lines) + "\n" + rules(config)
+
+
+def parts(config):
+    """Same content as fragments(), keyed for the lean renderer's four slots:
+    counters, and ordered rule bodies for input (head), output (head), forward."""
+    f = fragments(config)
+    return {"counters": f["counters"], "input": f["input_head"], "output": f["output_head"], "forward": f["forward"]}

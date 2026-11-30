@@ -4,7 +4,10 @@
 Never writes, never guesses: each production network must exist with the
 owner/profile labels and the exact static IPAM of the validated state, and its
 Linux bridge must be Docker's default br-<id12> name. The WAN is the single
-default-route device per family. Prints the binding JSON for host_rules.py.
+default-route device per family. It also reads, per egress bridge, the host's
+own link-local address (for exact ND rules) and checks that the IPv6 gateway
+is on the bridge, and records both br_netfilter paths and the MTUs. Prints the
+binding JSON for host_rules.py.
 
 Usage: bind.py /absolute/state
 Okwhip modification, 2026-11-30.
@@ -53,6 +56,23 @@ def wan(routes):
     return devices.pop() if devices else None
 
 
+def bridge_addresses(addrs, gateway6):
+    """From `ip -j -6 addr show dev <bridge>`: the gateway must be present; the
+    host link-local is returned when exactly one exists (None when absent)."""
+    found = [a.get("local") for item in addrs for a in item.get("addr_info") or []]
+    if gateway6 not in found:
+        raise ValueError("IPv6 gateway missing from bridge")
+    lls = [a for a in found if a and a.lower().startswith("fe80:")]
+    if len(lls) > 1:
+        raise ValueError("ambiguous host link-local address")
+    return lls[0] if lls else None
+
+
+def sysctl(name):
+    path = Path("/proc/sys/net/bridge", name)
+    return path.read_text().strip() if path.exists() else "absent"
+
+
 def main():
     values, _ = profile.load(Path(sys.argv[1]), check_owner_files=False)
 
@@ -67,8 +87,15 @@ def main():
     binding["wan6"] = wan(json.loads(read(["ip", "-j", "-6", "route", "show", "default"])))
     if not binding["wan4"]:
         raise ValueError("one IPv4 default route required")
-    br_nf = Path("/proc/sys/net/bridge/bridge-nf-call-iptables")
-    binding["bridge_nf_call_iptables"] = br_nf.read_text().strip() if br_nf.exists() else "absent"
+    binding["link_local"] = {}
+    for role in ("broker-egress", "tunnel-egress"):
+        addrs = json.loads(read(["ip", "-j", "-6", "addr", "show", "dev", binding[role]]))
+        binding["link_local"][role] = bridge_addresses(addrs, values[NETWORKS[role] + "_GATEWAY6"])
+    # Same-bridge traffic reaches the host forward hook only when these are 1.
+    binding["bridge_nf_call_iptables"] = sysctl("bridge-nf-call-iptables")
+    binding["bridge_nf_call_ip6tables"] = sysctl("bridge-nf-call-ip6tables")
+    binding["mtu"] = {name: int(Path("/sys/class/net", name, "mtu").read_text())
+                      for name in {binding[r] for r in NETWORKS} | {binding["wan4"], binding["wan6"]} - {None}}
     print(json.dumps(binding, sort_keys=True))
 
 
