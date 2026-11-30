@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/public"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -245,6 +246,9 @@ func CheckDomainsBlacklist(ctx context.Context) {
 
 // IsDomainBlacklisted
 func IsDomainBlacklisted(ctx context.Context, ip, domain string, dns_servers []string) (*model.BlacklistCheckResult, error) {
+	if !outboundpolicy.Enabled() {
+		return nil, errors.New("当前隔离控制台未启用公网 DNS 黑名单检测")
+	}
 	result := &model.BlacklistCheckResult{
 		Domain:    domain,
 		IP:        ip,
