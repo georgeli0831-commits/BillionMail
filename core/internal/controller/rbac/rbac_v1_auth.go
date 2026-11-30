@@ -142,7 +142,7 @@ func (c *ControllerV1) Logout(ctx context.Context, req *v1.LogoutReq) (res *v1.L
 	res = &v1.LogoutRes{}
 
 	// Parse the token from the request
-	claims, err := service.JWT().ParseToken(req.Authorization)
+	claims, err := service.JWT().ParseAccessToken(req.Authorization)
 	if err != nil {
 		res.SetError(gerror.New("Invalid or expired refresh token"))
 		return
@@ -173,7 +173,7 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 	res = &v1.RefreshTokenRes{}
 
 	// Verify refresh token
-	claims, err := service.JWT().ParseToken(req.RefreshToken)
+	claims, err := service.JWT().ParseRefreshToken(req.RefreshToken)
 	if err != nil {
 		res.SetError(gerror.New("Invalid or expired refresh token"))
 		return
