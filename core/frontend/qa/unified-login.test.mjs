@@ -140,3 +140,71 @@ for (const path of ['src/views/login/index.vue', 'src/views/settings/account-sec
 		}
 	})
 }
+
+async function securityState() {
+	const source = await fs.readFile(
+		new URL('src/views/settings/account-security/state.ts', root),
+		'utf8'
+	)
+	const output = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText
+	const exports = {}
+	vm.runInNewContext(output, { exports, require: () => ({}) })
+	return exports
+}
+
+test('account security: a failed read is a retryable error, never "not set" or "not configured"', async () => {
+	const { initialSecurityState, loadSecurity, loadErrorText } = await securityState()
+	const state = initialSecurityState()
+	assert.equal(state.loaded, false)
+	// First read rejects: error shown, nothing claimed, never an unhandled rejection.
+	assert.equal(await loadSecurity(state, () => Promise.reject(new Error('network'))), false)
+	assert.equal(state.loading, false)
+	assert.equal(state.loadError, true)
+	assert.equal(state.loaded, false, 'actions stay disabled until a read succeeds')
+	assert.match(loadErrorText(state), /读取.*失败.*重试/)
+	// A malformed success is also treated as a failure.
+	assert.equal(await loadSecurity(state, () => Promise.resolve({ methods: null })), false)
+	assert.equal(state.loaded, false)
+	// Retry succeeds: data loaded and the error cleared.
+	const good = {
+		email: 'Owner@Example.org',
+		methods: { password: true, google: true, access: false },
+		identities: [
+			{ provider: 'google', email: 'owner@example.org', created_at: 1, last_login_at: 0 },
+		],
+	}
+	assert.equal(await loadSecurity(state, () => Promise.resolve(good)), true)
+	assert.equal(state.loadError, false)
+	assert.equal(state.loaded, true)
+	assert.equal(state.email, 'owner@example.org')
+	assert.equal(state.methods.google, true)
+	assert.equal(state.identities.length, 1)
+	// A later refresh fails: the last good data is kept, the error is shown.
+	assert.equal(await loadSecurity(state, () => Promise.reject(new Error('500'))), false)
+	assert.equal(state.loadError, true)
+	assert.equal(state.loaded, true)
+	assert.equal(state.email, 'owner@example.org')
+	assert.equal(state.methods.google, true)
+	assert.equal(state.identities.length, 1)
+	assert.match(loadErrorText(state), /上次读取/)
+	// And recovers again.
+	assert.equal(await loadSecurity(state, () => Promise.resolve({ ...good, identities: [] })), true)
+	assert.equal(state.loadError, false)
+	assert.equal(state.identities.length, 0)
+})
+
+test('account security page gates actions and labels on a successful read', async () => {
+	const source = await fs.readFile(
+		new URL('src/views/settings/account-security/index.vue', root),
+		'utf8'
+	)
+	assert.match(source, /v-if="state.loadError"/)
+	assert.match(source, /@click="load">重试</)
+	assert.match(source, /<span v-if="!state.loaded">未读取<\/span>/)
+	assert.match(source, /state.loaded \? state.email \|\| '未设置' : '未读取'/)
+	assert.equal((source.match(/!state.loaded \|\|/g) || []).length, 3, 'email save, unbind, bind')
+	assert.match(source, /:disabled="!state.loaded \|\| !item.configured \|\| busy !== ''"/)
+	assert.doesNotMatch(source, /\bvoid load\(\)|\n\tload\(\)\n/)
+})

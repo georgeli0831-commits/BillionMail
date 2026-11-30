@@ -7,7 +7,11 @@
 			</p>
 		</n-card>
 		<n-alert v-if="notice" class="mb-16px" :type="noticeType" role="status">{{ notice }}</n-alert>
-		<n-spin :show="loading">
+		<n-alert v-if="state.loadError" class="mb-16px" type="error" role="alert">
+			{{ loadErrorText(state) }}
+			<n-button class="ml-8px" size="small" :loading="state.loading" @click="load">重试</n-button>
+		</n-alert>
+		<n-spin :show="state.loading">
 			<n-card class="mb-16px" title="登录邮箱">
 				<p class="mb-12px">
 					设置后可用“邮箱 +
@@ -22,21 +26,27 @@
 					<n-button
 						type="primary"
 						:disabled="
-							!emailInput || emailInput.trim().toLowerCase() === currentEmail || busy !== ''
+							!state.loaded ||
+							!emailInput ||
+							emailInput.trim().toLowerCase() === state.email ||
+							busy !== ''
 						"
 						:loading="busy === 'email'"
 						@click="ask('email', 'email')">
 						保存
 					</n-button>
 				</n-space>
-				<p class="mt-8px">当前：{{ currentEmail || '未设置' }}</p>
+				<p class="mt-8px">当前：{{ state.loaded ? state.email || '未设置' : '未读取' }}</p>
 			</n-card>
 			<n-card title="第三方登录">
 				<n-list>
 					<n-list-item v-for="item in rows" :key="item.provider">
 						<n-thing :title="item.label">
 							<template #description>
-								<span v-if="!item.configured">尚未配置（需在本机部署配置中填写后才能启用）</span>
+								<span v-if="!state.loaded">未读取</span>
+								<span v-else-if="!item.configured"
+									>尚未配置（需在本机部署配置中填写后才能启用）</span
+								>
 								<span v-else-if="item.bound">已绑定{{ item.email ? `：${item.email}` : '' }}</span>
 								<span v-else>未绑定</span>
 							</template>
@@ -45,6 +55,7 @@
 							<n-button
 								v-if="item.bound"
 								size="small"
+								:disabled="!state.loaded || busy !== ''"
 								:loading="busy === item.provider"
 								@click="ask(item.provider, 'unbind')">
 								解绑
@@ -53,7 +64,7 @@
 								v-else
 								size="small"
 								type="primary"
-								:disabled="!item.configured || busy !== ''"
+								:disabled="!state.loaded || !item.configured || busy !== ''"
 								:loading="busy === item.provider"
 								@click="ask(item.provider, 'bind')">
 								绑定
@@ -94,47 +105,35 @@ import {
 	takeBindTicket,
 	unbindIdentity,
 	type BoundIdentity,
-	type SignInMethods,
 } from '@/api/modules/okwhip-auth'
+import { initialSecurityState, loadErrorText, loadSecurity } from './state'
 
 type Provider = BoundIdentity['provider']
 type Action = 'bind' | 'unbind' | 'email'
-const loading = ref(true),
-	busy = ref<Provider | 'email' | ''>(''),
+const state = reactive(initialSecurityState())
+const busy = ref<Provider | 'email' | ''>(''),
 	notice = ref(''),
 	noticeType = ref<'success' | 'warning'>('success')
-const methods = ref<SignInMethods>({ password: true, google: false, access: false })
-const identities = ref<BoundIdentity[]>([])
-const currentEmail = ref(''),
-	emailInput = ref('')
+const emailInput = ref('')
 
 const rows = computed(() =>
 	(
 		[
-			{ provider: 'google', label: 'Google', configured: methods.value.google },
+			{ provider: 'google', label: 'Google', configured: state.methods.google },
 			{
 				provider: 'cloudflare_access',
 				label: 'Cloudflare Access',
-				configured: methods.value.access,
+				configured: state.methods.access,
 			},
 		] as const
 	).map(row => {
-		const found = identities.value.find(item => item.provider === row.provider)
+		const found = state.identities.find(item => item.provider === row.provider)
 		return { ...row, bound: Boolean(found), email: found?.email || '' }
 	})
 )
 
 async function load() {
-	loading.value = true
-	try {
-		const data = await getBoundIdentities()
-		methods.value = data.methods
-		identities.value = data.identities || []
-		currentEmail.value = (data.email || '').toLowerCase()
-		emailInput.value = currentEmail.value
-	} finally {
-		loading.value = false
-	}
+	if (await loadSecurity(state, getBoundIdentities)) emailInput.value = state.email
 }
 
 const confirmVisible = ref(false),
@@ -170,8 +169,10 @@ async function saveEmail(current: string) {
 	busy.value = 'email'
 	try {
 		const { email } = await setLoginEmail(emailInput.value, current)
-		currentEmail.value = email
+		state.email = email
 		emailInput.value = email
+	} catch {
+		// The request layer shows the server's message; keep the input for retry.
 	} finally {
 		busy.value = ''
 	}
@@ -193,6 +194,8 @@ async function unbind(provider: Provider, current: string) {
 	try {
 		await unbindIdentity(provider, current)
 		await load()
+	} catch {
+		// The request layer shows the server's message; state is unchanged.
 	} finally {
 		busy.value = ''
 	}
@@ -218,6 +221,6 @@ onMounted(async () => {
 			notice.value = signInErrorText('session')
 		}
 	}
-	load()
+	await load()
 })
 </script>
