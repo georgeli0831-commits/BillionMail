@@ -182,6 +182,11 @@ def _query(host, kind, deadline):
             raise ValueError('DNS_RESPONSE_LIMIT')
         parts, size = [], 0
         while True:
+            # HTTPResponse.read1 closes its file at the exact Content-Length.
+            # With Connection: close that can release the last socket reference;
+            # never change the timeout of that already-consumed/closed socket.
+            if response.isclosed() or (length is not None and size == int(length)):
+                break
             transport.settimeout(deadline.remaining())
             part = response.read1(min(8192, MAX_BYTES + 1 - size))
             if not part:

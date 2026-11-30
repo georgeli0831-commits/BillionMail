@@ -1,5 +1,6 @@
 """Synthetic fixed DoH transport and hostile response tests; no external I/O."""
 import io
+import http.client
 import json
 import socket
 import ssl
@@ -35,6 +36,9 @@ class Response:
     def close(self):
         self.closed = True
 
+    def isclosed(self):
+        return self.closed
+
 
 class Connection:
     def __init__(self, response):
@@ -57,6 +61,46 @@ class Connection:
 
 
 class DoHTests(unittest.TestCase):
+    def test_real_http_response_connection_close_content_length_chunked_and_eof(self):
+        body = json.dumps(answer()).encode()
+        for framing in ('length', 'chunked', 'eof'):
+            with self.subTest(framing=framing):
+                client, peer = socket.socketpair()
+                connection = http.client.HTTPConnection('synthetic.invalid', 443)
+                connection.connect = lambda: setattr(connection, 'sock', client)
+                headers = b'HTTP/1.1 200 OK\r\nContent-Type: application/dns-json\r\nConnection: close\r\n'
+                if framing == 'length':
+                    wire = headers + b'Content-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body
+                elif framing == 'chunked':
+                    wire = headers + b'Transfer-Encoding: chunked\r\n\r\n' + format(len(body), 'x').encode() + b'\r\n' + body + b'\r\n0\r\n\r\n'
+                else:
+                    wire = headers + b'\r\n' + body
+                peer.sendall(wire)
+                peer.shutdown(socket.SHUT_WR)
+                deadline = dns._Deadline()
+                try:
+                    with patch.object(dns, '_PinnedDoH', return_value=connection):
+                        result = dns._query(HOST, 1, deadline)
+                    self.assertEqual(result, ['8.8.8.8'])
+                    self.assertIsNone(connection.sock)
+                    self.assertEqual(client.fileno(), -1)
+                finally:
+                    deadline.close();connection.close();client.close();peer.close()
+
+    def test_real_http_response_truncated_content_length_remains_failure(self):
+        body = json.dumps(answer()).encode()
+        client, peer = socket.socketpair()
+        connection = http.client.HTTPConnection('synthetic.invalid', 443)
+        connection.connect = lambda: setattr(connection, 'sock', client)
+        peer.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/dns-json\r\nConnection: close\r\nContent-Length: ' + str(len(body) + 10).encode() + b'\r\n\r\n' + body)
+        peer.shutdown(socket.SHUT_WR)
+        deadline = dns._Deadline()
+        try:
+            with patch.object(dns, '_PinnedDoH', return_value=connection), self.assertRaises(ValueError):
+                dns._query(HOST, 1, deadline)
+        finally:
+            deadline.close();connection.close();client.close();peer.close()
+
     def resolve(self, first, second=None):
         connections = [Connection(first), Connection(second or Response(answer(28, None)))]
         with patch.object(dns, '_PinnedDoH', side_effect=connections):
