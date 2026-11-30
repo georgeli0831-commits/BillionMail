@@ -61,6 +61,7 @@ type IdentitiesReq struct {
 type IdentitiesRes struct {
 	api_v1.StandardRes
 	Data struct {
+		Email      string         `json:"email"`
 		Methods    sso.Methods    `json:"methods"`
 		Identities []sso.Identity `json:"identities"`
 	} `json:"data"`
@@ -70,6 +71,25 @@ type UnbindReq struct {
 	g.Meta   `path:"/okwhip/auth/unbind" method:"post" tags:"Authentication" summary:"Remove one bound sign-in identity"`
 	Provider string `json:"provider" v:"required|in:google,cloudflare_access"`
 	Password string `json:"password" v:"required|max-length:256"`
+}
+
+// BindCommitReq finishes a bind with the current JWT session.
+type BindCommitReq struct {
+	g.Meta `path:"/okwhip/auth/bind/commit" method:"post" tags:"Authentication" summary:"Commit a pending sign-in binding with the current session"`
+	Ticket string `json:"ticket" v:"required|length:16,128"`
+}
+
+// LoginEmailReq sets the signed-in account's own login email.
+type LoginEmailReq struct {
+	g.Meta   `path:"/okwhip/auth/email" method:"post" tags:"Authentication" summary:"Set the signed-in account's login email"`
+	Email    string `json:"email" v:"required|max-length:254"`
+	Password string `json:"password" v:"required|max-length:256"`
+}
+type LoginEmailRes struct {
+	api_v1.StandardRes
+	Data struct {
+		Email string `json:"email"`
+	} `json:"data"`
 }
 
 type LoginRes = rbacv1.LoginRes

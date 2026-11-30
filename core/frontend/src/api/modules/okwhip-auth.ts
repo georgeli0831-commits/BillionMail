@@ -31,11 +31,30 @@ export const exchangeSignInTicket = (ticket: string) =>
 // which is the one path the Access application protects.
 export const accessSignInPath = '/api/okwhip/auth/cf/login'
 
+export interface AccountSignIn {
+	email: string
+	methods: SignInMethods
+	identities: BoundIdentity[]
+}
+
 export const getBoundIdentities = () =>
-	instance.get<
-		{ methods: SignInMethods; identities: BoundIdentity[] },
-		{ methods: SignInMethods; identities: BoundIdentity[] }
-	>('/okwhip/auth/identities')
+	instance.get<AccountSignIn, AccountSignIn>('/okwhip/auth/identities')
+
+/** Finishes a bind with the current session after the provider round trip. */
+export const commitBind = (ticket: string) =>
+	instance.post(
+		'/okwhip/auth/bind/commit',
+		{ ticket },
+		{ ...signIn, fetchOptions: { successMessage: true } }
+	)
+
+/** Sets this account's own login email; the current password is re-checked. */
+export const setLoginEmail = (email: string, password: string) =>
+	instance.post<{ email: string }, { email: string }>(
+		'/okwhip/auth/email',
+		{ email, password },
+		{ ...signIn, fetchOptions: { successMessage: true } }
+	)
 
 // Binding or removing a persistent sign-in identity re-checks the current password.
 export const startGoogleBind = (password: string) =>
@@ -55,11 +74,20 @@ export const unbindIdentity = (provider: BoundIdentity['provider'], password: st
 		{ ...signIn, fetchOptions: { successMessage: true } }
 	)
 
+type TicketHolder = { __okwhipSsoTicket?: string; __okwhipBindTicket?: string }
+
 /** Single-use ticket captured and removed from the address bar by index.html. */
 export const takeSignInTicket = (): string => {
-	const holder = window as unknown as { __okwhipSsoTicket?: string }
+	const holder = window as unknown as TicketHolder
 	const ticket = holder.__okwhipSsoTicket || ''
 	delete holder.__okwhipSsoTicket
+	return ticket
+}
+
+export const takeBindTicket = (): string => {
+	const holder = window as unknown as TicketHolder
+	const ticket = holder.__okwhipBindTicket || ''
+	delete holder.__okwhipBindTicket
 	return ticket
 }
 
@@ -72,6 +100,8 @@ export const signInErrorText = (code: string | null): string => {
 			return '该第三方身份尚未绑定到后台账号。请先用账号密码登录，在“设置 → 账号安全”中绑定。'
 		case 'disabled':
 			return '该登录方式尚未配置。'
+		case 'session':
+			return '绑定须由发起绑定的同一管理员账号在同一浏览器完成。'
 		case 'already_bound':
 			return '该第三方身份已绑定其他账号，或本账号已绑定同类身份。'
 		default:

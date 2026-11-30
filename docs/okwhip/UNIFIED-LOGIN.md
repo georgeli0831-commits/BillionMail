@@ -13,9 +13,11 @@
 - 三种入口都调用 `rbac.IssueSession`，签发相同的 access/refresh 令牌和角色，权限与发信边界不变。第三方登录还要求账号状态为启用。
 - 邮箱登录：先按原版精确匹配用户名；未命中且像邮箱时，按小写精确匹配邮箱，只在恰好一个账号匹配时登录。
 - 第三方身份只认 (provider, issuer, sub) 的显式绑定，存于 `okwhip_auth_identities`。不按邮箱自动匹配，不自动注册，`email_verified` 不能替代绑定。一个 sub 只能绑一个账号，一个账号每种 provider 只绑一个。
-- 绑定或解绑必须由已登录的管理员在“设置 → 账号安全”重新输入当前密码（每账号 5 分钟内最多错 5 次）。绑定流程的 state/nonce 同时记录发起账号和浏览器 cookie，回调必须是同一浏览器，绑定到发起账号。
-- 票据不放会话令牌：回调只带一次性票据，`index.html` 在加载任何其他资源前用 `replaceState` 把它从地址栏移除，只留在内存里；兑换时还要同一浏览器的 cookie，单凭 URL 在另一浏览器无法兑换。
-- 认证相关响应均为 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`；页面加了 `<meta name="referrer" content="no-referrer">`。访问日志对 `/login`、Google 回调、Access 路径去掉查询串、Referer 和 Access 断言头。
+- 绑定或解绑必须由已登录的管理员在“设置 → 账号安全”重新输入当前密码。每账号 5 分钟内最多 5 次尝试，名额在校验前原子预扣（Redis SET NX + INCR），并发错误密码也不能超出。
+- 绑定分两段：Google 回调或 Access 受保护路径只验证第三方身份并签发 10 分钟的一次性绑定票据（绑定发起账号和浏览器 cookie），此时不写库；账号安全页再带当前 JWT 提交。提交时要求票据属于当前会话账号、同一浏览器，并从数据库实时确认该账号仍启用且仍是管理员。中途退出、切换账号、被降权或停用都会被拒绝，且不落库。
+- 登录邮箱：账号安全页可以查看和设置当前账号的登录邮箱，要复核当前密码。邮箱规范化为小写，不能与其他账号的邮箱（不区分大小写）或用户名相同，写入在事务级 advisory lock 下检查并更新，只改当前账号。用户名登录不受影响，也不会触发任何第三方绑定。
+- 票据不放会话令牌：回调只带一次性登录票据或绑定票据，`index.html` 在加载任何其他资源前用 `replaceState` 把它们从地址栏移除，只留在内存里；兑换时还要同一浏览器的 cookie，单凭 URL 在另一浏览器无法兑换。
+- 认证相关响应均为 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`；页面加了 `<meta name="referrer" content="no-referrer">`。访问日志对 `/login`、`/settings/account-security`、Google 回调、Access 路径去掉查询串、Referer 和 Access 断言头。
 - 签发会话的 POST 必须是 JSON、带 `X-Okwhip-Login: 1`，并通过 Origin/Sec-Fetch-Site 同源检查（API 组的 CORS 中间件会回显 Origin，所以这里单独拦）。
 
 ## 令牌校验
@@ -23,7 +25,7 @@
 - 只接受 RS256，必须有 exp、iat，aud 精确匹配，60 秒时钟偏差。
 - Google：issuer 为 `https://accounts.google.com` 或 `accounts.google.com`，aud 为配置的 client_id，nonce 必须与本次 state 记录一致。
 - Access：issuer 为 `https://<team>.cloudflareaccess.com`，aud 包含配置的 AUD，必须是用户（app）断言并有 email；服务令牌不能登录。
-- JWKS 地址固定：Google 用 `https://www.googleapis.com/oauth2/v3/certs`，Access 用已配置 team 的 `/cdn-cgi/access/certs`。令牌头里的 jku/x5u 一律忽略。公钥不写死，缓存 10 分钟；遇到未知 kid 每分钟最多刷新一次，因此能接住密钥轮换。
+- JWKS 地址固定：Google 用 `https://www.googleapis.com/oauth2/v3/certs`，Access 用已配置 team 的 `/cdn-cgi/access/certs`。令牌头里的 jku/x5u 一律忽略。公钥不写死，缓存 10 分钟。每个 JWKS 地址每分钟最多请求一次：名额在发请求前加锁预占，并发请求合并为一次，失败也进入冷却；冷却期间已缓存的有效公钥照常可用，因此既能接住密钥轮换，也不会被伪造 kid 刷请求。
 
 ## Cloudflare Access 应用路径规则
 
@@ -51,8 +53,9 @@ Google 客户端的授权回调地址填 `<PUBLIC_URL>/api/okwhip/auth/google/ca
 ## 测试（全部是隔离夹具，不是真实 Google 或 Access 验收）
 
 - `core/internal/service/okwhip/sso`：生成的 RSA 密钥、本地 TLS 夹具、临时 PostgreSQL schema、真实 Redis 一次性存储。覆盖绑定后登录，以及以下负例：未绑定或同邮箱未绑定、state 重用、state 过期、换浏览器、PKCE 不匹配；nonce、aud、iss 错误，过期，缺 exp/iat，iat 在未来，alg none，HS256 冒用公钥，未知 kid，正确 kid 配错误密钥；jku/x5u 自选密钥；未知 kid 刷新限频与轮换生效；Access 错 aud/iss、过期、nbf 未到、服务令牌、无 email、伪造签名；一 sub 绑两账号、一账号绑两个同类身份；解绑后不能登录；票据跨浏览器、重用、过期；未配置时如实禁用；密钥文件权限过宽、不安全的 PUBLIC_URL 和 team 域被拒。
-- `core/internal/service/rbac`：refresh 令牌不能调用业务 API；refresh 端点仍能用 refresh 换新令牌；access 和旧的长期 API 令牌照常可用；用户名/邮箱登录、重复邮箱拒绝；改绑前的当前密码校验（错误、空、停用、不存在的账号都拒绝）。
+- 并发与权限补充（审查后）：12 个并发未知 kid 只发 1 次 JWKS 请求；连续 5 轮失败总共只多 1 次请求，冷却到期后重试一次，缓存公钥在故障期间可用；40 个并发错误密码只执行 5 次密码校验（内存）、30 个并发对真实 Redis 也只 5 次且窗口 TTL 正确；绑定提交在切换账号、未登录、降权或停用、换浏览器、未知票据时均拒绝且不落库，票据不可重用。
+- `core/internal/service/rbac`：refresh 令牌不能调用业务 API；refresh 端点仍能用 refresh 换新令牌；access 和旧的长期 API 令牌照常可用；用户名/邮箱登录、重复邮箱拒绝；登录邮箱设置（规范化、与他人邮箱或用户名冲突拒绝、停用账号拒绝、两个账号并发抢同一邮箱只成功一个）；改绑前的当前密码校验（错误、空、停用、不存在的账号都拒绝）。
 - `core/internal/controller/middleware`：真实框架访问日志里不出现 code、state、票据、Referer 和 Access 断言。
-- `core/internal/service/okwhip/routes`：新增 10 条路由，其中 6 条公开入口各自校验凭证，4 条绑定类路由只能由管理员调用、不是只读。
+- `core/internal/service/okwhip/routes`：新增 12 条路由，其中 6 条公开入口各自校验凭证，6 条需要应用 JWT（绑定类还要实时管理员身份）。
 - `deploy/local-ai/broker/test_auth_operations.py`：broker auth 用途的放行与拒绝。
 - `core/frontend/qa/unified-login.test.mjs`：地址栏票据被移除且只用一次；签发会话的请求带登录头；绑定和解绑请求带当前密码；未配置入口禁用并标注。

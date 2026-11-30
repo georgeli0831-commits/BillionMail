@@ -8,7 +8,30 @@
 		</n-card>
 		<n-alert v-if="notice" class="mb-16px" :type="noticeType" role="status">{{ notice }}</n-alert>
 		<n-spin :show="loading">
-			<n-card>
+			<n-card class="mb-16px" title="登录邮箱">
+				<p class="mb-12px">
+					设置后可用“邮箱 +
+					密码”登录，用户名登录照常可用。邮箱不区分大小写，不能与其他账号的邮箱或用户名相同。
+				</p>
+				<n-space align="center">
+					<n-input
+						v-model:value="emailInput"
+						class="w-320px"
+						placeholder="name@example.com"
+						:input-props="{ autocomplete: 'email', 'aria-label': '登录邮箱' }" />
+					<n-button
+						type="primary"
+						:disabled="
+							!emailInput || emailInput.trim().toLowerCase() === currentEmail || busy !== ''
+						"
+						:loading="busy === 'email'"
+						@click="ask('email', 'email')">
+						保存
+					</n-button>
+				</n-space>
+				<p class="mt-8px">当前：{{ currentEmail || '未设置' }}</p>
+			</n-card>
+			<n-card title="第三方登录">
 				<n-list>
 					<n-list-item v-for="item in rows" :key="item.provider">
 						<n-thing :title="item.label">
@@ -43,7 +66,7 @@
 		<n-modal
 			v-model:show="confirmVisible"
 			preset="dialog"
-			:title="pendingAction === 'bind' ? '绑定前请确认当前密码' : '解绑前请确认当前密码'"
+			:title="confirmTitle"
 			positive-text="确认"
 			negative-text="取消"
 			:positive-button-props="{ disabled: !password }"
@@ -62,22 +85,28 @@
 <script setup lang="ts">
 // Okwhip modification, 2026-11-30: explicit third-party sign-in binding.
 import {
+	commitBind,
 	getBoundIdentities,
 	prepareAccessBind,
+	setLoginEmail,
 	signInErrorText,
 	startGoogleBind,
+	takeBindTicket,
 	unbindIdentity,
 	type BoundIdentity,
 	type SignInMethods,
 } from '@/api/modules/okwhip-auth'
 
 type Provider = BoundIdentity['provider']
+type Action = 'bind' | 'unbind' | 'email'
 const loading = ref(true),
-	busy = ref<Provider | ''>(''),
+	busy = ref<Provider | 'email' | ''>(''),
 	notice = ref(''),
 	noticeType = ref<'success' | 'warning'>('success')
 const methods = ref<SignInMethods>({ password: true, google: false, access: false })
 const identities = ref<BoundIdentity[]>([])
+const currentEmail = ref(''),
+	emailInput = ref('')
 
 const rows = computed(() =>
 	(
@@ -101,6 +130,8 @@ async function load() {
 		const data = await getBoundIdentities()
 		methods.value = data.methods
 		identities.value = data.identities || []
+		currentEmail.value = (data.email || '').toLowerCase()
+		emailInput.value = currentEmail.value
 	} finally {
 		loading.value = false
 	}
@@ -108,10 +139,19 @@ async function load() {
 
 const confirmVisible = ref(false),
 	password = ref(''),
-	pendingProvider = ref<Provider>('google'),
-	pendingAction = ref<'bind' | 'unbind'>('bind')
+	pendingProvider = ref<Provider | 'email'>('google'),
+	pendingAction = ref<Action>('bind')
 
-function ask(provider: Provider, action: 'bind' | 'unbind') {
+const confirmTitle = computed(
+	() =>
+		({
+			bind: '绑定前请确认当前密码',
+			unbind: '解绑前请确认当前密码',
+			email: '修改登录邮箱前请确认当前密码',
+		})[pendingAction.value]
+)
+
+function ask(provider: Provider | 'email', action: Action) {
 	pendingProvider.value = provider
 	pendingAction.value = action
 	password.value = ''
@@ -121,8 +161,20 @@ function ask(provider: Provider, action: 'bind' | 'unbind') {
 function confirm() {
 	const current = password.value
 	password.value = ''
-	if (pendingAction.value === 'bind') bind(pendingProvider.value, current)
-	else unbind(pendingProvider.value, current)
+	if (pendingAction.value === 'email') saveEmail(current)
+	else if (pendingAction.value === 'bind') bind(pendingProvider.value as Provider, current)
+	else unbind(pendingProvider.value as Provider, current)
+}
+
+async function saveEmail(current: string) {
+	busy.value = 'email'
+	try {
+		const { email } = await setLoginEmail(emailInput.value, current)
+		currentEmail.value = email
+		emailInput.value = email
+	} finally {
+		busy.value = ''
+	}
 }
 
 async function bind(provider: Provider, current: string) {
@@ -146,19 +198,26 @@ async function unbind(provider: Provider, current: string) {
 	}
 }
 
-onMounted(() => {
+onMounted(async () => {
 	const query = new URLSearchParams(window.location.search)
-	const bound = query.get('bound')
 	const error = query.get('bind_error') ?? query.get('sso_error')
-	if (bound) {
-		noticeType.value = 'success'
-		notice.value = bound === 'google' ? '已绑定 Google。' : '已绑定 Cloudflare Access。'
-	} else if (error !== null) {
+	if (error !== null) {
 		noticeType.value = 'warning'
 		notice.value = signInErrorText(error)
-	}
-	if (bound || error !== null)
 		window.history.replaceState(window.history.state, '', window.location.pathname)
+	}
+	// After the provider round trip, commit with this page's current session.
+	const ticket = takeBindTicket()
+	if (ticket) {
+		try {
+			await commitBind(ticket)
+			noticeType.value = 'success'
+			notice.value = '已绑定。'
+		} catch {
+			noticeType.value = 'warning'
+			notice.value = signInErrorText('session')
+		}
+	}
 	load()
 })
 </script>

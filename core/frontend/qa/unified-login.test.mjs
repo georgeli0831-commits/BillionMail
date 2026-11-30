@@ -38,6 +38,12 @@ test('index.html removes the single-use ticket from the address bar and keeps it
 	)
 	assert.equal(window.__okwhipSsoTicket, 'synthetic-ticket')
 	assert.deepEqual(replaced, [{ state: { keep: 1 }, url: '/login?lang=zh#x' }])
+	const bind = runInline(
+		source,
+		'https://console.example.org/settings/account-security?bind_ticket=synthetic-bind'
+	)
+	assert.equal(bind.window.__okwhipBindTicket, 'synthetic-bind')
+	assert.deepEqual(bind.replaced, [{ state: { keep: 1 }, url: '/settings/account-security' }])
 	const clean = runInline(source, 'https://console.example.org/login?sso_error=not_bound')
 	assert.equal(clean.window.__okwhipSsoTicket, undefined)
 	assert.deepEqual(clean.replaced, [])
@@ -68,13 +74,15 @@ async function authModule(calls, window) {
 
 test('session-issuing calls send the login header; Access uses top-level navigation only', async () => {
 	const calls = []
-	const window = { __okwhipSsoTicket: 'synthetic-ticket' }
+	const window = { __okwhipSsoTicket: 'synthetic-ticket', __okwhipBindTicket: 'synthetic-bind' }
 	const api = await authModule(calls, window)
 	await api.startGoogleSignIn()
 	await api.exchangeSignInTicket('synthetic-ticket')
 	await api.startGoogleBind('synthetic-current-password')
 	await api.prepareAccessBind('synthetic-current-password')
 	await api.unbindIdentity('google', 'synthetic-current-password')
+	await api.setLoginEmail('owner@example.org', 'synthetic-current-password')
+	await api.commitBind('synthetic-bind-ticket')
 	for (const call of calls) {
 		assert.equal(call.method, 'post')
 		assert.equal(call.rest[1].headers['X-Okwhip-Login'], '1', call.url)
@@ -87,9 +95,12 @@ test('session-issuing calls send the login header; Access uses top-level navigat
 			'/okwhip/auth/google/bind',
 			'/okwhip/auth/access/prepare',
 			'/okwhip/auth/unbind',
+			'/okwhip/auth/email',
+			'/okwhip/auth/bind/commit',
 		]
 	)
-	for (const call of calls.slice(2)) {
+	assert.equal(calls[6].rest[0].ticket, 'synthetic-bind-ticket')
+	for (const call of calls.slice(2, 6)) {
 		assert.equal(
 			call.rest[0].password,
 			'synthetic-current-password',
@@ -99,6 +110,8 @@ test('session-issuing calls send the login header; Access uses top-level navigat
 	assert.equal(api.accessSignInPath, '/api/okwhip/auth/cf/login')
 	assert.equal(api.takeSignInTicket(), 'synthetic-ticket')
 	assert.equal(api.takeSignInTicket(), '', 'ticket is consumed from memory once')
+	assert.equal(api.takeBindTicket(), 'synthetic-bind')
+	assert.equal(api.takeBindTicket(), '')
 	assert.equal(api.signInErrorText(null), '')
 	assert.match(api.signInErrorText('not_bound'), /绑定/)
 	assert.match(api.signInErrorText('anything-else'), /重试/)

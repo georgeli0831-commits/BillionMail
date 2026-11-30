@@ -5,15 +5,22 @@
 		<meta name="referer" content="never" />
 		<meta name="referrer" content="no-referrer" />
 		<script>
-			// Okwhip 2026-11-30: remove a single-use sign-in ticket from the address
+			// Okwhip 2026-11-30: remove single-use sign-in / bind tickets from the address
 			// bar before any other resource loads; keep it only in memory.
 			;(function () {
 				try {
 					var u = new URL(window.location.href)
 					var t = u.searchParams.get('sso')
+					var b = u.searchParams.get('bind_ticket')
 					if (t !== null) {
 						u.searchParams.delete('sso')
 						window.__okwhipSsoTicket = t
+					}
+					if (b !== null) {
+						u.searchParams.delete('bind_ticket')
+						window.__okwhipBindTicket = b
+					}
+					if (t !== null || b !== null) {
 						window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash)
 					}
 				} catch (e) {}

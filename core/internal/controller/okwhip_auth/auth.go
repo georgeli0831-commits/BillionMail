@@ -75,29 +75,26 @@ func browserCookie(r *ghttp.Request) string {
 	return cookie.Value
 }
 
-// reauthenticate requires the signed-in administrator's current password for
-// any change to persistent sign-in identities: a bearer JWT alone must not be
-// enough to add a lasting way into the account. Failures are rate limited per
-// account (5 per 5 minutes).
+// reauthenticate requires the signed-in account's current password for any
+// change to persistent sign-in data: a bearer JWT alone is not enough. One
+// attempt is reserved atomically before bcrypt (5 per account per 5 minutes).
 func reauthenticate(ctx context.Context, accountID int64, password string) error {
-	key := "OKWHIP_SSO_REAUTH_FAIL:" + g.NewVar(accountID).String()
-	failures, _ := public.GetCache(key).(int)
-	if failures >= 5 {
-		return errors.New("当前密码错误次数过多，请 5 分钟后再试")
+	return sso.Reauthenticate(ctx, accountID, func() error { return service.VerifyAccountPassword(ctx, accountID, password) })
+}
+
+// liveAdmin re-reads account status and roles from the database instead of
+// trusting JWT claims or the 20-second legacy role cache.
+func liveAdmin(ctx context.Context, accountID int64) bool {
+	if accountID <= 0 {
+		return false
 	}
-	if err := service.VerifyAccountPassword(ctx, accountID, password); err != nil {
-		public.SetCache(key, failures+1, 300)
-		return errors.New("当前密码不正确")
-	}
-	public.RemoveCache(key)
-	return nil
+	roles, err := authz.ActiveRoles(ctx, g.DB(), accountID)
+	return err == nil && authz.HasRole(roles, "admin")
 }
 
 func currentAdmin(ctx context.Context) (int64, bool) {
-	r := g.RequestFromCtx(ctx)
-	accountID := r.GetCtxVar("accountId").Int64()
-	roles := r.GetCtxVar("roles", []string{}).Strings()
-	return accountID, accountID > 0 && authz.HasRole(roles, "admin")
+	accountID := g.RequestFromCtx(ctx).GetCtxVar("accountId").Int64()
+	return accountID, liveAdmin(ctx, accountID)
 }
 
 func (c *ControllerV1) start(ctx context.Context, intent string, accountID int64, password string) (*v1.GoogleStartRes, error) {
@@ -167,9 +164,8 @@ func (c *ControllerV1) GoogleCallback(ctx context.Context, req *v1.GoogleCallbac
 		return &v1.RedirectRes{}, nil
 	}
 	if result.Intent == sso.IntentBind {
-		setBrowserCookie(r, "", -1)
-		writeLog(ctx, result.AccountID, "bound Google sign-in")
-		redirect(r, "/settings/account-security", url.Values{"bound": {"google"}})
+		// The browser cookie stays until the page commits with its session.
+		redirect(r, "/settings/account-security", url.Values{"bind_ticket": {result.Ticket}})
 		return &v1.RedirectRes{}, nil
 	}
 	// The browser cookie stays until the ticket is exchanged.
@@ -234,26 +230,82 @@ func (c *ControllerV1) AccessBindPrepare(ctx context.Context, req *v1.AccessBind
 
 func (c *ControllerV1) CFBind(ctx context.Context, req *v1.CFBindReq) (*v1.RedirectRes, error) {
 	r := g.RequestFromCtx(ctx)
-	accountID, err := sso.FinishAccessBind(ctx, g.DB(), r.URL.Query().Get("b"), browserCookie(r), r.Header.Get(sso.AccessHeader))
-	setBrowserCookie(r, "", -1)
+	ticket, err := sso.FinishAccessBind(ctx, r.URL.Query().Get("b"), browserCookie(r), r.Header.Get(sso.AccessHeader))
 	if err != nil {
+		setBrowserCookie(r, "", -1)
 		redirect(r, "/settings/account-security", url.Values{"bind_error": {errorCode(err)}})
 		return &v1.RedirectRes{}, nil
 	}
-	writeLog(ctx, accountID, "bound Cloudflare Access sign-in")
-	redirect(r, "/settings/account-security", url.Values{"bound": {"access"}})
+	redirect(r, "/settings/account-security", url.Values{"bind_ticket": {ticket}})
 	return &v1.RedirectRes{}, nil
+}
+
+// BindCommit is called by the settings page with the current JWT. The ticket
+// must belong to this account and browser, and the account must still be an
+// active administrator at this moment.
+func (c *ControllerV1) BindCommit(ctx context.Context, req *v1.BindCommitReq) (*v1.StandardRes, error) {
+	r := g.RequestFromCtx(ctx)
+	noStore(r)
+	res := &v1.StandardRes{}
+	if !jsonPost(r) {
+		res.SetError(sso.ErrInvalid)
+		return res, nil
+	}
+	accountID := r.GetCtxVar("accountId").Int64()
+	provider, err := sso.CommitBind(ctx, g.DB(), req.Ticket, browserCookie(r), accountID, func(id int64) bool { return liveAdmin(ctx, id) })
+	setBrowserCookie(r, "", -1)
+	if err != nil {
+		res.SetError(publicError(err))
+		return res, nil
+	}
+	writeLog(ctx, accountID, "bound "+provider+" sign-in")
+	res.Success, res.Msg = true, "已绑定"
+	return res, nil
+}
+
+// LoginEmail sets the current account's own login email after re-checking
+// its password. Username login is unchanged; no third-party binding happens.
+func (c *ControllerV1) LoginEmail(ctx context.Context, req *v1.LoginEmailReq) (*v1.LoginEmailRes, error) {
+	r := g.RequestFromCtx(ctx)
+	noStore(r)
+	res := &v1.LoginEmailRes{}
+	accountID := r.GetCtxVar("accountId").Int64()
+	if accountID <= 0 || !jsonPost(r) {
+		res.SetError(sso.ErrInvalid)
+		return res, nil
+	}
+	if service.NormalizeLoginEmail(req.Email) == "" {
+		res.SetError(service.ErrLoginEmail)
+		return res, nil
+	}
+	if err := reauthenticate(ctx, accountID, req.Password); err != nil {
+		res.SetError(err)
+		return res, nil
+	}
+	email, err := service.SetLoginEmail(ctx, accountID, req.Email)
+	if err != nil {
+		if errors.Is(err, service.ErrLoginEmail) {
+			res.SetError(err)
+		} else {
+			res.SetError(errors.New("保存登录邮箱失败"))
+		}
+		return res, nil
+	}
+	writeLog(ctx, accountID, "changed login email")
+	res.Success, res.Msg, res.Data.Email = true, "登录邮箱已保存", email
+	return res, nil
 }
 
 func (c *ControllerV1) Identities(ctx context.Context, req *v1.IdentitiesReq) (*v1.IdentitiesRes, error) {
 	res := &v1.IdentitiesRes{}
 	accountID := g.RequestFromCtx(ctx).GetCtxVar("accountId").Int64()
 	identities, err := sso.List(ctx, g.DB(), accountID)
-	if err != nil || accountID <= 0 {
+	email, emailErr := g.DB().GetValue(ctx, "SELECT email FROM account WHERE account_id=?", accountID)
+	if err != nil || emailErr != nil || accountID <= 0 {
 		res.SetError(errors.New("读取登录方式失败"))
 		return res, nil
 	}
-	res.Success, res.Data.Methods, res.Data.Identities = true, sso.Available(), identities
+	res.Success, res.Data.Methods, res.Data.Identities, res.Data.Email = true, sso.Available(), identities, email.String()
 	return res, nil
 }
 
@@ -303,7 +355,8 @@ func writeLog(ctx context.Context, accountID int64, message string) {
 
 func publicError(err error) error {
 	switch {
-	case errors.Is(err, sso.ErrDisabled), errors.Is(err, sso.ErrNotBound), errors.Is(err, sso.ErrAlreadyBound):
+	case errors.Is(err, sso.ErrDisabled), errors.Is(err, sso.ErrNotBound), errors.Is(err, sso.ErrAlreadyBound),
+		errors.Is(err, sso.ErrBindSession), errors.Is(err, sso.ErrTooManyAttempts):
 		return err
 	}
 	return sso.ErrInvalid

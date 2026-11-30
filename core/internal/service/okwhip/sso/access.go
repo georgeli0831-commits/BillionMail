@@ -38,15 +38,6 @@ func AccessLogin(ctx context.Context, db gdb.DB, assertion string) (int64, error
 	return lookup(ctx, db, ProviderAccess, cfg.Issuer(), claims.Subject)
 }
 
-// AccessBind binds the current Access subject to the signed-in account.
-func AccessBind(ctx context.Context, db gdb.DB, accountID int64, assertion string) error {
-	cfg, claims, err := verifyAccess(ctx, assertion)
-	if err != nil {
-		return err
-	}
-	return bind(ctx, db, accountID, ProviderAccess, cfg.Issuer(), claims.Subject, claims.Email)
-}
-
 const accessBindPrefix = "OKWHIP_SSO_ACCESS_BIND:"
 
 // AccessLoginTicket serves the top-level navigation to the Access-protected
@@ -89,17 +80,23 @@ func PrepareAccessBind(ctx context.Context, accountID int64) (nonce, browser str
 }
 
 // FinishAccessBind consumes the nonce once, checks the browser cookie and
-// binds the verified Access subject to the account that prepared it.
-func FinishAccessBind(ctx context.Context, db gdb.DB, nonce, browser, assertion string) (int64, error) {
+// verifies the Access assertion. It returns a single-use bind ticket that
+// CommitBind redeems with the same account's live session; nothing is written
+// here.
+func FinishAccessBind(ctx context.Context, nonce, browser, assertion string) (string, error) {
 	if nonce == "" || len(nonce) > 128 {
-		return 0, ErrInvalid
+		return "", ErrInvalid
 	}
 	var record accessBindRecord
 	if err := takeJSON(ctx, accessBindPrefix+digest(nonce), &record); err != nil {
-		return 0, ErrInvalid
+		return "", ErrInvalid
 	}
 	if !sameDigest(browser, record.Browser) {
-		return 0, ErrInvalid
+		return "", ErrInvalid
 	}
-	return record.AccountID, AccessBind(ctx, db, record.AccountID, assertion)
+	cfg, claims, err := verifyAccess(ctx, assertion)
+	if err != nil {
+		return "", err
+	}
+	return issueBindTicket(ctx, bindTicketRecord{record.AccountID, record.Browser, ProviderAccess, cfg.Issuer(), claims.Subject, claims.Email})
 }

@@ -85,8 +85,9 @@ type Callback struct {
 
 // FinishGoogle consumes the state once, checks the browser binding, exchanges
 // the code with the PKCE verifier and verifies the ID token. A login intent
-// returns a single-use ticket for the same browser; a bind intent stores the
-// subject for the account that started the flow.
+// returns a single-use login ticket; a bind intent returns a single-use bind
+// ticket that CommitBind must redeem with the same account's live session.
+// Both are bound to the same browser.
 func FinishGoogle(ctx context.Context, db gdb.DB, state, code, browser string) (Callback, error) {
 	cfg, err := LoadGoogle()
 	if err != nil {
@@ -114,10 +115,12 @@ func FinishGoogle(ctx context.Context, db gdb.DB, state, code, browser string) (
 	issuer := googleEndpoints.Issuers[0]
 	switch record.Intent {
 	case IntentBind:
-		if err = bind(ctx, db, record.AccountID, ProviderGoogle, issuer, claims.Subject, claims.Email); err != nil {
+		// Nothing is written yet: the page commits with the current session.
+		ticket, err := issueBindTicket(ctx, bindTicketRecord{record.AccountID, record.Browser, ProviderGoogle, issuer, claims.Subject, claims.Email})
+		if err != nil {
 			return Callback{}, err
 		}
-		return Callback{Intent: IntentBind, AccountID: record.AccountID}, nil
+		return Callback{Intent: IntentBind, AccountID: record.AccountID, Ticket: ticket}, nil
 	case IntentLogin:
 		accountID, err := lookup(ctx, db, ProviderGoogle, issuer, claims.Subject)
 		if err != nil {
@@ -201,4 +204,50 @@ func RedeemTicket(ctx context.Context, ticket, browser string) (int64, string, e
 		return 0, "", ErrInvalid
 	}
 	return record.AccountID, record.Provider, nil
+}
+
+const bindTicketPrefix = "OKWHIP_SSO_BIND_TICKET:"
+
+type bindTicketRecord struct {
+	AccountID int64  `json:"a"`
+	Browser   string `json:"b"`
+	Provider  string `json:"p"`
+	Issuer    string `json:"i"`
+	Subject   string `json:"s"`
+	Email     string `json:"e"`
+}
+
+func issueBindTicket(ctx context.Context, record bindTicketRecord) (string, error) {
+	ticket, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	return ticket, putJSON(ctx, bindTicketPrefix+digest(ticket), record, stateTTL)
+}
+
+// ErrBindSession is returned when the session committing a bind is not the
+// account that started it, or that account is no longer an active admin.
+var ErrBindSession = errors.New("绑定须由发起绑定的同一管理员账号在同一浏览器完成")
+
+// CommitBind redeems a bind ticket once. The caller passes the account of the
+// current JWT session and a live check that the account is still an active
+// administrator; the ticket must have been issued to that account and browser.
+func CommitBind(ctx context.Context, db gdb.DB, ticket, browser string, sessionAccountID int64, activeAdmin func(int64) bool) (string, error) {
+	if ticket == "" || len(ticket) > 128 || sessionAccountID <= 0 {
+		return "", ErrInvalid
+	}
+	var record bindTicketRecord
+	if err := takeJSON(ctx, bindTicketPrefix+digest(ticket), &record); err != nil {
+		return "", ErrInvalid
+	}
+	if !sameDigest(browser, record.Browser) || record.AccountID != sessionAccountID {
+		return "", ErrBindSession
+	}
+	if activeAdmin == nil || !activeAdmin(record.AccountID) {
+		return "", ErrBindSession
+	}
+	if err := bind(ctx, db, record.AccountID, record.Provider, record.Issuer, record.Subject, record.Email); err != nil {
+		return "", err
+	}
+	return record.Provider, nil
 }

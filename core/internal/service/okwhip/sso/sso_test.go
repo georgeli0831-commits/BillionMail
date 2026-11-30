@@ -211,7 +211,26 @@ func (f *fixture) flow(intent string, accountID int64, mutate func(jwt.MapClaims
 	}
 	defer func() { f.claims = base }()
 	result, err := FinishGoogle(ctx, f.db, state, code, start.BrowserBinding)
+	if err == nil && intent == IntentBind {
+		// The settings page commits with the same account's live session.
+		_, err = CommitBind(ctx, f.db, result.Ticket, start.BrowserBinding, accountID, func(int64) bool { return true })
+	}
 	return result, start, err
+}
+
+// accessBind runs prepare -> Access-protected navigation -> commit.
+func (f *fixture) accessBind(accountID int64, assertion string) error {
+	ctx := context.Background()
+	nonce, browser, err := PrepareAccessBind(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	ticket, err := FinishAccessBind(ctx, nonce, browser, assertion)
+	if err != nil {
+		return err
+	}
+	_, err = CommitBind(ctx, f.db, ticket, browser, accountID, func(int64) bool { return true })
+	return err
 }
 
 func TestGoogleBindThenLoginIssuesSingleUseBrowserBoundTicket(t *testing.T) {
@@ -382,7 +401,7 @@ func TestAccessRequiresSignedAssertionAndExplicitBinding(t *testing.T) {
 	if _, err := AccessLogin(ctx, f.db, f.accessToken(nil)); !errors.Is(err, ErrNotBound) {
 		t.Fatalf("unbound Access subject signed in: %v", err)
 	}
-	if err := AccessBind(ctx, f.db, 1, f.accessToken(nil)); err != nil {
+	if err := f.accessBind(1, f.accessToken(nil)); err != nil {
 		t.Fatal(err)
 	}
 	if account, err := AccessLogin(ctx, f.db, f.accessToken(nil)); err != nil || account != 1 {
@@ -415,7 +434,7 @@ func TestAccessRequiresSignedAssertionAndExplicitBinding(t *testing.T) {
 			}
 		})
 	}
-	if err := AccessBind(ctx, f.db, 2, f.accessToken(nil)); !errors.Is(err, ErrAlreadyBound) {
+	if err := f.accessBind(2, f.accessToken(nil)); !errors.Is(err, ErrAlreadyBound) {
 		t.Fatalf("Access subject bound to a second account: %v", err)
 	}
 }
@@ -474,19 +493,18 @@ func TestAccessTopLevelTicketAndBindAreBrowserBoundAndSingleUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = FinishAccessBind(ctx, f.db, nonce, "other-browser", f.accessToken(nil)); err == nil {
+	if _, err = FinishAccessBind(ctx, nonce, "other-browser", f.accessToken(nil)); err == nil {
 		t.Fatal("bind finished from another browser")
 	}
-	if _, err = FinishAccessBind(ctx, f.db, nonce, browser, f.accessToken(nil)); err == nil {
+	if _, err = FinishAccessBind(ctx, nonce, browser, f.accessToken(nil)); err == nil {
 		t.Fatal("bind nonce reused")
 	}
 	nonce, browser, _ = PrepareAccessBind(ctx, 1)
-	if _, err = FinishAccessBind(ctx, f.db, nonce, browser, "forged"); err == nil {
+	if _, err = FinishAccessBind(ctx, nonce, browser, "forged"); err == nil {
 		t.Fatal("bind accepted an unverified assertion")
 	}
-	nonce, browser, _ = PrepareAccessBind(ctx, 1)
-	if account, err := FinishAccessBind(ctx, f.db, nonce, browser, f.accessToken(nil)); err != nil || account != 1 {
-		t.Fatalf("bind failed: %d %v", account, err)
+	if err = f.accessBind(1, f.accessToken(nil)); err != nil {
+		t.Fatalf("bind failed: %v", err)
 	}
 	ticket, browser, err := AccessLoginTicket(ctx, f.db, f.accessToken(nil))
 	if err != nil {
@@ -540,7 +558,7 @@ func TestJWKSIsFixedAndUnknownKidRefreshIsRateLimited(t *testing.T) {
 	old := now
 	now = func() time.Time { return old().Add(2 * time.Minute) }
 	defer func() { now = old }()
-	if err := AccessBind(ctx, f.db, 1, f.accessToken(nil)); err != nil {
+	if err := f.accessBind(1, f.accessToken(nil)); err != nil {
 		t.Fatalf("rotated key not picked up: %v", err)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -106,5 +108,80 @@ func takeJSON(ctx context.Context, key string, value any) error {
 	if json.Unmarshal([]byte(raw), value) != nil {
 		return ErrInvalid
 	}
+	return nil
+}
+
+// Counter is an atomic per-key counter with a fixed window.
+type Counter interface {
+	// Reserve atomically adds one and returns the new count. The window
+	// starts at the first reservation and is not extended by later ones.
+	Reserve(ctx context.Context, key string, window time.Duration) (int64, error)
+	Clear(ctx context.Context, key string) error
+}
+
+func (redisStore) Reserve(ctx context.Context, key string, window time.Duration) (int64, error) {
+	if _, err := g.Redis().Do(ctx, "SET", key, 0, "EX", int64(window.Seconds()), "NX"); err != nil {
+		return 0, err
+	}
+	value, err := g.Redis().Do(ctx, "INCR", key)
+	if err != nil {
+		return 0, err
+	}
+	return value.Int64(), nil
+}
+
+func (redisStore) Clear(ctx context.Context, key string) error {
+	_, err := g.Redis().Do(ctx, "DEL", key)
+	return err
+}
+
+var counter Counter = redisStore{}
+
+func (m *memoryStore) Reserve(_ context.Context, key string, window time.Duration) (int64, error) {
+	m.Lock()
+	defer m.Unlock()
+	item, ok := m.values[key]
+	count := int64(0)
+	if ok && now().Before(item.expires) {
+		fmt.Sscan(item.value, &count)
+	} else {
+		item.expires = now().Add(window)
+	}
+	count++
+	m.values[key] = memoryValue{fmt.Sprint(count), item.expires}
+	return count, nil
+}
+
+func (m *memoryStore) Clear(_ context.Context, key string) error {
+	m.Lock()
+	defer m.Unlock()
+	delete(m.values, key)
+	return nil
+}
+
+// ErrTooManyAttempts is returned once the window's attempts are used up.
+var ErrTooManyAttempts = errors.New("当前密码错误次数过多，请 5 分钟后再试")
+
+const reauthLimit, reauthWindow = 5, 5 * time.Minute
+
+// Reauthenticate pre-reserves one attempt atomically before running verify,
+// so concurrent wrong passwords cannot exceed five per account per window. A
+// correct password clears the counter.
+func Reauthenticate(ctx context.Context, accountID int64, verify func() error) error {
+	if accountID <= 0 {
+		return ErrInvalid
+	}
+	key := fmt.Sprintf("OKWHIP_SSO_REAUTH:%d", accountID)
+	count, err := counter.Reserve(ctx, key, reauthWindow)
+	if err != nil {
+		return errors.New("暂时无法校验当前密码，请稍后再试")
+	}
+	if count > reauthLimit {
+		return ErrTooManyAttempts
+	}
+	if err = verify(); err != nil {
+		return errors.New("当前密码不正确")
+	}
+	_ = counter.Clear(ctx, key)
 	return nil
 }

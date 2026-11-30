@@ -24,51 +24,86 @@ var newHTTPClient = func() (*http.Client, error) { return brokerhttp.Client("aut
 var now = time.Now
 
 type keySet struct {
-	keys    map[string]*rsa.PublicKey
-	fetched time.Time
+	keys     map[string]*rsa.PublicKey
+	fetched  time.Time     // last successful fetch
+	attempt  time.Time     // last attempt (success or failure), reserved before the request
+	inflight chan struct{} // closed when the current fetch finishes
 }
 
 var jwksCache = struct {
 	sync.Mutex
-	sets map[string]keySet
-}{sets: map[string]keySet{}}
+	sets map[string]*keySet
+}{sets: map[string]*keySet{}}
 
 func resetJWKSCache() {
 	jwksCache.Lock()
-	jwksCache.sets = map[string]keySet{}
+	jwksCache.sets = map[string]*keySet{}
 	jwksCache.Unlock()
 }
 
-// publicKey returns the RSA key for kid. An unknown kid triggers at most one
-// refetch per minute, so a forged kid cannot be used to hammer the provider.
+const (
+	jwksFresh    = 10 * time.Minute
+	jwksCooldown = time.Minute
+)
+
+// publicKey returns the RSA key for kid from the fixed JWKS URL. Per URL at
+// most one request is made per minute: the attempt is reserved under the lock
+// before the request, concurrent callers wait for the same request, and a
+// failed request also starts the cooldown. Keys from the last successful
+// fetch stay usable during a cooldown.
 func publicKey(ctx context.Context, jwksURL, kid string) (*rsa.PublicKey, error) {
 	if kid == "" || len(kid) > 128 {
 		return nil, ErrInvalid
 	}
-	jwksCache.Lock()
-	set, ok := jwksCache.sets[jwksURL]
-	jwksCache.Unlock()
-	fresh := ok && now().Sub(set.fetched) < 10*time.Minute
-	if key := set.keys[kid]; key != nil && fresh {
-		return key, nil
-	}
-	if ok && now().Sub(set.fetched) < time.Minute {
-		if key := set.keys[kid]; key != nil {
+	for {
+		jwksCache.Lock()
+		set := jwksCache.sets[jwksURL]
+		if set == nil {
+			set = &keySet{}
+			jwksCache.sets[jwksURL] = set
+		}
+		key := set.keys[kid]
+		if key != nil && now().Sub(set.fetched) < jwksFresh {
+			jwksCache.Unlock()
 			return key, nil
+		}
+		if wait := set.inflight; wait != nil {
+			jwksCache.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if !set.attempt.IsZero() && now().Sub(set.attempt) < jwksCooldown {
+			jwksCache.Unlock()
+			if key != nil {
+				return key, nil
+			}
+			return nil, ErrInvalid
+		}
+		done := make(chan struct{})
+		set.attempt, set.inflight = now(), done
+		jwksCache.Unlock()
+
+		keys, err := fetchJWKS(ctx, jwksURL)
+		jwksCache.Lock()
+		if err == nil {
+			set.keys, set.fetched = keys, now()
+		}
+		set.inflight = nil
+		close(done)
+		key = set.keys[kid]
+		jwksCache.Unlock()
+		if key != nil {
+			return key, nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		return nil, ErrInvalid
 	}
-	keys, err := fetchJWKS(ctx, jwksURL)
-	if err != nil {
-		return nil, err
-	}
-	jwksCache.Lock()
-	jwksCache.sets[jwksURL] = keySet{keys: keys, fetched: now()}
-	jwksCache.Unlock()
-	if key := keys[kid]; key != nil {
-		return key, nil
-	}
-	return nil, ErrInvalid
 }
 
 func fetchJWKS(ctx context.Context, jwksURL string) (map[string]*rsa.PublicKey, error) {

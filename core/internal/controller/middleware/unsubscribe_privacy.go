@@ -51,11 +51,11 @@ func IsPublicUnsubscribeRequest(method, path string) bool {
 }
 
 // IsAuthSecretPath lists sign-in URLs whose query can carry a credential
-// (okwhip modification, 2026-11-30). /login is the SPA page that receives the
-// single-use ticket.
+// (okwhip modification, 2026-11-30). /login and /settings/account-security are
+// the SPA pages that receive single-use login and bind tickets.
 func IsAuthSecretPath(path string) bool {
 	switch path {
-	case "/login", "/api/okwhip/auth/google/callback", "/api/okwhip/auth/cf/login", "/api/okwhip/auth/cf/bind":
+	case "/login", "/settings/account-security", "/api/okwhip/auth/google/callback", "/api/okwhip/auth/cf/login", "/api/okwhip/auth/cf/bind":
 		return true
 	default:
 		return false

@@ -100,3 +100,45 @@ func TestVerifyAccountPasswordForIdentityChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestSetLoginEmailIsOwnAccountUniqueAndUnambiguous(t *testing.T) {
+	accountFixture(t)
+	ctx := context.Background()
+	if email, err := SetLoginEmail(ctx, 1, "  New.Owner@Example.ORG "); err != nil || email != "new.owner@example.org" {
+		t.Fatalf("own email not saved: %q %v", email, err)
+	}
+	if account, err := findLoginAccount(ctx, "NEW.owner@example.org"); err != nil || account.Username != "owner" {
+		t.Fatal("new login email does not sign in", err)
+	}
+	if account, err := findLoginAccount(ctx, "owner"); err != nil || account.AccountId != 1 {
+		t.Fatal("username login lost", err)
+	}
+	for name, value := range map[string]string{
+		"another account's email (case-insensitive)": "OTHER@example.org",
+		"another account's username":                 "odd@example.org",
+		"invalid":                                    "not-an-email",
+		"display-name form":                          "Owner <x@example.org>",
+		"too long":                                   string(make([]byte, 300)) + "@example.org",
+	} {
+		if _, err := SetLoginEmail(ctx, 1, value); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	if _, err := SetLoginEmail(ctx, 2, "fresh@example.org"); err == nil {
+		t.Fatal("disabled account changed its email")
+	}
+	// Two accounts racing for the same new address: exactly one wins.
+	results := make(chan error, 2)
+	for _, id := range []int64{3, 5} {
+		go func(id int64) { _, err := SetLoginEmail(ctx, id, "race@example.org"); results <- err }(id)
+	}
+	wins := 0
+	for i := 0; i < 2; i++ {
+		if <-results == nil {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("concurrent claims of one address: %d winners", wins)
+	}
+}
