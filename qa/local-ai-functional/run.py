@@ -78,6 +78,7 @@ def main():
     values['ADMIN_USERNAME'] = 'qaowner'
     values['ADMIN_PASSWORD'] = 'SyntheticLocalQAOnly-20261130'
     values['SafePath'] = 'qa-synthetic-functional-2026'
+    values['BILLIONMAIL_LOCAL_UI_PORT'] = '4362'
     values['BILLIONMAIL_OKWHIP_SEARCH_BRAVE_STORAGE_RIGHTS_CONFIRMED'] = 'false'
     # Pick a distinct declared /24 and /64, and reject overlap with existing networks.
     for key, value in list(values.items()):
@@ -94,7 +95,7 @@ def main():
         ids = execute(['docker', 'network', 'ls', '-q'], env).split()
         existing = json.loads(execute(['docker', 'network', 'inspect', *ids], env)) if ids else []
         for network in existing:
-            for entry in network.get('IPAM', {}).get('Config', []):
+            for entry in (network.get('IPAM', {}).get('Config') or []):
                 if entry.get('Subnet'):
                     current = ipaddress.ip_network(entry['Subnet'])
                     if any(current.version == candidate.version and current.overlaps(candidate) for candidate in networks):
@@ -171,6 +172,11 @@ def main():
             receipt['browser_observation_completion_file'] = (output / 'browser-complete').exists()
     except Exception as error:
         receipt['failure'] = type(error).__name__ + ': ' + str(error)[:250]
+        if base and started:
+            broker_id = execute(base + ['ps', '-q', 'broker'], env).strip()
+            if broker_id:
+                counters = execute(['docker', 'exec', broker_id, '/usr/bin/python3', '-c', "from pathlib import Path; print(Path('/tmp/qa-provider-evidence.json').read_text())"], env)
+                write(output / 'failure-provider-counters.json', json.loads(counters))
         raise
     finally:
         if started:

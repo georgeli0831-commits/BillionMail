@@ -28,7 +28,8 @@ def initial(api):
         company = {'name': name, 'domain': 'qa-company-' + str(index) + '.example.org', 'country': country, 'state': 'CA', 'entity_role': 'buyer', 'company_type': 'distributor_wholesale', 'products': ['cream dispensers'] if index < 2 else ['garden lights']}
         api.call(ROOT + 'companies/create', {'strategy_id': sid, 'strategy_version': version, 'company': company, 'idempotency_key': 'qa-company-' + str(index)})
     filters = {**FILTERS, 'countries': ['US'], 'include_all': [{'term': 'cream dispenser', 'match': 'exact'}], 'company_types': ['distributor_wholesale']}
-    run = api.call(ROOT + 'search/start', {'strategy_id': sid, 'strategy_version': version, 'filters': filters, 'limit': 20, 'idempotency_key': 'qa-local-search'})
+    page = api.call(ROOT + 'search/start', {'strategy_id': sid, 'strategy_version': version, 'filters': filters, 'limit': 20, 'idempotency_key': 'qa-local-search'})
+    run = page['run']
     result = api.call(ROOT + 'search/results', {'run_id': run['id'], 'limit': 20})
     assert run['counts']['scanned'] == 3 and run['counts']['matched'] == 1
     assert len(result['hits']) == 1 and result['hits'][0]['name'] == 'Synthetic Cream Dispenser Distributor'

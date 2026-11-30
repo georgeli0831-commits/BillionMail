@@ -1,0 +1,295 @@
+{
+  "version": "1.0",
+  "pageConfig": {
+    "meta": {
+      "version": "1.0",
+      "createdAt": "",
+      "updatedAt": ""
+    },
+    "style": {
+      "backgroundColor": "#ffffff",
+      "width": "500px"
+    }
+  },
+  "blockMap": {
+    "5465e678c463": {
+      "key": "5465e678c463",
+      "type": "divider",
+      "name": "Divider"
+    },
+    "cce8bbc509b0": {
+      "key": "cce8bbc509b0",
+      "type": "link",
+      "name": "Link"
+    }
+  },
+  "blockConfigMap": {
+    "5465e678c463": {
+      "key": "5465e678c463",
+      "name": "Divider",
+      "type": "divider",
+      "meta": {
+        "version": "1.0",
+        "createdAt": "2025-05-29 15:08:46",
+        "updatedAt": "2025-05-29 15:08:46"
+      },
+      "attr": {},
+      "style": {
+        "display": "inline-block",
+        "width": "100%",
+        "margin": "0px",
+        "verticalAlign": "middle",
+        "boxSizing": "border-box",
+        "borderTop": {
+          "color": "#bbbbbb",
+          "width": "1px",
+          "style": "solid"
+        }
+      },
+      "containerStyle": {
+        "lineHeight": "1px",
+        "textAlign": "center",
+        "padding": {
+          "more": true,
+          "all": "0",
+          "top": "16px",
+          "left": "10px",
+          "right": "10px",
+          "bottom": "16px"
+        }
+      }
+    },
+    "cce8bbc509b0": {
+      "key": "cce8bbc509b0",
+      "name": "Link",
+      "type": "link",
+      "meta": {
+        "version": "1.0",
+        "createdAt": "2025-05-29 15:08:50",
+        "updatedAt": "2025-05-29 15:08:50"
+      },
+      "attr": {
+        "href": "#qa-fixture",
+        "target": "_self",
+        "content": "<p>QA 合成模块式草稿</p>"
+      },
+      "style": {
+        "display": "inline-block",
+        "color": "#A2A2A2FF",
+        "fontWeight": "normal",
+        "fontSize": "12px",
+        "lineHeight": "120%",
+        "letterSpacing": "0px",
+        "textDecoration": "none"
+      },
+      "containerStyle": {
+        "textAlign": "center",
+        "padding": {
+          "more": false,
+          "all": "10px",
+          "top": "0",
+          "left": "0",
+          "right": "0",
+          "bottom": "0"
+        }
+      }
+    }
+  },
+  "cellMap": {
+    "f97369cdf06b": {
+      "key": "f97369cdf06b",
+      "width": 100,
+      "name": "Cell",
+      "type": "cell",
+      "children": []
+    },
+    "aa00c13d49a1": {
+      "key": "aa00c13d49a1",
+      "width": 100,
+      "name": "Cell",
+      "type": "cell",
+      "children": [
+        "5465e678c463",
+        "cce8bbc509b0"
+      ]
+    }
+  },
+  "cellConfigMap": {
+    "f97369cdf06b": {
+      "key": "f97369cdf06b",
+      "name": "Cell",
+      "type": "cell",
+      "meta": {
+        "version": "1.0",
+        "createdAt": "2025-05-29 15:08:43",
+        "updatedAt": "2025-05-29 15:08:43"
+      },
+      "attr": {},
+      "style": {
+        "backgroundColor": "",
+        "padding": {
+          "more": false,
+          "all": "0",
+          "top": "0",
+          "left": "0",
+          "right": "0",
+          "bottom": "0"
+        },
+        "border": {
+          "more": false,
+          "all": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "top": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "right": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "bottom": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "left": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          }
+        }
+      },
+      "containerStyle": {}
+    },
+    "aa00c13d49a1": {
+      "key": "aa00c13d49a1",
+      "name": "Cell",
+      "type": "cell",
+      "meta": {
+        "version": "1.0",
+        "createdAt": "2025-05-29 15:08:45",
+        "updatedAt": "2025-05-29 15:08:45"
+      },
+      "attr": {},
+      "style": {
+        "backgroundColor": "",
+        "padding": {
+          "more": false,
+          "all": "0",
+          "top": "0",
+          "left": "0",
+          "right": "0",
+          "bottom": "0"
+        },
+        "border": {
+          "more": false,
+          "all": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "top": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "right": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "bottom": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          },
+          "left": {
+            "color": "",
+            "width": "0",
+            "style": "solid"
+          }
+        }
+      },
+      "containerStyle": {}
+    }
+  },
+  "columnsConfigMap": {
+    "32e55869088d": {
+      "key": "32e55869088d",
+      "name": "Columns",
+      "type": "columns",
+      "meta": {
+        "version": "1.0",
+        "createdAt": "2025-05-29 15:08:43",
+        "updatedAt": "2025-05-29 15:08:43"
+      },
+      "attr": {},
+      "style": {
+        "backgroundColor": "",
+        "padding": {
+          "more": false,
+          "all": "0",
+          "top": "0",
+          "left": "0",
+          "right": "0",
+          "bottom": "0"
+        }
+      },
+      "containerStyle": {
+        "backgroundColor": ""
+      }
+    },
+    "876dd2390f51": {
+      "key": "876dd2390f51",
+      "name": "Columns",
+      "type": "columns",
+      "meta": {
+        "version": "1.0",
+        "createdAt": "2025-05-29 15:08:45",
+        "updatedAt": "2025-05-29 15:08:45"
+      },
+      "attr": {},
+      "style": {
+        "backgroundColor": "",
+        "padding": {
+          "more": false,
+          "all": "0",
+          "top": "0",
+          "left": "0",
+          "right": "0",
+          "bottom": "0"
+        }
+      },
+      "containerStyle": {
+        "backgroundColor": ""
+      }
+    }
+  },
+  "columnsMap": {
+    "32e55869088d": {
+      "key": "32e55869088d",
+      "type": "columns",
+      "name": "Columns",
+      "children": [
+        "f97369cdf06b"
+      ]
+    },
+    "876dd2390f51": {
+      "key": "876dd2390f51",
+      "type": "columns",
+      "name": "Columns",
+      "children": [
+        "aa00c13d49a1"
+      ]
+    }
+  },
+  "columnsSource": [
+    "32e55869088d",
+    "876dd2390f51"
+  ]
+}

@@ -35,7 +35,7 @@ class API:
         assert self.token
 
     def raw(self, path, payload):
-        headers = {'Accept': 'application/json'}
+        headers = {'Accept': 'application/json', 'Host': '127.0.0.1:4362'}
         if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
         if payload is not None:
@@ -50,7 +50,10 @@ class API:
     def call(self, path, payload=None, success=True):
         status, _, raw = self.raw(path, payload)
         data = json.loads(raw)
-        assert status == 200 and bool(data.get('success')) == success, ('API rejected ' + path + ' status=' + str(status) + ' appcode=' + str(data.get('code')))
+        detail = str(data.get('msg') or data.get('message') or '')
+        for name in ('openai', 'deepseek', 'qwen', 'claude', 'brave'):
+            detail = detail.replace('synthetic-key-' + name, '[redacted]')
+        assert status == 200 and bool(data.get('success')) == success, ('API rejected ' + path + ' status=' + str(status) + ' appcode=' + str(data.get('code')) + ' ' + detail[:180])
         assert 'synthetic-key-' not in raw.decode(), 'API leaked a fixture credential'
         assert 'enc:v1:' not in raw.decode(), 'API leaked encrypted credential material'
         return data.get('data')

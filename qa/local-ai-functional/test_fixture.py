@@ -17,17 +17,22 @@ import upstream
 class FixtureProtocolTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix='billionmail-qa-fixture-', dir='/private/tmp')
+        cls.temp = tempfile.TemporaryDirectory(prefix='billionmail-qa-fixture-')
         root = Path(cls.temp.name)
-        certs = root / 'certs'
-        generate(certs)
+        certs = Path('/qa-certs')
+        if not certs.is_dir():
+            certs = root / 'certs'
+            generate(certs)
         broker_fixture.CERTS = certs
         provider_fixture.REPORT = root / 'counts.json'
         cls.sink = provider_fixture.start(certs)
         cls.previous = upstream.resolve_public, upstream.PinnedHTTPS
         upstream.resolve_public = broker_fixture.resolve_fixture
         upstream.PinnedHTTPS = broker_fixture.FixtureHTTPS
-        cls.catalog = json.loads((Path(__file__).parents[2] / 'deploy/local-ai/providers.json').read_text())
+        catalog = Path('/opt/billionmail/local-ai/providers.json')
+        if not catalog.exists():
+            catalog = Path(__file__).resolve().parents[2] / 'deploy/local-ai/providers.json'
+        cls.catalog = json.loads(catalog.read_text())
 
     @classmethod
     def tearDownClass(cls):

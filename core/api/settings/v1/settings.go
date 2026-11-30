@@ -128,6 +128,7 @@ type GetVersionRes struct {
 		LatestVersion       string `json:"latest_version" dc:"Latest version"`
 		ReleaseDate         string `json:"release_date" dc:"Release date"`
 		CanUpdate           bool   `json:"can_update" dc:"CanUpdate"`
+		LocalFunctionalAI   *bool  `json:"local_functional_ai,omitempty" dc:"Separate local AI profile; drafting without a sending domain"`
 		OkwhipU1Enabled     *bool  `json:"okwhip_u1_enabled,omitempty" dc:"Global suppression enabled"`
 		OkwhipU2Enabled     *bool  `json:"okwhip_u2_enabled,omitempty" dc:"One-click unsubscribe issuance enabled"`
 		OkwhipMCPEnabled    *bool  `json:"okwhip_mcp_enabled,omitempty" dc:"MCP agent service enabled"`

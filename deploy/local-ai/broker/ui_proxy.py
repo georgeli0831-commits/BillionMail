@@ -42,6 +42,8 @@ class UIHandler(BaseHTTPRequestHandler):
             return self.refuse()
         if not self.path.startswith('/') or self.path.startswith('//') or any(c in self.path for c in '\r\n#'):
             return self.refuse()
+        if self.path.split('?', 1)[0] in {'/v1/request', '/health'}:
+            return self.refuse()
         if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) > 1:
             return self.refuse(400)
         try:

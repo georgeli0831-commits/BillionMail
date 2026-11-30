@@ -24,13 +24,25 @@ export async function moduleAt(path, imports) {
 	})
 	return exports
 }
-export async function componentAt(path, props, imports = {}, globals = {}) {
+export async function componentAt(
+	path,
+	props,
+	imports = {},
+	globals = {},
+	context = { expose() {}, emit() {} }
+) {
 	const source = await fs.readFile(new URL(path, base), 'utf8')
 	const parsed = parse(source, { filename: path })
 	assert.deepEqual(parsed.errors, [])
 	const script = compileScript(parsed.descriptor, { id: path, inlineTemplate: false })
 	const js = ts.transpileModule(script.content, {
-		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		compilerOptions: {
+			module: ts.ModuleKind.CommonJS,
+			target: ts.ScriptTarget.ES2022,
+			jsx: ts.JsxEmit.ReactJSX,
+			jsxImportSource: 'vue',
+		},
+		fileName: 'component.tsx',
 	}).outputText
 	const exports = {}
 	vm.runInNewContext(js, {
@@ -39,7 +51,7 @@ export async function componentAt(path, props, imports = {}, globals = {}) {
 		...vue,
 		onMounted() {},
 		onUnmounted() {},
-        ...globals,
+		...globals,
 	})
-	return exports.default.setup(props, { expose() {}, emit() {} })
+	return exports.default.setup(props, context)
 }

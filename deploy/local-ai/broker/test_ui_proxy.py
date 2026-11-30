@@ -43,7 +43,8 @@ class UIProxyTests(unittest.TestCase):
             self.assertFalse(finish.is_set(), 'UI proxy buffered the SSE response')
             finish.set(); response.read(); response.close(); connection.close()
             for method, target, host in [('GET', '/', 'evil.example'), ('CONNECT', 'example.org:443', '127.0.0.1:4361'),
-                                         ('GET', 'http://example.org/', '127.0.0.1:4361')]:
+                                         ('GET', 'http://example.org/', '127.0.0.1:4361'),
+                                         ('POST', '/v1/request', '127.0.0.1:4361'), ('GET', '/health', '127.0.0.1:4361')]:
                 connection = http.client.HTTPConnection(*proxy.server_address, timeout=1)
                 connection.request(method, target, headers={'Host': host})
                 response = connection.getresponse()
