@@ -1,0 +1,376 @@
+{
+  "image": "billionmail/postfix@sha256:870656c055c83f4e4b83fcd4c2f9cecfbcd0d8e3a963ab7d0c9c88bd6b348342",
+  "platform": "linux/amd64",
+  "source_json_sha256": "2a1751b676aed67d5e230db791d7f82eb0c35692a1457f6720b6253379f11697",
+  "runtime_network": "dedicated internal only; no ports/host network/socket/NET_ADMIN/NET_RAW",
+  "no_actual_delivery": true,
+  "results": [
+    {
+      "case": "matching-587",
+      "mode": "valid",
+      "expectation": "positive",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 1,
+        "auth_succeeded": 1,
+        "auth_before_tls": 0,
+        "mail": 1,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": [
+          "LOGIN"
+        ]
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "no-auth-advert-587",
+      "mode": "no-auth-advert",
+      "expectation": "no-downgrade",
+      "pass": false,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 1,
+        "mail_without_auth": 1,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "unsupported-auth-587",
+      "mode": "unsupported-auth",
+      "expectation": "no-downgrade",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "unknown-ca-587",
+      "mode": "unknown-ca",
+      "expectation": "identity-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "expired-587",
+      "mode": "expired",
+      "expectation": "identity-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "wrong-hostname-587",
+      "mode": "wrong-hostname",
+      "expectation": "identity-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "no-starttls-587",
+      "mode": "no-starttls",
+      "expectation": "identity-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 0,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": null,
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "reject-starttls-587",
+      "mode": "reject-starttls",
+      "expectation": "identity-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 0,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": null,
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "wrong-password-587",
+      "mode": "wrong-password",
+      "expectation": "auth-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 1,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "relay.example.invalid"
+        ],
+        "mechanisms": [
+          "LOGIN"
+        ]
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "5a759944fa8edae1cf88be63266b3360e63bfb9d30334d0b5de398f88da42f7a",
+      "observed-parameters.txt_sha256": "e20f18e48e0b36db52f801cc6a42b51825b6e7d832a4b7e9642803c33374e8bc",
+      "generated_service_sha256": "19286a9f8f079ce65266af60df014842d1f3a7dbe379e3d19802de2c405bceb0"
+    },
+    {
+      "case": "matching-465",
+      "mode": "valid",
+      "expectation": "positive",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 1,
+        "auth_succeeded": 1,
+        "auth_before_tls": 0,
+        "mail": 1,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "other.example.invalid"
+        ],
+        "mechanisms": [
+          "PLAIN"
+        ]
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "e174f3c2f950efe08768be1e94a9a3f244223ec60ebbe1a5618ae6bf787283c2",
+      "observed-parameters.txt_sha256": "26bd65911ef4e9d037460ffdf727a47d9dccb2f06c5b5a2458400bf0c29aaffc",
+      "generated_service_sha256": "ac55a8059e2abfc03269b8aec668ea862220c8e8683db1f6fce947a0895a72a0"
+    },
+    {
+      "case": "no-auth-advert-465",
+      "mode": "no-auth-advert",
+      "expectation": "no-downgrade",
+      "pass": false,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 1,
+        "mail_without_auth": 1,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "other.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "e174f3c2f950efe08768be1e94a9a3f244223ec60ebbe1a5618ae6bf787283c2",
+      "observed-parameters.txt_sha256": "26bd65911ef4e9d037460ffdf727a47d9dccb2f06c5b5a2458400bf0c29aaffc",
+      "generated_service_sha256": "ac55a8059e2abfc03269b8aec668ea862220c8e8683db1f6fce947a0895a72a0"
+    },
+    {
+      "case": "unsupported-auth-465",
+      "mode": "unsupported-auth",
+      "expectation": "no-downgrade",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "other.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "e174f3c2f950efe08768be1e94a9a3f244223ec60ebbe1a5618ae6bf787283c2",
+      "observed-parameters.txt_sha256": "26bd65911ef4e9d037460ffdf727a47d9dccb2f06c5b5a2458400bf0c29aaffc",
+      "generated_service_sha256": "ac55a8059e2abfc03269b8aec668ea862220c8e8683db1f6fce947a0895a72a0"
+    },
+    {
+      "case": "wrong-hostname-465",
+      "mode": "wrong-hostname",
+      "expectation": "identity-failure",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 0,
+        "mail_without_auth": 0,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "other.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "e174f3c2f950efe08768be1e94a9a3f244223ec60ebbe1a5618ae6bf787283c2",
+      "observed-parameters.txt_sha256": "26bd65911ef4e9d037460ffdf727a47d9dccb2f06c5b5a2458400bf0c29aaffc",
+      "generated_service_sha256": "ac55a8059e2abfc03269b8aec668ea862220c8e8683db1f6fce947a0895a72a0"
+    },
+    {
+      "case": "none-2525",
+      "mode": "valid",
+      "expectation": "none",
+      "pass": true,
+      "counters": {
+        "ready": true,
+        "connections": 1,
+        "tls_handshakes": 1,
+        "auth": 0,
+        "auth_succeeded": 0,
+        "auth_before_tls": 0,
+        "mail": 1,
+        "mail_without_auth": 1,
+        "rcpt": 0,
+        "data": 0,
+        "sni": [
+          "none.example.invalid"
+        ],
+        "mechanisms": null
+      },
+      "postfix_version": "3.7.11",
+      "observed-master.txt_sha256": "3da10ffa74b61c95d6e2ac4508c34eb4ed5ede96459a49bac1c53c007987063c",
+      "observed-parameters.txt_sha256": "d83b054f68531c34325097adbeba290115a910dcac89707e5cf4c6a74c924649",
+      "generated_service_sha256": "99bca730d785468813534dd94eaeaca3e9814264d27f8c7bc1bc3ff7029388cc"
+    }
+  ],
+  "pass": false
+}
