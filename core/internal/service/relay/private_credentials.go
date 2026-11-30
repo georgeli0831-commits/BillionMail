@@ -8,6 +8,9 @@ import (
 // writePrivateSMTPFile replaces a SASL plaintext map without exposing new data
 // through a previously permissive file mode or following a target symlink.
 func writePrivateSMTPFile(path, contents string) error {
+	if err := securePrivateSMTPMap(path, false); err != nil {
+		return err
+	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".smtp-credentials-")
 	if err != nil {
 		return err

@@ -136,3 +136,10 @@ docker compose exec -T postfix-billionmail postmap -q '@sender.example.invalid' 
 
 验收失败时先停止新任务和外部投递，保留队列与退出记录。不要通过改成 `NONE`、跳过证书验证或临时开放公网 25 来“验证成功”；也不要在恢复时清空队列或无条件重发。
 
+
+
+## 6. 备份恢复与主机侧待验边界
+
+恢复目标仍为 PostgreSQL 17 时，须固定并记录备份工具版本与格式，并在隔离的 PostgreSQL 17 实例完成真实恢复及关键数据核对；core 内 pg_dump/psql 18 配套使用不能替代这项兼容性验收。[PostgreSQL 18 官方说明](https://www.postgresql.org/docs/18/app-pgdump.html)允许导出较旧服务器，但不保证输出可恢复到比 pg_dump 主版本更旧的服务器，即使原数据就来自那个旧版。这里只明确准入条件，尚未做真实备份或恢复，也不据此升级数据库。
+
+Redis 接在 internal bridge 上，并未共享 core 的网络 guard；宿主网关可达性属于单独的主机防火墙待验项。应按目标机实际 bridge 来源在 SSH 允许规则之前拒绝容器到宿主机的非预期连接，覆盖 IPv4/IPv6，不将 internal:true 当作已经证明宿主隔离。本次未在生产安装或核验此规则。控制台救援、主机补丁/重启、防火墙以及 Tunnel/Access 仍按各自批准条件执行。

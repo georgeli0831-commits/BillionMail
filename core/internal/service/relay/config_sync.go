@@ -214,6 +214,10 @@ func GenerateSPFRecord(ip string, host string, domain string) string {
 }
 
 func CheckRelayFirstSync(ctx context.Context) {
+	if err := securePrivateSMTPMaps(postfixConfigDir); err != nil {
+		g.Log().Error(ctx, "Cannot secure SMTP credential maps:", err)
+		return
+	}
 	// Change the marker file and ensure the latest synchronization
 	markPath := public.AbsPath("../core/data/SMTP_relay_sync_config_mark2.pl")
 	if gfile.Exists(markPath) {
@@ -318,12 +322,17 @@ sender_dependent_default_transport_maps = pgsql:/etc/postfix/sql/pgsql_sender_tr
 		}
 		if !gfile.Exists(saslPasswdPrimaryPath) {
 			needReload = true
-			if err := gfile.PutContents(saslPasswdPrimaryPath, ""); err != nil {
+			if err := writePrivateSMTPFile(saslPasswdPrimaryPath, ""); err != nil {
 				g.Log().Errorf(ctx, "Failed to create %s: %v", saslPasswdPrimaryPath, err)
+				return
 			}
 		}
 		if needReload {
 			err = reloadPostfixConfigs2(ctx)
+			if err != nil {
+				g.Log().Error(ctx, "Cannot reload Postfix maps:", err)
+				return
+			}
 		}
 	}
 
@@ -334,6 +343,10 @@ sender_dependent_default_transport_maps = pgsql:/etc/postfix/sql/pgsql_sender_tr
 }
 
 func EnsurePostfixConfExists(ctx context.Context) {
+	if err := securePrivateSMTPMaps(postfixConfigDir); err != nil {
+		g.Log().Error(ctx, "Cannot secure SMTP credential maps:", err)
+		return
+	}
 
 	senderRelayMapsPrimaryPath := path.Join(postfixConfigDir, senderRelayMapsPrimaryFile)
 	saslPasswdPrimaryPath := path.Join(postfixConfigDir, saslPasswdPrimaryFile)
@@ -350,8 +363,9 @@ func EnsurePostfixConfExists(ctx context.Context) {
 
 	if !gfile.Exists(saslPasswdPrimaryPath) {
 		needReload = true
-		if err := gfile.PutContents(saslPasswdPrimaryPath, "# Created on "+time.Now().Format("2006-01-02 15:04:05")+"\n# This file contains SASL authentication credentials for relay hosts\n"); err != nil {
+		if err := writePrivateSMTPFile(saslPasswdPrimaryPath, "# Created on "+time.Now().Format("2006-01-02 15:04:05")+"\n# This file contains SASL authentication credentials for relay hosts\n"); err != nil {
 			g.Log().Errorf(ctx, "Failed to create %s: %v", saslPasswdPrimaryPath, err)
+			return
 		} else {
 			g.Log().Info(ctx, "Created sasl_passwd_primary file in SyncRelayConfigsToPostfix")
 		}
@@ -383,7 +397,7 @@ func reloadPostfixConfigs2(ctx context.Context) error {
 		{"postfix", "reload"},
 	}
 	// Execute commands
-	for _, cmd := range cmdsToRun {
+	return runPrivatePostmapCommands(postfixConfigDir, cmdsToRun, func(cmd []string) error {
 		cmdStr := strings.Join(cmd, " ")
 
 		result, err := dk.ExecCommandByName(ctx, postfixContainerName, cmd, "root")
@@ -398,13 +412,12 @@ func reloadPostfixConfigs2(ctx context.Context) error {
 
 		if result.ExitCode != 0 {
 
-			return gerror.Newf("Command execution failed, Exit code: %d, Output: %s, Command: %s",
-				result.ExitCode, result.Output, cmdStr)
+			return gerror.Newf("Command execution failed, Exit code: %d, Command: %s",
+				result.ExitCode, cmdStr)
 		}
 
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // SyncRelayConfigsToPostfix
@@ -538,6 +551,10 @@ func updatePostfixMasterCf(ctx context.Context, configs []*entity.BmRelayConfig)
 }
 
 func generateRelayPwdFiles(ctx context.Context, configs []*entity.BmRelayConfig) error {
+	// Restrict old indexed maps before decrypting or regenerating credentials.
+	if err := securePrivateSMTPMaps(postfixConfigDir); err != nil {
+		return err
+	}
 	// Ensure the configuration directory exists
 	saslPasswdPath := path.Join(postfixConfigDir, saslPasswdFile)
 
@@ -606,8 +623,9 @@ func reloadPostfixConfigs(ctx context.Context) error {
 	}
 
 	if !gfile.Exists(saslPasswdPrimaryPath) {
-		if err := gfile.PutContents(saslPasswdPrimaryPath, ""); err != nil {
+		if err := writePrivateSMTPFile(saslPasswdPrimaryPath, ""); err != nil {
 			g.Log().Errorf(ctx, "Failed to create %s: %v", saslPasswdPrimaryPath, err)
+			return err
 		} else {
 			g.Log().Infof(ctx, "Created empty sasl_passwd_primary file")
 		}
@@ -621,7 +639,7 @@ func reloadPostfixConfigs(ctx context.Context) error {
 		{"postfix", "reload"},
 	}
 	// Execute commands
-	for _, cmd := range cmdsToRun {
+	return runPrivatePostmapCommands(postfixConfigDir, cmdsToRun, func(cmd []string) error {
 		cmdStr := strings.Join(cmd, " ")
 		g.Log().Infof(ctx, "Executing command in container %s: %s", postfixContainerName, cmdStr)
 		result, err := dk.ExecCommandByName(ctx, postfixContainerName, cmd, "root")
@@ -638,13 +656,12 @@ func reloadPostfixConfigs(ctx context.Context) error {
 
 		if result.ExitCode != 0 {
 			//g.Log().Errorf(ctx, "Command execution returned non-zero status: %d, Output: %s, Command: %s", result.ExitCode, result.Output, cmdStr)
-			return gerror.Newf("Command execution failed, Exit code: %d, Output: %s, Command: %s",
-				result.ExitCode, result.Output, cmdStr)
+			return gerror.Newf("Command execution failed, Exit code: %d, Command: %s",
+				result.ExitCode, cmdStr)
 		}
-		g.Log().Infof(ctx, "Command executed successfully: %s, Output: %s", cmdStr, result.Output)
-	}
-
-	return nil
+		g.Log().Infof(ctx, "Command executed successfully: %s", cmdStr)
+		return nil
+	})
 }
 
 // ensurePostfixRelayConfig
