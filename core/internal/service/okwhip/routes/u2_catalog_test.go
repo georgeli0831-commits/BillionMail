@@ -63,8 +63,9 @@ func TestU2PublicActualRoutesArePermanentAcrossFlags(t *testing.T) {
 						if len(counts) != 2 || counts["GET"] != 1 || counts["POST"] != 1 {
 							t.Fatal("permanent actual GET/POST bindings changed", counts)
 						}
-						// Fixed metadata inventory: 204 original +2 U2 +1 optional BM1 +5 optional U1.
-						wantCount := 206
+						// Fixed inventory: 210 baseline (including four protected local AI operations),
+						// plus one optional BM1 and five optional U1 endpoints.
+						wantCount := baselineAPIEndpointCount
 						if bm1 {
 							wantCount++
 						}

@@ -59,7 +59,7 @@ type SetSupplierConfigReq struct {
 	Authorization string `json:"authorization" dc:"Authorization" in:"header"`
 	SupplierName  string `json:"supplier_name" dc:"supplier name" v:"required#supplier name is required"`
 	BaseUrl       string `json:"base_url" dc:"base url" v:"required#base url is required"`
-	ApiKey        string `json:"api_key" dc:"api key" v:"required#api key is required"`
+	ApiKey        string `json:"api_key" dc:"API key; empty preserves the saved credential"`
 }
 
 type SetSupplierConfigRes struct {
@@ -72,7 +72,7 @@ type TestingReq struct {
 	Authorization string `json:"authorization" dc:"Authorization" in:"header"`
 	SupplierName  string `json:"supplier_name" dc:"supplier name" v:"required#supplier name is required"`
 	BaseUrl       string `json:"base_url" dc:"base url" v:"required#base url is required"`
-	ApiKey        string `json:"api_key" dc:"api key" v:"required#api key is required"`
+	ApiKey        string `json:"api_key" dc:"API key; empty uses the saved credential"`
 }
 type TestingRes struct {
 	api_v1.StandardRes

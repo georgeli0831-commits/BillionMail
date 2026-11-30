@@ -26,6 +26,14 @@ const whitePathList = ['/login']
 
 // 存储所有请求的 AbortController
 const controllerStore = new Map<string, AbortController>()
+const requestControllers = new WeakMap<
+	AxiosRequestConfig,
+	{
+		key: string
+		controller: AbortController
+		cleanup: () => void
+	}
+>()
 
 // 生成唯一请求标识
 const generateReqKey = (config: AxiosRequestConfig): string => {
@@ -45,16 +53,27 @@ const addController = (config: AxiosRequestConfig): void => {
 
 	// 创建新控制器
 	const controller = new AbortController()
+	const callerSignal = config.signal
+	const abortFromCaller = () => controller.abort()
+	if (callerSignal?.aborted) controller.abort()
+	else callerSignal?.addEventListener?.('abort', abortFromCaller, { once: true })
 	config.signal = controller.signal
 	controllerStore.set(key, controller)
+	requestControllers.set(config, {
+		key,
+		controller,
+		cleanup: () => callerSignal?.removeEventListener?.('abort', abortFromCaller),
+	})
 }
 
 // 从存储中移除控制器
 const removeController = (config: AxiosRequestConfig): void => {
-	const key = generateReqKey(config)
-	if (controllerStore.has(key)) {
-		controllerStore.delete(key)
-	}
+	const request = requestControllers.get(config)
+	if (!request) return
+	// A cancelled older duplicate must not remove the newer request's controller.
+	if (controllerStore.get(request.key) === request.controller) controllerStore.delete(request.key)
+	request.cleanup()
+	requestControllers.delete(config)
 }
 
 // 请求拦截器 增加token
@@ -138,9 +157,7 @@ instance.interceptors.response.use(
 		return Promise.reject(response.data)
 	},
 	error => {
-		if (!axios.isCancel(error)) {
-			removeController(error.config || {})
-		}
+		removeController(error.config || {})
 		return Promise.reject(error)
 	}
 )

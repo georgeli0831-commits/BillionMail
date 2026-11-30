@@ -1,6 +1,8 @@
 package askai
 
 import (
+	"billionmail-core/internal/service/brokerhttp"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"encoding/json"
@@ -11,8 +13,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 	tiktoken "github.com/pkoukk/tiktoken-go"
 	openai "github.com/sashabaranov/go-openai"
@@ -133,14 +135,11 @@ var SYSTEM_PROMPT_TOKENS = 0
 
 // GetClient returns the OpenAI client
 func (o *OpenAI) GetClient() *openai.Client {
-	if o.SupplierName == "openai" {
-		o.Client = openai.NewClient(o.ApiKey)
-	} else {
-		config := openai.DefaultConfig(o.ApiKey)
-		config.BaseURL = o.BaseUrl
-
-		o.Client = openai.NewClientWithConfig(config)
+	client, err := configuredAIClient(o.SupplierName, o.BaseUrl, o.ApiKey, 60*time.Second)
+	if err != nil {
+		return nil
 	}
+	o.Client = client
 	return o.Client
 }
 
@@ -174,6 +173,9 @@ func (o *OpenAI) RegisterWebSearchTool() openai.Tool {
 }
 
 func (o *OpenAI) HttpRequestTool(url string) string {
+	if brokerhttp.Enabled() || !outboundpolicy.Enabled() {
+		return "本地邮件生成不执行网页工具；请在独立客户研究任务中操作"
+	}
 	urlKey := public.Md5(url)
 	cachePath := CHAT_CONFIG_PATH + "/" + o.ChatId + "/temp"
 	cacheFile := cachePath + "/" + urlKey
@@ -250,6 +252,10 @@ func (o *OpenAI) SetCacheTokens(cacheKey string, tokens int) error {
 
 // 计算tokens
 func (o *OpenAI) CalculateTokens(content string, isCache bool) (int, error) {
+	// Local character estimates never fetch token vocabularies and are not bills.
+	if brokerhttp.Enabled() {
+		return len([]rune(content)), nil
+	}
 	// Implementation for calculating tokens based on the content
 	// This function should handle the logic for calculating tokens and return the count or any error encountered
 
@@ -281,6 +287,11 @@ func (o *OpenAI) CalculateTokens(content string, isCache bool) (int, error) {
 // CalculatePromptTokens calculates the number of prompt tokens based on the content length
 // It also adds the system prompt tokens to the total prompt tokens
 func (o *OpenAI) CalculatePromptTokens(content string) {
+	if brokerhttp.Enabled() {
+		o.Usage.PromptTokens = len([]rune(content)) + len([]rune(INITIAL_SYSTEM_PROMPT)) + o.AddedSystemPromptTokens
+		o.Usage.Estimated = true
+		return
+	}
 	o.Usage.PromptTokens, _ = o.CalculateTokens(content, false) // Update prompt tokens based on the content length
 	if SYSTEM_PROMPT_TOKENS == 0 {
 		SYSTEM_PROMPT_TOKENS, _ = o.CalculateTokens(INITIAL_SYSTEM_PROMPT, true)
@@ -288,7 +299,7 @@ func (o *OpenAI) CalculatePromptTokens(content string) {
 	o.Usage.PromptTokens += SYSTEM_PROMPT_TOKENS + o.AddedSystemPromptTokens // Add system prompt tokens to the total prompt tokens
 }
 
-func (o *OpenAI) WriteMessage(content string, finishReason string) {
+func (o *OpenAI) WriteMessage(content string, finishReason string) error {
 
 	userMessage := Message{
 		MessageId:     o.MessageId,
@@ -330,11 +341,12 @@ func (o *OpenAI) WriteMessage(content string, finishReason string) {
 			PromptTokens:     o.Usage.PromptTokens,
 			CompletionTokens: o.Usage.CompletionTokens,
 			TotalTokens:      o.Usage.PromptTokens + o.Usage.CompletionTokens,
+			Estimated:        o.Usage.Estimated,
 		},
 	}
 	assistantMessage.TimeConsuming = assistantMessage.EndTime - assistantMessage.CreateTime // Calculate time consuming
 
-	o.AppendMessage(userMessage, assistantMessage) // Append the messages to the chat
+	return o.AppendMessage(userMessage, assistantMessage)
 }
 
 // DataToText converts structured data to a text representation
@@ -599,16 +611,13 @@ func (o *OpenAI) GetMessages() []openai.ChatCompletionMessage {
 func (o *OpenAI) CreateChatCompletionStream(request *ghttp.Request, req openai.ChatCompletionRequest, isText bool) error {
 	stream, err := o.Client.CreateChatCompletionStream(o.Ctx, req)
 	if err != nil {
-		fmt.Println("Error creating chat completion stream:", err)
-		return err
+		return errors.New("AI 流式生成连接失败")
 	}
 
 	defer stream.Close()
-	toolCallMap := make(map[string]*openai.ToolCall)
-	toolId := ""
 	finishReason := ""
 	for {
-		if ChatStatus[o.ChatId] == false {
+		if !activeChat(o.ChatId) {
 			finishReason = "stop"
 			break
 		}
@@ -618,31 +627,18 @@ func (o *OpenAI) CreateChatCompletionStream(request *ghttp.Request, req openai.C
 			break
 		}
 		if err != nil {
-			fmt.Println("Error receiving stream:", err)
-			// return err
-			break
+			return errors.New("AI 流式响应中断，请重新运行")
 		}
-		// Check if the response contains tool calls
+		if response.Usage != nil {
+			o.Usage = ChatUsage{PromptTokens: response.Usage.PromptTokens, CompletionTokens: response.Usage.CompletionTokens, TotalTokens: response.Usage.TotalTokens}
+		}
+		if len(response.Choices) == 0 {
+			continue
+		}
 		if len(response.Choices[0].Delta.ToolCalls) > 0 {
-			for _, toolCall := range response.Choices[0].Delta.ToolCalls {
-				if toolCall.ID != "" {
-					toolId = toolCall.ID
-				}
-				if _, ok := toolCallMap[toolId]; !ok {
-					toolCallMap[toolId] = &openai.ToolCall{
-						ID:       toolCall.ID,
-						Type:     toolCall.Type,
-						Function: toolCall.Function,
-					}
-				}
-				if toolCall.Function.Name != "" {
-					toolCallMap[toolId].Function.Name = toolCall.Function.Name
-				}
-				if toolCall.Function.Arguments != "" {
-					toolCallMap[toolId].Function.Arguments += toolCall.Function.Arguments
-				}
-			}
-		} else {
+			return errors.New("邮件生成不执行模型工具请求")
+		}
+		{
 			// Set Usage.PromptTokens, CompletionTokens, and TotalTokens
 			o.Usage.CompletionTokens += len(response.Choices[0].Delta.Content)
 			o.Usage.TotalTokens += o.Usage.PromptTokens + o.Usage.CompletionTokens
@@ -678,48 +674,17 @@ func (o *OpenAI) CreateChatCompletionStream(request *ghttp.Request, req openai.C
 		}
 	}
 
-	if len(toolCallMap) > 0 {
-		// If there are tool calls, write them to the response
-		for _, toolCall := range toolCallMap {
-			if toolCall.Function.Name == TOOL_NAME_HTTP_REQUEST {
-				var params WebSearchParams
-				if err := json.Unmarshal([]byte(toolCall.Function.Arguments), &params); err != nil {
-					return fmt.Errorf("failed to unmarshal tool call arguments: %v, %s", err, toolCall.Function.Arguments)
-				}
-
-				o.WriteEvent(request, "\n\n<tool>Requesting URL: "+params.Url, isText, false)
-				// Call the HTTP request tool with the URL from the tool call
-				responseContent := o.HttpRequestTool(params.Url)
-				o.WriteEvent(request, " complete</tool>\n\n", isText, false)
-
-				assistantMessage := openai.ChatCompletionMessage{
-					Role:    openai.ChatMessageRoleAssistant,
-					Content: "",
-					ToolCalls: []openai.ToolCall{
-						{
-							ID:       toolCall.ID,
-							Type:     toolCall.Type,
-							Function: toolCall.Function, // Use the function from the tool call
-						},
-					},
-				}
-
-				toolMessage := openai.ChatCompletionMessage{
-					Role:       openai.ChatMessageRoleTool,
-					Content:    responseContent,
-					ToolCallID: toolCall.ID,
-				}
-				req.Messages = append(req.Messages, assistantMessage, toolMessage)
-
-			}
-		}
-		// Recursively call the function to handle tool calls
-		return o.CreateChatCompletionStream(request, req, isText)
+	if finishReason == "" {
+		return errors.New("AI 流式响应未完整结束")
 	}
 
 	// Ensure the response is properly closed
-	o.WriteHtml()                           // Write HTML content if the chat has ended
-	o.WriteMessage(o.Content, finishReason) // Write the final message to the chat
+	if err := o.WriteHtml(); err != nil {
+		return err
+	}
+	if err := o.WriteMessage(o.Content, finishReason); err != nil {
+		return err
+	}
 	o.WriteEvent(request, "", isText, true) // Write final event to indicate completion
 
 	return nil
@@ -733,23 +698,27 @@ func (o *OpenAI) Chat(content string, isText bool) error {
 		return errors.New("request context is nil")
 	}
 
-	if o.Client == nil {
-		o.GetClient()
-	}
-
-	tools := []openai.Tool{
-		o.RegisterWebSearchTool(), // Register the web search tool for HTTP requests
+	if o.Client == nil && o.GetClient() == nil {
+		return errors.New("AI 连接配置不可用")
 	}
 
 	o.UserContent = content // Set the user content to the provided content
 
 	req := openai.ChatCompletionRequest{
-		Model:               o.ModelId,
-		MaxCompletionTokens: o.MaxTokens,
-		Messages:            o.GetMessages(), // Get the messages for the chat
-		Temperature:         0.6,             // Set temperature for the chat completion
-		Stream:              true,
-		Tools:               tools, // Add the registered tools to the request
+		Model:       o.ModelId,
+		Messages:    o.GetMessages(), // Get the messages for the chat
+		Temperature: 0.6,             // Set temperature for the chat completion
+		Stream:      true,
+		ToolChoice:  "none",
+	}
+	maxOutput := o.MaxTokens
+	if maxOutput < 1 || maxOutput > 8192 {
+		maxOutput = 8192
+	}
+	if canonicalSupplier(o.SupplierName) == "openai" {
+		req.MaxCompletionTokens = maxOutput
+	} else {
+		req.MaxTokens = maxOutput
 	}
 	o.MessageId = GetUUID()
 
@@ -823,24 +792,21 @@ func (o *OpenAI) ReplaceHtml() {
 }
 
 // WriteHtml writes the HTML content to a file if it exists
-func (o *OpenAI) WriteHtml() {
+func (o *OpenAI) WriteHtml() error {
 	// if o.IsModify {
 	// 	o.ReplaceHtml() // Replace HTML content if modifying
 	// 	return
 	// }
 	if o.HtmlContent != "" {
-		filename := CHAT_CONFIG_PATH + "/" + o.ChatId + "/code.html"
 		o.HtmlContent = strings.Trim(o.HtmlContent, "`")
 		if strings.HasPrefix(o.HtmlContent, "html") {
 			o.HtmlContent = o.HtmlContent[4:] // Remove the "html" prefix if present
 		}
 		o.HtmlContent = strings.TrimSpace(o.HtmlContent) // Trim leading and trailing whitespace
 		o.HtmlContent = strings.Trim(o.HtmlContent, "`")
-		os.WriteFile(filename, []byte(o.HtmlContent), os.ModePerm)
-		g.DB().Model("email_templates").Where("chat_id", o.ChatId).Update(g.Map{
-			"content": o.HtmlContent, // Update the HTML content in the database
-		})
+		return ModifyHtml(o.ChatId, o.HtmlContent)
 	}
+	return nil
 }
 
 func (o *OpenAI) ReadMessages() []Message {
@@ -869,26 +835,21 @@ func (o *OpenAI) ReadMessages() []Message {
 // SaveMessages saves the messages to a file
 // It creates a directory for the chat if it does not exist and writes the messages to a JSON file
 func (o *OpenAI) SaveMessages(messages []Message) error {
-	messageFile := CHAT_CONFIG_PATH + "/" + o.ChatId + "/message.json"
 	updatedContent, err := json.Marshal(messages)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(messageFile, updatedContent, os.ModePerm)
+	return writeDraftFile(o.ChatId, "message.json", updatedContent)
 }
 
-func (o *OpenAI) AppendMessage(message ...Message) {
+func (o *OpenAI) AppendMessage(message ...Message) error {
 	messages := o.ReadMessages() // Read existing messages from the file
 
 	// Append the new message to the existing messages
 	messages = append(messages, message...)
 
 	// Save the updated messages back to the file
-	err := o.SaveMessages(messages)
-	if err != nil {
-		fmt.Println("Failed to save messages: ", err) // Log error if saving messages fails
-		return
-	}
+	return o.SaveMessages(messages)
 }
 
 // SetHtmlContent sets the HTML content and reasoning for the OpenAI chat

@@ -37,7 +37,8 @@
 			<li>
 				使用正式搜索计划：由业主配置 Brave
 				服务并确认结果持久存储权利。未配置或未确认时不得把外部结果存成客户资料；API
-				密钥不会进入本页。
+				密钥不会进入本页。请到<router-link to="/settings/ai-model">AI 与搜索服务设置</router-link
+				>配置；保存后点击刷新状态。
 			</li>
 			<li>
 				手工提供公司与官网：在<router-link to="/outreach/companies">候选公司</router-link

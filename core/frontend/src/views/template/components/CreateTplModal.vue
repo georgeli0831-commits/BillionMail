@@ -8,7 +8,9 @@
 		segmented
 		class="w-110"
 		title="">
-		<div class="wrapper">
+		<div
+			class="wrapper"
+			:style="localFunctional ? { height: 'auto', minHeight: '153px' } : undefined">
 			<div class="creation-methods">
 				<div
 					v-for="(item, index) in computedMethodsList"
@@ -18,7 +20,23 @@
 					<span class="item-label">{{ $t('market.template.types.' + item.toLowerCase()) }}</span>
 				</div>
 			</div>
-			<div :class="['url-source', { hidden: choosedMethod !== 'AI' }]">
+			<div v-if="localFunctional" class="desc">
+				<n-checkbox v-model:checked="localDraft" :disabled="creating"
+					>仅本地草稿 / 无需发信域名</n-checkbox
+				>
+				<p v-if="useLocalDraft">
+					只保存草稿，发信未开通。AI 使用内部草稿空间，不创建发信域名或查询发信 DNS。
+					<span v-if="!aiConfigurationStatus"
+						>模型尚未配置，可先建空草稿；实际生成前需<n-button
+							text
+							type="primary"
+							@click="jumpToAiSettings"
+							>配置 AI 模型</n-button
+						>。</span
+					>
+				</p>
+			</div>
+			<div :class="['url-source', { hidden: choosedMethod !== 'AI' || useLocalDraft }]">
 				<span class="label">{{ $t('template.createTpl.sourceUrl') }}</span>
 				<n-select
 					v-model:value="sourceDomain"
@@ -30,7 +48,10 @@
 					:render-label="renderLabel">
 				</n-select>
 			</div>
-			<div v-if="noticeShowFlag == 'normal'" class="desc">
+			<div v-if="noticeShowFlag == 'local-draft'" class="desc">
+				可直接创建 AI 草稿；生成会消耗所选模型的 token 额度。
+			</div>
+			<div v-else-if="noticeShowFlag == 'normal'" class="desc">
 				{{ $t('template.createTpl.useAiTools') }}
 			</div>
 			<div v-else-if="noticeShowFlag == 'domain-list-empty'">
@@ -69,14 +90,21 @@
 					v-if="choosedMethod == 'AI'"
 					type="primary"
 					:disabled="
-						canNotUse || ['domain-list-empty', 'ai-configuration-invalid'].includes(noticeShowFlag)
+						creating ||
+						canNotUse ||
+						['domain-list-empty', 'ai-configuration-invalid'].includes(noticeShowFlag)
 					"
 					@click="createTemplate"
 					>{{ $t('template.createTpl.create') }}</n-button
 				>
-				<n-button v-else type="primary" @click="createTemplate">{{
-					$t('template.createTpl.create')
-				}}</n-button>
+				<n-button
+					v-else
+					type="primary"
+					:loading="creating"
+					:disabled="creating"
+					@click="createTemplate"
+					>{{ $t('template.createTpl.create') }}</n-button
+				>
 			</div>
 		</template>
 	</n-modal>
@@ -84,6 +112,7 @@
 
 <script setup lang="tsx">
 import { instance } from '@/api'
+import { getVersionInfo } from '@/api/modules/settings'
 import { createAiTemplate } from '../pages/AITemplate/controller'
 import { useGlobalStore } from '@/store'
 import { checkAiConfiguration, initAiConfiguration } from '@/api/modules/domain'
@@ -110,6 +139,11 @@ const show = ref(false)
 const emits = defineEmits(['confirmType', 'hasCreateTpl'])
 const domainList = ref<any>([])
 const aiConfigurationStatus = ref(false)
+const localFunctional = ref(false),
+	localDraft = ref(false),
+	creating = ref(false)
+const useLocalDraft = computed(() => localFunctional.value && localDraft.value)
+const LOCAL_DRAFT_SPACE = 'draft.local.invalid'
 
 const computedMethodsList = computed(() => {
 	if (props.onlyAi) {
@@ -123,6 +157,8 @@ const computedMethodsList = computed(() => {
  * @description Calculate the display of prompt information based on AI configuration, domain name list and other information
  */
 const noticeShowFlag = computed(() => {
+	if (choosedMethod.value !== 'AI') return 'normal'
+	if (useLocalDraft.value) return 'local-draft'
 	if (domainListHasBrandInfo.value.length == 0) {
 		return 'domain-list-empty'
 	}
@@ -150,7 +186,11 @@ const domainListHasBrandInfo = computed(() => {
  * @description Whether the button can be used
  */
 const canNotUse = computed(() => {
-	if (choosedMethod.value == 'AI' && domainListHasBrandInfo.value.length == 0) {
+	if (
+		choosedMethod.value == 'AI' &&
+		!useLocalDraft.value &&
+		domainListHasBrandInfo.value.length == 0
+	) {
 		return true
 	}
 	return false
@@ -160,14 +200,27 @@ const canNotUse = computed(() => {
  * @description open modal
  */
 async function open() {
-	const res = await checkAiConfiguration()
-	if (isObject<{ is_configured: boolean }>(res)) {
-		aiConfigurationStatus.value = res.is_configured
+	localFunctional.value = false
+	localDraft.value = false
+	aiConfigurationStatus.value = false
+	try {
+		localFunctional.value = (await getVersionInfo()).local_functional_ai === true
+	} catch {
+		/* Missing capability never bypasses the legacy domain requirement. */
 	}
-	await getDomainList()
-
-	if (globalStore.domainSource) {
-		globalStore.domainSource = sourceDomain.value
+	localDraft.value = localFunctional.value
+	try {
+		const res = await checkAiConfiguration()
+		if (isObject<{ is_configured: boolean }>(res))
+			aiConfigurationStatus.value = res.is_configured === true
+	} catch {
+		/* HTML/drag drafts remain available; AI honestly stays unconfigured. */
+	}
+	try {
+		await getDomainList()
+	} catch {
+		domainList.value = []
+		sourceDomain.value = ''
 	}
 	show.value = true
 }
@@ -183,27 +236,39 @@ function close() {
  * @description jump
  */
 async function createTemplate() {
-	if (choosedMethod.value == 'AI') {
-		if (noticeShowFlag.value == 'invalid-brand-domain') {
-			const currentDomain = domainList.value.find((item: any) => item.domain === sourceDomain.value)
-			try {
-				await initAiConfiguration({
-					domain: sourceDomain.value,
-					urls: currentDomain.urls,
-				})
-				updateHasBrandInfo(sourceDomain.value, 1)
-			} catch (error) {
-				Message.error(t('template.createTpl.notices.initializationFailed'))
-				console.warn(error)
+	if (creating.value) return
+	if (
+		choosedMethod.value === 'AI' &&
+		(canNotUse.value ||
+			['domain-list-empty', 'ai-configuration-invalid'].includes(noticeShowFlag.value))
+	)
+		return
+	creating.value = true
+	try {
+		if (choosedMethod.value === 'AI') {
+			if (!useLocalDraft.value && noticeShowFlag.value === 'invalid-brand-domain') {
+				const currentDomain = domainList.value.find(
+					(item: MailDomain) => item.domain === sourceDomain.value
+				)
+				try {
+					await initAiConfiguration({ domain: sourceDomain.value, urls: currentDomain.urls })
+					updateHasBrandInfo(sourceDomain.value, 1)
+				} catch {
+					Message.error(t('template.createTpl.notices.initializationFailed'))
+					return
+				}
 			}
+			const space = useLocalDraft.value ? LOCAL_DRAFT_SPACE : sourceDomain.value
+			const chatId = await createAiTemplate(space)
+			if (chatId) {
+				if (!useLocalDraft.value) globalStore.domainSource = sourceDomain.value
+				router.push({ name: 'ai-template', params: { chatId } })
+			}
+		} else {
+			emits('confirmType', choosedMethod.value)
 		}
-		const chatId = await createAiTemplate(sourceDomain.value)
-		if (chatId) {
-			globalStore.domainSource = sourceDomain.value
-			router.push({ name: 'ai-template', params: { chatId } })
-		}
-	} else {
-		emits('confirmType', choosedMethod.value)
+	} finally {
+		creating.value = false
 	}
 }
 

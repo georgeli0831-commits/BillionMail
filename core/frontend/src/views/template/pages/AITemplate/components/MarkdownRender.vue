@@ -49,7 +49,7 @@ const languageTit = ref('')
 const codeHtml = ref('')
 
 const md = markdownit({
-	html: true,
+	html: false,
 	linkify: true,
 	typographer: true,
 	langPrefix: 'language-',

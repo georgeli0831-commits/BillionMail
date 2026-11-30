@@ -57,8 +57,9 @@ func TestCatalogMatchesActualBoundRoutes(t *testing.T) {
 					bound[endpoint] = struct{}{}
 				}
 				// Approved API request metadata declares 204 legacy endpoints plus
-				// the two permanent U2 methods; BM1 adds exactly send_many.
-				wantCount := 206
+				// the two permanent U2 methods and four protected local AI operations;
+				// BM1 adds exactly send_many.
+				wantCount := baselineAPIEndpointCount
 				if bm1 {
 					wantCount++
 				}
@@ -104,6 +105,7 @@ func assertBaselineControllers(t *testing.T, controllers []interface{}, bm1, u1 
 
 func assertPolicyClassification(t *testing.T, catalog authz.Catalog, bm1, bm4 bool) {
 	t.Helper()
+	assertLocalAIProtectedRoutes(t, catalog)
 	wantReadonly := []authz.Endpoint{
 		{Method: "GET", Path: "/api/batch_mail/task/overview"},
 		{Method: "GET", Path: "/api/batch_mail/task/send_count"},

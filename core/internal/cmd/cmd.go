@@ -4,6 +4,7 @@ import (
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/controller/campaign"
 	"billionmail-core/internal/controller/middleware"
+	"billionmail-core/internal/service/brokerhttp"
 	"billionmail-core/internal/service/database_initialization"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/middlewares"
@@ -204,6 +205,10 @@ var (
 			// Bind Server Hooks
 			s.BindHookHandlerByMap("/*", map[ghttp.HookName]ghttp.HandlerFunc{
 				ghttp.HookBeforeServe: func(r *ghttp.Request) {
+					if brokerhttp.Enabled() && !brokerhttp.LocalOrigin(r.Host, r.Header.Get("Origin")) {
+						r.Response.WriteStatusExit(http.StatusForbidden)
+						return
+					}
 					// Public unsubscribe pages never cache a recipient-bearing URL or leak its referrer.
 					if r.URL.Path == "/unsubscribe.html" || r.URL.Path == "/unsubscribe_new.html" || r.URL.Path == "/unsubscribe_success.html" {
 						r.Response.Header().Set("Cache-Control", "no-store")
@@ -298,6 +303,16 @@ var (
 
 				// Add JWT middleware
 				group.Middleware(rbac2.JWT().JWTAuthMiddleware)
+				group.Middleware(func(r *ghttp.Request) {
+					if brokerhttp.Enabled() && strings.HasPrefix(r.URL.Path, "/api/askai/") {
+						principal := authz.Principal{Channel: "ui", AccountID: r.GetCtxVar("accountId").Int64()}
+						if authz.Authorize(r.Context(), g.DB(), principal, authz.LocalAIManage) != nil {
+							r.Response.WriteStatusExit(http.StatusForbidden)
+							return
+						}
+					}
+					r.Middleware.Next()
+				})
 
 				// Add RBAC middleware
 				group.Middleware(middlewares.NewRBACMiddleware(apiCatalog).PermissionCheck)

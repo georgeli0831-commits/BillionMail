@@ -1,6 +1,7 @@
 package sourcingweb
 
 import (
+	"billionmail-core/internal/service/brokerhttp"
 	"bytes"
 	"context"
 	"io"
@@ -25,7 +26,11 @@ func NewAPIClient(baseURL string, timeout time.Duration) (*http.Client, error) {
 	}
 	dialer := &net.Dialer{Timeout: 3 * time.Second, KeepAlive: -1}
 	f := newFetcher(Options{}, net.DefaultResolver, dialer.DialContext, nil)
-	return apiClient(u, timeout, f.client.Transport), nil
+	transport, err := brokerhttp.Transport("ai", f.client.Transport)
+	if err != nil {
+		return nil, err
+	}
+	return apiClient(u, timeout, transport), nil
 }
 
 func apiClient(base *url.URL, timeout time.Duration, transport http.RoundTripper) *http.Client {

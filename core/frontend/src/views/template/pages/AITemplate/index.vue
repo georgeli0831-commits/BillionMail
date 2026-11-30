@@ -2,8 +2,10 @@
 	<div class="wrapper">
 		<div class="page-tit">
 			<span class="tit-content">{{ $t('template.ai.title') }}</span>
+			<n-tag type="warning">仅草稿，发信未开通</n-tag>
 		</div>
 
+		<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
 		<div class="ai-container">
 			<div class="chat-area">
 				<!-- <div class="model-select">
@@ -105,11 +107,12 @@
 							<div class="flex justify-start gap-10px">
 								<div class="w-160px">
 									<n-select
-										v-model:value="currentModelTitle"
-										:options="modelList"
+										:value="currentModelKey"
+										:disabled="isChat"
+										:options="modelOptions"
 										:consistent-menu-width="false"
-										label-field="title"
-										value-field="title"
+										label-field="label"
+										value-field="value"
 										@update:value="changeModel">
 									</n-select>
 								</div>
@@ -127,6 +130,7 @@
 									</n-input-number>
 								</div>
 							</div>
+							<span class="text-secondary">生成会消耗模型 token 额度；仅保存邮件草稿。</span>
 							<div class="send-btn">
 								<!-- <i
                                 class="i-icon-park-twotone:new-picture text-8 text-[var(--color-primary-1)] hover-text-[var(--color-primary-hover-1)]"></i> -->
@@ -174,18 +178,20 @@
 							<n-button
 								style="width: 134px"
 								type="primary"
-								:disabled="!previewCode"
-								@click="goToSendEmail">
+								:disabled="!previewCode || isChat || saving"
+								:loading="saving"
+								@click="saveMailDraft">
 								<template #icon>
-									<i class="i-mingcute:mail-send-fill"></i>
+									<i class="i-mingcute:save-2-line"></i>
 								</template>
-								{{ $t('template.ai.send') }}
+								保存邮件草稿
 							</n-button>
 						</div>
 						<n-scrollbar style="height: calc(100% - 40px)">
-							<div v-if="previewStatus == 'view' && isChat" v-html="previewCode"></div>
 							<iframe
-								v-else-if="previewStatus == 'view' && !isChat"
+								v-if="previewStatus == 'view'"
+								sandbox=""
+								referrerpolicy="no-referrer"
 								:srcdoc="previewCode"
 								frameborder="0"
 								class="w-100%"
@@ -205,7 +211,7 @@
 </template>
 
 <script setup lang="ts">
-import { useGlobalStore } from '@/store'
+import { Message } from '@/utils'
 import {
 	initialTemplateInfo,
 	sendChat,
@@ -213,6 +219,7 @@ import {
 	getHtmlTemplateContent,
 	saveCodeChange,
 	stopChat,
+	disposeChat,
 	removeSignCode,
 	getContentFromTitleTags,
 } from './controller'
@@ -220,8 +227,6 @@ import MarkdownRender from './components/MarkdownRender.vue'
 import { useTemplateStore } from './store'
 import { TemplateStore } from './dto'
 import BtEditor from '@/components/base/bt-editor/index.vue'
-const globalStore = useGlobalStore()
-const router = useRouter()
 const store = useTemplateStore()
 provide<TemplateStore>('modelStore', store)
 const {
@@ -234,6 +239,7 @@ const {
 	currentChatRecordKey,
 	currentModel,
 	isChat,
+	error,
 	chatScrollRef,
 	scrollWrapperRef,
 	scrollable,
@@ -246,20 +252,34 @@ const {
 const route = useRoute()
 
 const previewStatus = ref('view')
+const saving = ref(false)
+const modelKey = (item: { supplierName: string; modelId: string }) =>
+	JSON.stringify([item.supplierName, item.modelId])
+const currentModelKey = computed(() => modelKey(currentModel.value))
+const modelOptions = computed(() =>
+	modelList.value.map(item => ({
+		label: `${item.supplierName} · ${item.title || item.modelId}`,
+		value: modelKey(item),
+	}))
+)
 
 chatId.value = route.params.chatId as string
 
 /**
  * @description Handle model select
  */
-function changeModel(_: string, options: any) {
-	currentModel.value = options
+function changeModel(value: string) {
+	const selected = modelList.value.find(item => modelKey(item) === value)
+	if (selected) {
+		currentModel.value = selected
+		currentModelTitle.value = selected.title
+	}
 }
 
 /**
  * @description Get html template code content
  */
-getHtmlTemplateContent(store)
+getHtmlTemplateContent(store).catch(() => {})
 
 /**
  * @description Initial chatInfo and modelList
@@ -317,19 +337,18 @@ function handleScroll(event: WheelEvent) {
 	}
 }
 
-/**
- * @description Go to send email
- */
-async function goToSendEmail() {
-	await saveCodeChange(store)
-	globalStore.temp_subject = previewTit.value
-	router.push({
-		path: '/market/task/edit',
-		query: {
-			chat_id: chatInfo.value.chatId,
-		},
-	})
+/** Save the existing email template/chat draft without opening a send task. */
+async function saveMailDraft() {
+	if (saving.value || isChat.value) return
+	saving.value = true
+	try {
+		if (await saveCodeChange(store)) Message.success('邮件草稿已保存；发信未开通。')
+	} finally {
+		saving.value = false
+	}
 }
+
+onUnmounted(() => disposeChat(store))
 
 onMounted(() => {
 	scrollWrapperHeightChange()

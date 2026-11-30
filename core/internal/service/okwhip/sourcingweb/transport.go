@@ -1,6 +1,7 @@
 package sourcingweb
 
 import (
+	"billionmail-core/internal/service/brokerhttp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -44,7 +45,21 @@ func newFetcher(o Options, resolver ipResolver, dial dialContext, roots *x509.Ce
 		// Dial the checked literal, never the hostname: no second DNS lookup.
 		return dial(ctx, "tcp", net.JoinHostPort(addresses[0].String(), "443"))
 	}
-	return &Fetcher{options: o, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, sem: make(chan struct{}, o.MaxConcurrent), robots: map[string]*robotsEntry{}, next: map[string]time.Time{}}
+	var selected http.RoundTripper = transport
+	if brokerhttp.Enabled() {
+		var err error
+		selected, err = brokerhttp.Transport("web", transport)
+		if err != nil {
+			selected = unavailableWebTransport{}
+		}
+	}
+	return &Fetcher{options: o, client: &http.Client{Transport: selected, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, sem: make(chan struct{}, o.MaxConcurrent), robots: map[string]*robotsEntry{}, next: map[string]time.Time{}}
+}
+
+type unavailableWebTransport struct{}
+
+func (unavailableWebTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, ErrUnavailable
 }
 
 func (f *Fetcher) waitDomain(ctx context.Context, u *url.URL) error {
