@@ -1,0 +1,478 @@
+{
+  "status": "PASS",
+  "scope": "representative actual application-schema logical restore; not full application recovery",
+  "run_id": "0658dc1be1db",
+  "image": {
+    "reference": "postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "id": "sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8",
+    "os": "linux",
+    "architecture": "amd64"
+  },
+  "source_container": {
+    "id": "fb80a6371c62ecf8596f1c854a3b9a89a0f0f0c82a35b1f9ee5c603f6405a233",
+    "name": "okw-pg-backup-0658dc1be1db-source",
+    "network_mode": "none",
+    "read_only_root": true,
+    "port_bindings": {},
+    "cap_add": [
+      "CAP_CHOWN",
+      "CAP_DAC_OVERRIDE",
+      "CAP_FOWNER",
+      "CAP_SETGID",
+      "CAP_SETUID"
+    ],
+    "cap_drop": [
+      "ALL"
+    ],
+    "tmpfs": {
+      "/tmp": "rw,noexec,nosuid,size=128m,mode=1777",
+      "/var/lib/postgresql/data": "rw,noexec,nosuid,size=256m,mode=0700",
+      "/var/run/postgresql": "rw,noexec,nosuid,size=8m,mode=0775"
+    },
+    "listen_addresses": ""
+  },
+  "target_container": {
+    "id": "0112558f5c7b188470a70ad11bbadecf4a47731b066b4ae7327a149ef4b43bd8",
+    "name": "okw-pg-backup-0658dc1be1db-target",
+    "network_mode": "none",
+    "read_only_root": true,
+    "port_bindings": {},
+    "cap_add": [
+      "CAP_CHOWN",
+      "CAP_DAC_OVERRIDE",
+      "CAP_FOWNER",
+      "CAP_SETGID",
+      "CAP_SETUID"
+    ],
+    "cap_drop": [
+      "ALL"
+    ],
+    "tmpfs": {
+      "/tmp": "rw,noexec,nosuid,size=128m,mode=1777",
+      "/var/lib/postgresql/data": "rw,noexec,nosuid,size=256m,mode=0700",
+      "/var/run/postgresql": "rw,noexec,nosuid,size=8m,mode=0775"
+    },
+    "listen_addresses": ""
+  },
+  "versions": {
+    "postgres": "postgres (PostgreSQL) 17.12",
+    "pg_dump": "pg_dump (PostgreSQL) 17.12",
+    "pg_restore": "pg_restore (PostgreSQL) 17.12",
+    "psql": "psql (PostgreSQL) 17.12"
+  },
+  "server_version_num": 170012,
+  "schema_source_sha256": {
+    "core/internal/service/database_initialization/batch_mail.go": "dcf2536e06fb120f8789f6ed40527c6ac7de3288ac6b4191ad5f6694d85d9492",
+    "core/internal/service/okwhip/sourcing/schema.go": "a9d3fa1c74a4e796636891ef8f5d45ff3feeb61409e4e82850637b030d5efda9"
+  },
+  "covered_tables": [
+    "bm_contact_groups",
+    "bm_contacts",
+    "email_templates",
+    "okwhip_sourcing_strategies",
+    "okwhip_sourcing_strategy_versions",
+    "okwhip_sourcing_companies",
+    "okwhip_sourcing_imports",
+    "okwhip_sourcing_evidence",
+    "okwhip_sourcing_contacts",
+    "okwhip_sourcing_merge_suggestions",
+    "okwhip_sourcing_prospects",
+    "okwhip_sourcing_audit"
+  ],
+  "before": {
+    "tables": {
+      "bm_contact_groups": {
+        "rows": 2,
+        "ordered_full_row_sha256": "28c4f229dcffb0ea2f76e244d16284af7f738cdd319b0be29b7a94cc4c8a48e4"
+      },
+      "bm_contacts": {
+        "rows": 2,
+        "ordered_full_row_sha256": "ba2c7ebd3714e4906e19dbfa630aac6b9db6250176171a394f627d91abc8177c"
+      },
+      "email_templates": {
+        "rows": 2,
+        "ordered_full_row_sha256": "79aee52768e1a2d3cad7743063f76999dc6a80741803f3072d01f932c03cebee"
+      },
+      "okwhip_sourcing_strategies": {
+        "rows": 2,
+        "ordered_full_row_sha256": "182556a8af5f91a1924a62df44b6a441384a3519ff220f5880a391aa8bba258e"
+      },
+      "okwhip_sourcing_strategy_versions": {
+        "rows": 2,
+        "ordered_full_row_sha256": "54dd7b72ae32bac93f5305d2d5a274234d03154e5df968f9bb4b4e7389324c7e"
+      },
+      "okwhip_sourcing_companies": {
+        "rows": 2,
+        "ordered_full_row_sha256": "6b4fc320518a2070bcb3e6c04d3782376c3be13d4c9c3b41ad12a31098543183"
+      },
+      "okwhip_sourcing_imports": {
+        "rows": 2,
+        "ordered_full_row_sha256": "c226130f302ede1dc2ec277c6fbd0e20c1595f8d53127e38eda52b9a216cd85a"
+      },
+      "okwhip_sourcing_evidence": {
+        "rows": 2,
+        "ordered_full_row_sha256": "b267d7853a293598195820c8f7c490cf8ed15a61f0d40f5d037f57672e263e03"
+      },
+      "okwhip_sourcing_contacts": {
+        "rows": 2,
+        "ordered_full_row_sha256": "91404186730665dd84f790de9a88dc95b64cb499fbfa66c5a644dcaf70df69d8"
+      },
+      "okwhip_sourcing_merge_suggestions": {
+        "rows": 1,
+        "ordered_full_row_sha256": "28b3322949dab0ddf74d0403b1a0f409c4a104c86c76666aa96218ae7736d893"
+      },
+      "okwhip_sourcing_prospects": {
+        "rows": 1,
+        "ordered_full_row_sha256": "ab3929bf49c70a50e008fbe37a69ff2f5f55ae317e590b9655840fc34c1dd686"
+      },
+      "okwhip_sourcing_audit": {
+        "rows": 2,
+        "ordered_full_row_sha256": "48d7e94da7224bac2b7bc4423daff4e5fbc0b355e038a77a69e73e3c7de887ba"
+      }
+    },
+    "catalogs": {
+      "columns": {
+        "entries": 127,
+        "sha256": "680e73a15c0fc36367c5a162c1346d007bd500ec534e2367364b1117b54ea3b6"
+      },
+      "constraints": {
+        "entries": 31,
+        "sha256": "96538afe2c2e1f66be18c53293ae16c016005df921d9c4c9e99ccbd35cf0c774"
+      },
+      "indexes": {
+        "entries": 25,
+        "sha256": "b5e3a417219273c6a68b49f15fd0ccb271073b0c28914c4c4f96f2c09d348875"
+      },
+      "sequence_properties": {
+        "entries": 12,
+        "sha256": "45f6fd86f8c0cd625a1b50e72eaaf7e50517c903b9009af1b05b3a6470bed155"
+      }
+    },
+    "sequences": {
+      "bm_contact_groups": {
+        "owned_sequence": "public.bm_contact_groups_id_seq",
+        "last_value": 41,
+        "is_called": true
+      },
+      "bm_contacts": {
+        "owned_sequence": "public.bm_contacts_id_seq",
+        "last_value": 42,
+        "is_called": true
+      },
+      "email_templates": {
+        "owned_sequence": "public.email_templates_id_seq",
+        "last_value": 43,
+        "is_called": true
+      },
+      "okwhip_sourcing_strategies": {
+        "owned_sequence": "public.okwhip_sourcing_strategies_id_seq",
+        "last_value": 44,
+        "is_called": true
+      },
+      "okwhip_sourcing_strategy_versions": {
+        "owned_sequence": "public.okwhip_sourcing_strategy_versions_id_seq",
+        "last_value": 45,
+        "is_called": true
+      },
+      "okwhip_sourcing_companies": {
+        "owned_sequence": "public.okwhip_sourcing_companies_id_seq",
+        "last_value": 46,
+        "is_called": true
+      },
+      "okwhip_sourcing_imports": {
+        "owned_sequence": "public.okwhip_sourcing_imports_id_seq",
+        "last_value": 47,
+        "is_called": true
+      },
+      "okwhip_sourcing_evidence": {
+        "owned_sequence": "public.okwhip_sourcing_evidence_id_seq",
+        "last_value": 48,
+        "is_called": true
+      },
+      "okwhip_sourcing_contacts": {
+        "owned_sequence": "public.okwhip_sourcing_contacts_id_seq",
+        "last_value": 49,
+        "is_called": true
+      },
+      "okwhip_sourcing_merge_suggestions": {
+        "owned_sequence": "public.okwhip_sourcing_merge_suggestions_id_seq",
+        "last_value": 50,
+        "is_called": true
+      },
+      "okwhip_sourcing_prospects": {
+        "owned_sequence": "public.okwhip_sourcing_prospects_id_seq",
+        "last_value": 51,
+        "is_called": true
+      },
+      "okwhip_sourcing_audit": {
+        "owned_sequence": "public.okwhip_sourcing_audit_id_seq",
+        "last_value": 52,
+        "is_called": true
+      }
+    },
+    "utf8_non_ascii_rows": 16,
+    "database_encoding": "UTF8"
+  },
+  "backup": {
+    "format": "PostgreSQL custom",
+    "bytes": 45477,
+    "sha256": "aa2c018a81b326be9fd5835dfbaac0b66a13073d7e0e91b8179f7b2233cc427c",
+    "mode": "0600"
+  },
+  "archive_toc": {
+    "sha256": "db783bb24138c9057a61ee644fafcc0716fa91d6d258a912a0b756d1629ef4fb",
+    "lines": 122
+  },
+  "after": {
+    "tables": {
+      "bm_contact_groups": {
+        "rows": 2,
+        "ordered_full_row_sha256": "28c4f229dcffb0ea2f76e244d16284af7f738cdd319b0be29b7a94cc4c8a48e4"
+      },
+      "bm_contacts": {
+        "rows": 2,
+        "ordered_full_row_sha256": "ba2c7ebd3714e4906e19dbfa630aac6b9db6250176171a394f627d91abc8177c"
+      },
+      "email_templates": {
+        "rows": 2,
+        "ordered_full_row_sha256": "79aee52768e1a2d3cad7743063f76999dc6a80741803f3072d01f932c03cebee"
+      },
+      "okwhip_sourcing_strategies": {
+        "rows": 2,
+        "ordered_full_row_sha256": "182556a8af5f91a1924a62df44b6a441384a3519ff220f5880a391aa8bba258e"
+      },
+      "okwhip_sourcing_strategy_versions": {
+        "rows": 2,
+        "ordered_full_row_sha256": "54dd7b72ae32bac93f5305d2d5a274234d03154e5df968f9bb4b4e7389324c7e"
+      },
+      "okwhip_sourcing_companies": {
+        "rows": 2,
+        "ordered_full_row_sha256": "6b4fc320518a2070bcb3e6c04d3782376c3be13d4c9c3b41ad12a31098543183"
+      },
+      "okwhip_sourcing_imports": {
+        "rows": 2,
+        "ordered_full_row_sha256": "c226130f302ede1dc2ec277c6fbd0e20c1595f8d53127e38eda52b9a216cd85a"
+      },
+      "okwhip_sourcing_evidence": {
+        "rows": 2,
+        "ordered_full_row_sha256": "b267d7853a293598195820c8f7c490cf8ed15a61f0d40f5d037f57672e263e03"
+      },
+      "okwhip_sourcing_contacts": {
+        "rows": 2,
+        "ordered_full_row_sha256": "91404186730665dd84f790de9a88dc95b64cb499fbfa66c5a644dcaf70df69d8"
+      },
+      "okwhip_sourcing_merge_suggestions": {
+        "rows": 1,
+        "ordered_full_row_sha256": "28b3322949dab0ddf74d0403b1a0f409c4a104c86c76666aa96218ae7736d893"
+      },
+      "okwhip_sourcing_prospects": {
+        "rows": 1,
+        "ordered_full_row_sha256": "ab3929bf49c70a50e008fbe37a69ff2f5f55ae317e590b9655840fc34c1dd686"
+      },
+      "okwhip_sourcing_audit": {
+        "rows": 2,
+        "ordered_full_row_sha256": "48d7e94da7224bac2b7bc4423daff4e5fbc0b355e038a77a69e73e3c7de887ba"
+      }
+    },
+    "catalogs": {
+      "columns": {
+        "entries": 127,
+        "sha256": "680e73a15c0fc36367c5a162c1346d007bd500ec534e2367364b1117b54ea3b6"
+      },
+      "constraints": {
+        "entries": 31,
+        "sha256": "96538afe2c2e1f66be18c53293ae16c016005df921d9c4c9e99ccbd35cf0c774"
+      },
+      "indexes": {
+        "entries": 25,
+        "sha256": "b5e3a417219273c6a68b49f15fd0ccb271073b0c28914c4c4f96f2c09d348875"
+      },
+      "sequence_properties": {
+        "entries": 12,
+        "sha256": "45f6fd86f8c0cd625a1b50e72eaaf7e50517c903b9009af1b05b3a6470bed155"
+      }
+    },
+    "sequences": {
+      "bm_contact_groups": {
+        "owned_sequence": "public.bm_contact_groups_id_seq",
+        "last_value": 41,
+        "is_called": true
+      },
+      "bm_contacts": {
+        "owned_sequence": "public.bm_contacts_id_seq",
+        "last_value": 42,
+        "is_called": true
+      },
+      "email_templates": {
+        "owned_sequence": "public.email_templates_id_seq",
+        "last_value": 43,
+        "is_called": true
+      },
+      "okwhip_sourcing_strategies": {
+        "owned_sequence": "public.okwhip_sourcing_strategies_id_seq",
+        "last_value": 44,
+        "is_called": true
+      },
+      "okwhip_sourcing_strategy_versions": {
+        "owned_sequence": "public.okwhip_sourcing_strategy_versions_id_seq",
+        "last_value": 45,
+        "is_called": true
+      },
+      "okwhip_sourcing_companies": {
+        "owned_sequence": "public.okwhip_sourcing_companies_id_seq",
+        "last_value": 46,
+        "is_called": true
+      },
+      "okwhip_sourcing_imports": {
+        "owned_sequence": "public.okwhip_sourcing_imports_id_seq",
+        "last_value": 47,
+        "is_called": true
+      },
+      "okwhip_sourcing_evidence": {
+        "owned_sequence": "public.okwhip_sourcing_evidence_id_seq",
+        "last_value": 48,
+        "is_called": true
+      },
+      "okwhip_sourcing_contacts": {
+        "owned_sequence": "public.okwhip_sourcing_contacts_id_seq",
+        "last_value": 49,
+        "is_called": true
+      },
+      "okwhip_sourcing_merge_suggestions": {
+        "owned_sequence": "public.okwhip_sourcing_merge_suggestions_id_seq",
+        "last_value": 50,
+        "is_called": true
+      },
+      "okwhip_sourcing_prospects": {
+        "owned_sequence": "public.okwhip_sourcing_prospects_id_seq",
+        "last_value": 51,
+        "is_called": true
+      },
+      "okwhip_sourcing_audit": {
+        "owned_sequence": "public.okwhip_sourcing_audit_id_seq",
+        "last_value": 52,
+        "is_called": true
+      }
+    },
+    "utf8_non_ascii_rows": 16,
+    "database_encoding": "UTF8"
+  },
+  "behavior": {
+    "sequence_nextvals": [
+      {
+        "table": "bm_contact_groups",
+        "nextval_matches": true,
+        "value": 42
+      },
+      {
+        "table": "bm_contacts",
+        "nextval_matches": true,
+        "value": 43
+      },
+      {
+        "table": "email_templates",
+        "nextval_matches": true,
+        "value": 44
+      },
+      {
+        "table": "okwhip_sourcing_strategies",
+        "nextval_matches": true,
+        "value": 45
+      },
+      {
+        "table": "okwhip_sourcing_strategy_versions",
+        "nextval_matches": true,
+        "value": 46
+      },
+      {
+        "table": "okwhip_sourcing_companies",
+        "nextval_matches": true,
+        "value": 47
+      },
+      {
+        "table": "okwhip_sourcing_imports",
+        "nextval_matches": true,
+        "value": 48
+      },
+      {
+        "table": "okwhip_sourcing_evidence",
+        "nextval_matches": true,
+        "value": 49
+      },
+      {
+        "table": "okwhip_sourcing_contacts",
+        "nextval_matches": true,
+        "value": 50
+      },
+      {
+        "table": "okwhip_sourcing_merge_suggestions",
+        "nextval_matches": true,
+        "value": 51
+      },
+      {
+        "table": "okwhip_sourcing_prospects",
+        "nextval_matches": true,
+        "value": 52
+      },
+      {
+        "table": "okwhip_sourcing_audit",
+        "nextval_matches": true,
+        "value": 53
+      }
+    ],
+    "constraint_rejections": [
+      {
+        "constraint": "foreign_key",
+        "expected_sqlstate": "23503",
+        "exit_code": 3,
+        "rejected": true
+      },
+      {
+        "constraint": "unique",
+        "expected_sqlstate": "23505",
+        "exit_code": 3,
+        "rejected": true
+      },
+      {
+        "constraint": "check",
+        "expected_sqlstate": "23514",
+        "exit_code": 3,
+        "rejected": true
+      },
+      {
+        "constraint": "not_null",
+        "expected_sqlstate": "23502",
+        "exit_code": 3,
+        "rejected": true
+      }
+    ]
+  },
+  "negative_restores": [
+    {
+      "case": "invalid_format",
+      "exit_code": 1,
+      "remaining_public_tables": 0,
+      "accepted_as_success": false,
+      "stderr_sha256": "30387f63cf70939674ee0fe576fb6653023b2b43679db021221d0e408a9fd888"
+    },
+    {
+      "case": "truncated",
+      "exit_code": 1,
+      "remaining_public_tables": 0,
+      "accepted_as_success": false,
+      "stderr_sha256": "03ce8e58e36a99b005f7cb476c87d0173cf6a7227c4e517eebd6de9e1a81bb5c"
+    }
+  ],
+  "cleanup": {
+    "owned_container_ids_removed": [
+      "fb80a6371c62ecf8596f1c854a3b9a89a0f0f0c82a35b1f9ee5c603f6405a233",
+      "0112558f5c7b188470a70ad11bbadecf4a47731b066b4ae7327a149ef4b43bd8"
+    ],
+    "remaining_owned_containers": 0
+  },
+  "harness_sha256": {
+    "run.py": "7393c2d8321ca3cb24a6e5ad200d06683614f041d26e1abae09b45cc105b7351",
+    "checks.py": "c6c7a65a3bcee50e86f950113e261275fa4612145b21e23b5dd0b8680212fc1e",
+    "fixtures.py": "922272b979189582c3242aef6cd2f8d709337ddf22071bff3869b5fa8771486e"
+  }
+}
