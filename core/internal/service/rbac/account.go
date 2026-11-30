@@ -236,8 +236,7 @@ func (s *accountService) GetAccountPermissions(ctx context.Context, accountId in
 
 // Login handles user login
 func (s *accountService) Login(ctx context.Context, username, password string) (*model.Account, error) {
-	var account model.Account
-	err := g.DB().Model("account").Where("username", username).Scan(&account)
+	account, err := findLoginAccount(ctx, username)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +255,7 @@ func (s *accountService) Login(ctx context.Context, username, password string) (
 		return nil, err
 	}
 
-	return &account, nil
+	return account, nil
 }
 
 // IsAdmin checks if account is admin

@@ -370,7 +370,7 @@ var (
 					r.Response.WriteStatus(http.StatusServiceUnavailable, "当前禁发控制台尚未启用邮件过滤服务")
 					return
 				}
-				if _, err := rbac2.JWT().ParseToken(r.Session.MustGet("SignedToken", "").String()); err != nil {
+				if _, err := rbac2.JWT().ParseAccessToken(r.Session.MustGet("SignedToken", "").String()); err != nil {
 					r.Response.WriteHeader(403)
 					r.Response.Write([]byte("Access denied"))
 					return

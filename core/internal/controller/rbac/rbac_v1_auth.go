@@ -85,47 +85,13 @@ func (c *ControllerV1) Login(ctx context.Context, req *v1.LoginReq) (res *v1.Log
 		return
 	}
 
-	// Get account roles
-	roles, err := service.Account().GetAccountRoles(ctx, account.AccountId)
-	if err != nil {
-		err = fmt.Errorf("Failed to get account roles")
-		return
-	}
-
-	// Convert roles to role names
-	roleNames := make([]string, 0, len(roles))
-	for _, role := range roles {
-		roleNames = append(roleNames, role.RoleName)
-	}
-
-	// Generate JWT token
-	token, _, err := service.JWT().GenerateToken(account.AccountId, account.Username, roleNames)
+	session, err := service.IssueSession(ctx, account, false)
 	if err != nil {
 		res.SetError(gerror.New("Failed to generate token"))
+		err = nil
 		return
 	}
-
-	// Generate refresh token
-	refreshToken, err := service.JWT().GenerateRefreshToken(account.AccountId, account.Username)
-	if err != nil {
-		res.SetError(gerror.New("Failed to generate refresh token"))
-		return
-	}
-
-	// Prepare response
-	res.Success = true
-	res.Code = 0
-	res.Msg = "Login successful"
-	res.Data.Token = token
-	res.Data.RefreshToken = refreshToken
-	res.Data.TTL = gconv.Int64(service.JWT().AccessExpiry.Seconds())
-
-	// Set account basic information
-	res.Data.AccountInfo.Id = account.AccountId
-	res.Data.AccountInfo.Username = account.Username
-	res.Data.AccountInfo.Email = account.Email
-	res.Data.AccountInfo.Status = account.Status
-	res.Data.AccountInfo.Lang = account.Language
+	FillLoginRes(res, session)
 
 	loginSuccessFlag = true
 
@@ -137,12 +103,27 @@ func (c *ControllerV1) Login(ctx context.Context, req *v1.LoginReq) (res *v1.Log
 	return
 }
 
+// FillLoginRes writes the shared session into the original login response.
+func FillLoginRes(res *v1.LoginRes, session service.Session) {
+	res.Success = true
+	res.Code = 0
+	res.Msg = "Login successful"
+	res.Data.Token = session.Token
+	res.Data.RefreshToken = session.RefreshToken
+	res.Data.TTL = session.TTL
+	res.Data.AccountInfo.Id = session.Account.AccountId
+	res.Data.AccountInfo.Username = session.Account.Username
+	res.Data.AccountInfo.Email = session.Account.Email
+	res.Data.AccountInfo.Status = session.Account.Status
+	res.Data.AccountInfo.Lang = session.Account.Language
+}
+
 // Logout handles user logout
 func (c *ControllerV1) Logout(ctx context.Context, req *v1.LogoutReq) (res *v1.LogoutRes, err error) {
 	res = &v1.LogoutRes{}
 
 	// Parse the token from the request
-	claims, err := service.JWT().ParseToken(req.Authorization)
+	claims, err := service.JWT().ParseAccessToken(req.Authorization)
 	if err != nil {
 		res.SetError(gerror.New("Invalid or expired refresh token"))
 		return
@@ -173,7 +154,7 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 	res = &v1.RefreshTokenRes{}
 
 	// Verify refresh token
-	claims, err := service.JWT().ParseToken(req.RefreshToken)
+	claims, err := service.JWT().ParseRefreshToken(req.RefreshToken)
 	if err != nil {
 		res.SetError(gerror.New("Invalid or expired refresh token"))
 		return

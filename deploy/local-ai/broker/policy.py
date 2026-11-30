@@ -9,6 +9,7 @@ import threading
 from urllib.parse import urlsplit, parse_qsl
 from public_dns import resolve_doh
 from search_operations import validate_search
+from auth_operations import validate_auth
 
 
 class Refused(ValueError):
@@ -120,6 +121,11 @@ def operation(data, catalog):
             validate_search(u, host, method, headers, body, catalog)
         except ValueError:
             raise Refused('SEARCH_OPERATION_REFUSED') from None
+    elif purpose == 'auth':
+        try:
+            validate_auth(u, host, method, headers, body)
+        except ValueError:
+            raise Refused('AUTH_OPERATION_REFUSED') from None
     elif purpose == 'web':
         if method != 'GET' or body or any(k in headers for k in ('authorization', 'x-api-key', 'x-subscription-token')):
             raise Refused('WEB_OPERATION_REFUSED')

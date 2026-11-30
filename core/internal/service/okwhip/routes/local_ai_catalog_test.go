@@ -11,7 +11,8 @@ import (
 // 204 original endpoints + two permanent U2 methods + four explicit local AI
 // operations. Controller/service gates keep local-only operations unavailable
 // outside the separate profile; registration never makes them public.
-const baselineAPIEndpointCount = 210
+// 210 original/okwhip routes + 12 unified sign-in routes (2026-11-30).
+const baselineAPIEndpointCount = 222
 
 var localAIEndpoints = []authz.Endpoint{
 	{Method: "POST", Path: "/api/askai/supplier/generate_test"},

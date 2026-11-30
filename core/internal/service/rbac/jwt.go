@@ -152,6 +152,31 @@ func (s *JWTService) ParseToken(tokenString string) (*JWTCustomClaims, error) {
 	return nil, gerror.New("invalid token")
 }
 
+// ParseAccessToken accepts access and API tokens only. A refresh token is
+// valid solely for the refresh endpoint (okwhip modification, 2026-11-30).
+func (s *JWTService) ParseAccessToken(tokenString string) (*JWTCustomClaims, error) {
+	claims, err := s.ParseToken(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Subject != "access_token" && claims.Subject != "api_token" {
+		return nil, gerror.New("invalid token")
+	}
+	return claims, nil
+}
+
+// ParseRefreshToken accepts refresh tokens only.
+func (s *JWTService) ParseRefreshToken(tokenString string) (*JWTCustomClaims, error) {
+	claims, err := s.ParseToken(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Subject != "refresh_token" {
+		return nil, gerror.New("invalid token")
+	}
+	return claims, nil
+}
+
 // ParseTokenByRequest parses a JWT token from the request context
 func (s *JWTService) ParseTokenByRequest(r *ghttp.Request) (*JWTCustomClaims, error) {
 	authHeader := r.Header.Get("Authorization")
@@ -159,7 +184,7 @@ func (s *JWTService) ParseTokenByRequest(r *ghttp.Request) (*JWTCustomClaims, er
 		return nil, gerror.New("no authorization header found")
 	}
 	// Parse token from Authorization header
-	return s.ParseToken(strings.TrimPrefix(authHeader, "Bearer "))
+	return s.ParseAccessToken(strings.TrimPrefix(authHeader, "Bearer "))
 }
 
 // InvalidateToken invalidates a JWT token
@@ -213,7 +238,7 @@ func (s *JWTService) JWTAuthMiddleware(r *ghttp.Request) {
 
 	// Parse token
 	tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-	claims, err := s.ParseToken(tokenString)
+	claims, err := s.ParseAccessToken(tokenString)
 	if err != nil {
 		//resp.Msg = fmt.Sprintf("invalid token: %s", err.Error())
 		if authz.Enabled() {
