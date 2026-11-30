@@ -1,0 +1,48 @@
+{
+  "image": "billionmail/postfix@sha256:870656c055c83f4e4b83fcd4c2f9cecfbcd0d8e3a963ab7d0c9c88bd6b348342",
+  "actual_image_id": "sha256:456a716f4b3c84a562e412dc83faa73ce8454ccef2dba51b70169f88feb0c00a",
+  "os": "linux",
+  "architecture": "amd64",
+  "postfix_version": "3.7.11",
+  "exit_code": 0,
+  "own_container_cleanup_verified": true,
+  "no_daemon_or_mail_started": true,
+  "source_archive_url": "https://postfix.cs.utah.edu/source/official/postfix-3.7.11.tar.gz",
+  "archive_sha256": "8451fb343692b23cba105b6a194a27a6f32ff21bd2c3bb2fed5ac50d0631deda",
+  "archive_size": 4845162,
+  "source_version": "3.7.11",
+  "debian_original_archive_sha256_match": true,
+  "gpg_signature_verified": false,
+  "source_compiled_or_executed": false,
+  "scope": "focused defaults and AUTH capability branch; absence of every native solution is not proven",
+  "source_snippet_lines": {
+    "smtp_proto.c": [
+      594,
+      597,
+      837,
+      841,
+      1660,
+      1667
+    ],
+    "smtp_sasl_proto.c": [
+      85,
+      115,
+      130,
+      153
+    ]
+  },
+  "source_file_sha256": "033e524b18fd038610e32ae624be743993422baec0c7d9ee3bf647e61210659f",
+  "smtp_sasl_defaults": [
+    "smtp_sasl_auth_cache_name =",
+    "smtp_sasl_auth_cache_time = 90d",
+    "smtp_sasl_auth_enable = no",
+    "smtp_sasl_auth_soft_bounce = yes",
+    "smtp_sasl_mechanism_filter =",
+    "smtp_sasl_password_maps =",
+    "smtp_sasl_path =",
+    "smtp_sasl_security_options = noplaintext, noanonymous",
+    "smtp_sasl_tls_security_options = $smtp_sasl_security_options",
+    "smtp_sasl_tls_verified_security_options = $smtp_sasl_tls_security_options",
+    "smtp_sasl_type = cyrus"
+  ]
+}
