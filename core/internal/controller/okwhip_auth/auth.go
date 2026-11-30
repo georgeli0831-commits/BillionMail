@@ -298,7 +298,9 @@ func (c *ControllerV1) LoginEmail(ctx context.Context, req *v1.LoginEmailReq) (*
 
 func (c *ControllerV1) Identities(ctx context.Context, req *v1.IdentitiesReq) (*v1.IdentitiesRes, error) {
 	res := &v1.IdentitiesRes{}
-	accountID := g.RequestFromCtx(ctx).GetCtxVar("accountId").Int64()
+	r := g.RequestFromCtx(ctx)
+	noStore(r)
+	accountID := r.GetCtxVar("accountId").Int64()
 	identities, err := sso.List(ctx, g.DB(), accountID)
 	email, emailErr := g.DB().GetValue(ctx, "SELECT email FROM account WHERE account_id=?", accountID)
 	if err != nil || emailErr != nil || accountID <= 0 {
@@ -311,6 +313,7 @@ func (c *ControllerV1) Identities(ctx context.Context, req *v1.IdentitiesReq) (*
 
 func (c *ControllerV1) Unbind(ctx context.Context, req *v1.UnbindReq) (*v1.StandardRes, error) {
 	res := &v1.StandardRes{}
+	noStore(g.RequestFromCtx(ctx))
 	accountID, ok := currentAdmin(ctx)
 	if !ok {
 		res.SetError(errors.New("仅管理员可以解绑登录方式"))
