@@ -2,8 +2,10 @@ package domains
 
 import (
 	"billionmail-core/internal/service/domains"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
+	"errors"
 	"time"
 
 	"billionmail-core/api/domains/v1"
@@ -14,6 +16,11 @@ import (
 
 func (c *ControllerV1) CheckBlacklist(ctx context.Context, req *v1.CheckBlacklistReq) (res *v1.CheckBlacklistRes, err error) {
 	res = &v1.CheckBlacklistRes{}
+	if !outboundpolicy.Enabled() {
+		res.Code = 503
+		res.SetError(errors.New("当前隔离控制台未启用公网 DNS 黑名单检测"))
+		return res, nil
+	}
 	ip, err := domains.ResolveA(req.ARecord, nil)
 	if err != nil {
 		return nil, err
