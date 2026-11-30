@@ -7,6 +7,7 @@ import re
 import socket
 import threading
 from urllib.parse import urlsplit, parse_qsl
+from public_dns import resolve_doh
 
 
 class Refused(ValueError):
@@ -34,6 +35,15 @@ def resolve_public(host):
     except Exception:
         raise Refused('DNS_UNAVAILABLE') from None
     addresses = list(dict.fromkeys(row[4][0] for row in rows))
+    # Some local TUN proxies return only synthetic mapping addresses. Resolve
+    # the real public records over a fixed authenticated DNS channel instead
+    # of relaxing the private-address policy or changing the user's proxy.
+    fake_net = ipaddress.ip_network('198.18.0.0/15')
+    if addresses and all(ipaddress.ip_address(value) in fake_net for value in addresses):
+        try:
+            addresses = resolve_doh(host)
+        except (OSError, ValueError):
+            raise Refused('DNS_UNAVAILABLE') from None
     if not addresses or len(addresses) > 32:
         raise Refused('DNS_REFUSED')
     for address in addresses:
