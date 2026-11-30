@@ -1,0 +1,609 @@
+{
+  "baseline_source_commit": "c1b66436d614935ab47e30ec6b8f27a6a9217f03",
+  "fixed_source_commit": "9d78c4262ff715a5900a0d4e7d3f498e8f3ffe7a",
+  "image": "billionmail/postfix@sha256:870656c055c83f4e4b83fcd4c2f9cecfbcd0d8e3a963ab7d0c9c88bd6b348342",
+  "actual_image_id": "sha256:456a716f4b3c84a562e412dc83faa73ce8454ccef2dba51b70169f88feb0c00a",
+  "platform": "linux/amd64",
+  "postfix_version": "3.7.11",
+  "postmap_package_version": "postfix\t3.7.11-0+deb12u1",
+  "postmap_binary_sha256": "882f97854e6fb2492923783dcb829bbcc15224b449ebb763d460664e4e971d75",
+  "before": {
+    "results": [
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "d0ba3800f3a0047d3b865d5f1a9b5a38dc88f3397d85d8a930fec1f2b5428c85"
+        },
+        "filename": "sasl_passwd",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "327a4f5da272b5f456db4553811fe08e848f8708a2d7e019bb3f09ffde2c898c"
+        },
+        "db_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "d0ba3800f3a0047d3b865d5f1a9b5a38dc88f3397d85d8a930fec1f2b5428c85"
+        },
+        "filename": "sasl_passwd",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "d0b49c80c2b8be67f0c510109cc6ef9019879333ba72ce20246dc08c8085f571"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "7e5f9b3d57952bd60c0a9868af9bb78e284e98c676a5f82103c5db058b89cee9"
+        },
+        "db_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "d0b49c80c2b8be67f0c510109cc6ef9019879333ba72ce20246dc08c8085f571"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "067f0ee0e09dfa097a5bdd9ce93b95e70efcaa087e777766de9be2386adcecff"
+        },
+        "filename": "sasl_passwd",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0077"
+      },
+      {
+        "db_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "10e7cf30b214a5b98ee813385d907985153b4c2fb93a4713115959fda0a917a3"
+        },
+        "db_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "067f0ee0e09dfa097a5bdd9ce93b95e70efcaa087e777766de9be2386adcecff"
+        },
+        "filename": "sasl_passwd",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0077"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "901e865517c60e7337acd35052c2f0b38d163f4d8aea7da44dc886de595f22ab"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0077"
+      },
+      {
+        "db_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "f7b8cc076ad7a8ecd4b0fc04e52d441018b120cc944faece07821c2bee40dd7d"
+        },
+        "db_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "901e865517c60e7337acd35052c2f0b38d163f4d8aea7da44dc886de595f22ab"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0077"
+      }
+    ],
+    "security_expectation_pass": false
+  },
+  "after": {
+    "results": [
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "a4c30b6a4be73f87a8151e4c2a8ea52ba0b08d5f91723bcf351dc80705bcbc46"
+        },
+        "filename": "sasl_passwd",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "b6a46addbfb7238dfb27ec8dc46feeafd7ed60a2f79ae2c2392e06882d85ef9b"
+        },
+        "db_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "a4c30b6a4be73f87a8151e4c2a8ea52ba0b08d5f91723bcf351dc80705bcbc46"
+        },
+        "db_before_private_replacement": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "a4c30b6a4be73f87a8151e4c2a8ea52ba0b08d5f91723bcf351dc80705bcbc46"
+        },
+        "filename": "sasl_passwd",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "1889471f7533edc991ba4e4a1e96217a15aade5cb6d72c9a9c716ab22ed66d41"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "8ae2f36c063bddf0dc8f3fc12564418c4b2c005d1f369bf181f0b090017fdfe6"
+        },
+        "db_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "1889471f7533edc991ba4e4a1e96217a15aade5cb6d72c9a9c716ab22ed66d41"
+        },
+        "db_before_private_replacement": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "1889471f7533edc991ba4e4a1e96217a15aade5cb6d72c9a9c716ab22ed66d41"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0022"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "fad7ce080412c9548cfd8a8def963e6a6002ce4e82209aeee4275b77e6c914d4"
+        },
+        "filename": "sasl_passwd",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0077"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "44845b37cca4af211622bfd2a16cd64b3b5b3c88c373443a7c79835008e34992"
+        },
+        "db_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "fad7ce080412c9548cfd8a8def963e6a6002ce4e82209aeee4275b77e6c914d4"
+        },
+        "db_before_private_replacement": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "fad7ce080412c9548cfd8a8def963e6a6002ce4e82209aeee4275b77e6c914d4"
+        },
+        "filename": "sasl_passwd",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0077"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5d9026b5086456c7b8a7fa618ccd9c998685e276d764b4133fab0d00a09c8fb7"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "507c5040bf5cdcc28d881de64541ec70604f1696e716f8ec6036e10b6e96242c"
+        },
+        "stage": "fresh_db",
+        "umask": "0077"
+      },
+      {
+        "db_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "e25043df33f1ae9e3fd3190730492c3e7cb9c6a0243016defcaa65c56d410b88"
+        },
+        "db_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5d9026b5086456c7b8a7fa618ccd9c998685e276d764b4133fab0d00a09c8fb7"
+        },
+        "db_before_private_replacement": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5d9026b5086456c7b8a7fa618ccd9c998685e276d764b4133fab0d00a09c8fb7"
+        },
+        "filename": "sasl_passwd_primary",
+        "postmap_calls": 1,
+        "postmap_exit_code": 0,
+        "postmap_output_bytes": 0,
+        "postmap_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "safe_completion_callbacks": 1,
+        "source_after": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "source_before": {
+          "mode": "0600",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "5ccddf1a513dbcd34caf3ce715414d8816da23c7f1ac73ea865eedf4c3afc5d4"
+        },
+        "stage": "existing_db_0644_after_private_replacement",
+        "umask": "0077"
+      }
+    ],
+    "symlink_results": [
+      {
+        "filename": "sasl_passwd",
+        "rejected": true,
+        "suffix": "",
+        "target_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_unchanged": true
+      },
+      {
+        "filename": "sasl_passwd",
+        "rejected": true,
+        "suffix": ".db",
+        "target_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_unchanged": true
+      },
+      {
+        "filename": "sasl_passwd_primary",
+        "rejected": true,
+        "suffix": "",
+        "target_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_unchanged": true
+      },
+      {
+        "filename": "sasl_passwd_primary",
+        "rejected": true,
+        "suffix": ".db",
+        "target_after": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_before": {
+          "mode": "0644",
+          "uid": 0,
+          "gid": 0,
+          "sha256": "212f5ed916a4403b3e31e6714f9646b7e715369478794ad858b7fa5f6a623cc9"
+        },
+        "target_unchanged": true
+      }
+    ],
+    "fixture_files_removed": true,
+    "container_cleanup_verified": true,
+    "actual_source_helpers_matched": true,
+    "security_expectation_pass": true,
+    "source_sha256": {
+      "private_credentials.go": "a5c5ecfed7612eadbc31052aca5868b93fc32fd644d9739fc2f6cf328d36c1cf",
+      "private_postmap.go": "8a68e700834cdeeef8e4852806c5a827e8954f4396edbcb35d5496ed4e9ae609",
+      "config_sync.go": "b8f9154a9412341680e57b86d7ec2c6f11f0534585e981ee5112b6f7df75d01d",
+      "private_postmap_test.go": "e5c5617cbd8c23e4ee4664207a45fafb76a7f7cc59a013ba2274d8d0fdab9494"
+    },
+    "no_real_reload_daemon_or_smtp": true
+  },
+  "limits": "Actual production filesystem helpers, with only package changed for fixture. Native postmap ran; successful reload is a callback only, no real reload/daemon/SMTP/provider/host action."
+}
