@@ -102,6 +102,8 @@ func cleanupAndIndexRelayDomainMapping(ctx context.Context) error {
 	}
 
 	exists, err := g.DB().Model("pg_indexes").Ctx(ctx).
+		Where("schemaname", "public").
+		Where("tablename", "bm_relay_domain_mapping").
 		Where("indexname", "uk_relay_domain").
 		Count()
 	if err != nil {
