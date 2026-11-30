@@ -6,6 +6,7 @@ import (
 	v1 "billionmail-core/api/okwhip/v1"
 	"billionmail-core/internal/controller/batch_mail"
 	service "billionmail-core/internal/service/okwhip"
+	"billionmail-core/internal/service/outboundpolicy"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,11 @@ func (c *ControllerV1) SendMany(ctx context.Context, req *v1.SendManyReq) (*v1.S
 		}
 		res.Code = 404
 		res.SetError(errors.New("BM1 is disabled"))
+		return res, nil
+	}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
 		return res, nil
 	}
 	// GoFrame may coerce numeric JSON fields to strings during binding. Decode

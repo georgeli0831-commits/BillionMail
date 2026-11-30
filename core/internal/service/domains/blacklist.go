@@ -3,6 +3,7 @@ package domains
 import (
 	"billionmail-core/internal/model"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"encoding/json"
@@ -410,6 +411,9 @@ func GetBlacklistLogPath(domain string) string {
 }
 
 func sendBlacklistAlert(ctx context.Context, ip, domain string, result *model.BlacklistCheckResult) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
 
 	var alertEnabled bool
 	err := public.OptionsMgrInstance.GetOption(ctx, "blacklist_alert_enabled", &alertEnabled)
@@ -451,6 +455,10 @@ type BlacklistAlertSettings struct {
 }
 
 func loadBlacklistAlertSettingsForAlert() (*BlacklistAlertSettings, error) {
+	if err := outboundpolicy.Require(); err != nil {
+		return nil, err
+	}
+
 	alertSettingsFile := public.AbsPath("../core/data/blacklist_alert_settings.json")
 
 	if !gfile.Exists(alertSettingsFile) {
@@ -472,6 +480,9 @@ func loadBlacklistAlertSettingsForAlert() (*BlacklistAlertSettings, error) {
 }
 
 func sendAlertEmail(ctx context.Context, settings *BlacklistAlertSettings, subject, body string) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
 
 	sender := mail_service.NewEmailSender()
 	sender.Host = settings.SMTPServer

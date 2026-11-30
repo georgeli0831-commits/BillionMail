@@ -2,6 +2,7 @@ package mail_service
 
 import (
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"bytes"
 	"context"
@@ -134,6 +135,9 @@ func NewEmailSender() *EmailSender {
 }
 
 func NewEmailSenderWithLocal(email string) (es *EmailSender, err error) {
+	if err = outboundpolicy.Require(); err != nil {
+		return nil, err
+	}
 	es = NewEmailSender()
 
 	es.Email = email
@@ -154,6 +158,9 @@ func NewEmailSenderWithLocal(email string) (es *EmailSender, err error) {
 
 // PasswordPlainByEmail
 func PasswordPlainByEmail(ctx context.Context, email string) (string, error) {
+	if err := outboundpolicy.Require(); err != nil {
+		return "", err
+	}
 	val, err := g.DB().Model("mailbox").Where("username", email).Value("password_encode")
 	if err != nil {
 		return "", fmt.Errorf("query password failed: %w", err)
@@ -182,6 +189,10 @@ func (e *EmailSender) Connect() error {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
+	if err := outboundpolicy.Require(); err != nil {
+		e.closeSMTP()
+		return err
+	}
 	if e.connected && e.client != nil {
 		// Connection already exists
 		return nil
@@ -216,6 +227,10 @@ func (e *EmailSender) Disconnect() error {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
+	if !outboundpolicy.Enabled() {
+		e.closeSMTP()
+		return nil
+	}
 	if !e.connected || e.client == nil {
 		return nil
 	}
@@ -230,6 +245,16 @@ func (e *EmailSender) Disconnect() error {
 	e.connected = false
 	e.client = nil
 	return err
+}
+
+// closeSMTP closes locally, without QUIT, RSET or another SMTP command. Call
+// with the sender mutex held, or before its connection becomes shared.
+func (e *EmailSender) closeSMTP() {
+	if e.client != nil {
+		_ = e.client.Close()
+	}
+	e.connected = false
+	e.client = nil
 }
 
 // GenerateMessageID generates a unique Message-ID for email
@@ -253,6 +278,12 @@ func (e *EmailSender) Send(message Message, recipients []string) error {
 }
 
 func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard func() error) error {
+	if err := outboundpolicy.Require(); err != nil {
+		e.mutex.Lock()
+		e.closeSMTP()
+		e.mutex.Unlock()
+		return err
+	}
 	if len(recipients) == 0 {
 		return fmt.Errorf("no recipients specified")
 	}
@@ -284,21 +315,32 @@ func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard 
 		}
 	}
 	// Try to send the message, with reconnect on failure
-	err := e.doSend(message, recipients)
+	dataStarted, err := e.doSend(message, recipients)
 	if err != nil {
+		if outboundpolicy.IsDisabled(err) {
+			return err
+		}
+		if blocked := outboundpolicy.Require(); blocked != nil {
+			e.closeSMTP()
+			if dataStarted {
+				return err // Never reclassify an uncertain DATA handoff as pending.
+			}
+			return blocked
+		}
 		// Connection might be stale, try to reconnect once
 		g.Log().Debug(context.Background(), "SMTP send failed, attempting reconnection")
 
 		// Clean up
-		e.client.Close()
-		e.connected = false
-		e.client = nil
+		e.closeSMTP()
 
 		// Try to reconnect
 		e.mutex.Unlock()
-		if err := e.Connect(); err != nil {
+		if connectErr := e.Connect(); connectErr != nil {
 			e.mutex.Lock()
-			return fmt.Errorf("reconnect failed: %w", err)
+			if dataStarted && outboundpolicy.IsDisabled(connectErr) {
+				return err
+			}
+			return fmt.Errorf("reconnect failed: %w", connectErr)
 		}
 		e.mutex.Lock()
 
@@ -308,20 +350,24 @@ func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard 
 		if guard != nil {
 			if guardErr := guard(); guardErr != nil {
 				var unavailable *suppression.LookupError
-				if errors.As(guardErr, &unavailable) {
+				if errors.As(guardErr, &unavailable) || (dataStarted && outboundpolicy.IsDisabled(guardErr)) {
 					return err
 				}
 				return guardErr
 			}
 		}
-		return e.doSend(message, recipients)
+		_, retryErr := e.doSend(message, recipients)
+		if dataStarted && outboundpolicy.IsDisabled(retryErr) {
+			return err
+		}
+		return retryErr
 	}
 
 	return nil
 }
 
 // doSend performs the actual message sending
-func (e *EmailSender) doSend(message Message, recipients []string) error {
+func (e *EmailSender) doSend(message Message, recipients []string) (dataStarted bool, result error) {
 	// Add default headers if not present
 	if message.Headers == nil {
 		message.Headers = make(map[string]string)
@@ -372,6 +418,10 @@ func (e *EmailSender) doSend(message Message, recipients []string) error {
 	var err error
 
 	defer func() {
+		if !outboundpolicy.Enabled() {
+			e.closeSMTP()
+			return
+		}
 		// Reset the connection state if sending fails
 		if err != nil {
 			if err = e.client.Reset(); err != nil {
@@ -382,36 +432,54 @@ func (e *EmailSender) doSend(message Message, recipients []string) error {
 
 	// Set the sender
 	// MAIL FROM
+	if err = outboundpolicy.Require(); err != nil {
+		return false, err
+	}
 	if err = e.client.Mail(e.Email); err != nil {
-		return fmt.Errorf("SMTP mail: %w", err)
+		return false, fmt.Errorf("SMTP mail: %w", err)
 	}
 
 	// Set the recipients
 	// RCPT TO
 	for _, to := range recipients {
+		if err = outboundpolicy.Require(); err != nil {
+			return false, err
+		}
 		if err = e.client.Rcpt(to); err != nil {
-			return fmt.Errorf("SMTP rcpt: %w", err)
+			return false, fmt.Errorf("SMTP rcpt: %w", err)
 		}
 	}
 
 	// Get a writer for the message body
 	var w io.WriteCloser
+	if err = outboundpolicy.Require(); err != nil {
+		return false, err
+	}
+	dataStarted = true // A subsequent failure cannot prove that DATA was unstarted.
 	w, err = e.client.Data()
 	if err != nil {
-		return fmt.Errorf("SMTP data: %w", err)
+		return true, fmt.Errorf("SMTP data: %w", err)
 	}
 
 	// Write the message
+	if !outboundpolicy.Enabled() {
+		err = errors.New("SMTP DATA interrupted by outbound policy; delivery outcome is uncertain")
+		return true, err
+	}
 	if _, err = w.Write(msg); err != nil {
-		return fmt.Errorf("SMTP write: %w", err)
+		return true, fmt.Errorf("SMTP write: %w", err)
 	}
 
 	// Close the writer
+	if !outboundpolicy.Enabled() {
+		err = errors.New("SMTP DATA interrupted by outbound policy; delivery outcome is uncertain")
+		return true, err
+	}
 	if err = w.Close(); err != nil {
-		return fmt.Errorf("SMTP close writer: %w", err)
+		return true, fmt.Errorf("SMTP close writer: %w", err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // isSecure check if TLS connection is needed

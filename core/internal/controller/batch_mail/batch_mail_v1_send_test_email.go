@@ -8,6 +8,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
+	"billionmail-core/internal/service/outboundpolicy"
 	"database/sql"
 	"strings"
 
@@ -23,6 +24,11 @@ import (
 func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailReq) (res *v1.SendTestEmailRes, err error) {
 
 	res = &v1.SendTestEmailRes{}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
+		return res, nil
+	}
 	if suppression.Enabled() {
 		if policyErr := suppression.Check(ctx, g.DB(), req.Recipient); policyErr != nil {
 			res.Code = 1005

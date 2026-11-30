@@ -12,6 +12,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/multi_ip_domain"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/relay"
 	"billionmail-core/internal/service/warmup"
 	"context"
@@ -23,6 +24,13 @@ import (
 
 // Start Start initializes and starts all the necessary timers for the service.
 func Start(ctx context.Context) (err error) {
+	// Console mode intentionally has no Postfix/Dovecot/Rspamd or Docker socket.
+	// Background acquisition services are initialized separately in cmd; none of
+	// these legacy mail maintenance, dispatch or AUTH-probe jobs run here.
+	if !outboundpolicy.Enabled() {
+		g.Log().Info(ctx, "Mail service timers are disabled in console mode")
+		return nil
+	}
 	g.Log().Debug(ctx, "Starting timers...")
 
 	// Normalize mailboxes to lowercase

@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/warmup"
 	"context"
@@ -94,6 +95,10 @@ func CleanupIdleExecutors() {
 
 // ProcessEmailTasks
 func ProcessEmailTasks(ctx context.Context) {
+	if outboundpolicy.Require() != nil {
+		return
+	}
+
 	// get pending tasks
 	var tasks []*entity.EmailTask
 	err := g.DB().Model("email_tasks").
@@ -213,6 +218,10 @@ func (e *TaskExecutor) IsPaused() bool {
 
 // ProcessTask
 func (e *TaskExecutor) ProcessTask(ctx context.Context) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	// prevent duplicate running
 	if !e.isRunning.CompareAndSwap(false, true) {
 		return errors.New("task executor is already running")
@@ -469,6 +478,10 @@ func (e *TaskExecutor) resetFetchedRecords(taskId int) (int64, error) {
 }
 
 func (e *TaskExecutor) ResumeTask(taskId int) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	// if not paused, return immediately
 	if !e.isPaused.Load() {
 		return nil
@@ -828,6 +841,12 @@ func (e *TaskExecutor) processRecipientBatch(ctx context.Context, task *entity.E
 
 			// use sendEmailMock (Don't use in production)
 			// result := e.sendEmailMock(ctx, task, recipientBak, personalized)
+
+			// A blocked operation is unattempted, not a send/failure.
+			if policySendError(result.Error) {
+				safeSend(result)
+				return
+			}
 
 			// record send
 			e.rateController.RecordSend()
@@ -1210,6 +1229,10 @@ func (e *TaskExecutor) restoreErrorVariables(content string) string {
 
 // sendEmail send email
 func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, recipient *entity.RecipientInfo, content string) *SendResult {
+	if err := outboundpolicy.Require(); err != nil {
+		return &SendResult{RecipientID: recipient.Id, Error: err}
+	}
+
 	if suppression.Enabled() && ctx.Err() != nil {
 		return &SendResult{RecipientID: recipient.Id, Error: &suppression.LookupError{Err: ctx.Err()}}
 	}

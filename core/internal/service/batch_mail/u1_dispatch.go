@@ -1,6 +1,7 @@
 package batch_mail
 
 import (
+	"billionmail-core/internal/service/outboundpolicy"
 	"context"
 	"errors"
 	"time"
@@ -38,6 +39,10 @@ func persistSuppressed(ctx context.Context, kind string, id int64, recipient str
 }
 
 func apiDispatchGuard(ctx context.Context, log ApiMailLog) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	if !suppression.Enabled() {
 		return nil
 	}
@@ -49,7 +54,7 @@ func apiDispatchGuard(ctx context.Context, log ApiMailLog) error {
 
 func policySendError(err error) bool {
 	var unavailable *suppression.LookupError
-	return suppression.IsSuppressed(err) || errors.As(err, &unavailable)
+	return outboundpolicy.IsDisabled(err) || suppression.IsSuppressed(err) || errors.As(err, &unavailable)
 }
 
 func retryFetched(ctx context.Context, ids []int) error {

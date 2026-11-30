@@ -1,6 +1,7 @@
 package mail_service
 
 import (
+	"billionmail-core/internal/service/outboundpolicy"
 	"errors"
 	"fmt"
 	"net/smtp"
@@ -23,6 +24,10 @@ func SMTPAuthMethod(method, user string) (string, error) {
 }
 
 func (e *EmailSender) authenticateSMTP(client *smtp.Client, verified bool) error {
+	if err := outboundpolicy.Require(); err != nil {
+		_ = client.Close()
+		return err
+	}
 	method := e.AuthMethod
 	// Keep the original local/private submission default (PLAIN).
 	if method == "" {
@@ -71,10 +76,42 @@ func (e *EmailSender) authenticateSMTP(client *smtp.Client, verified bool) error
 	case "CRAM-MD5":
 		auth = smtp.CRAMMD5Auth(e.UserName, e.Password)
 	}
-	if err := client.Auth(auth); err != nil {
+	if err := client.Auth(&outboundAuth{auth: auth, client: client}); err != nil {
+		if outboundpolicy.IsDisabled(err) {
+			return err
+		}
 		return fmt.Errorf("SMTP selected authentication failed (%s)", method)
 	}
 	return nil
+}
+
+// net/smtp sends an abort/QUIT after an Auth callback error. Close first when
+// policy changes so neither credentials nor these cleanup commands reach wire.
+type outboundAuth struct {
+	auth   smtp.Auth
+	client *smtp.Client
+}
+
+func (a *outboundAuth) check() error {
+	if err := outboundpolicy.Require(); err != nil {
+		_ = a.client.Close()
+		return err
+	}
+	return nil
+}
+
+func (a *outboundAuth) Start(info *smtp.ServerInfo) (string, []byte, error) {
+	if err := a.check(); err != nil {
+		return "", nil, err
+	}
+	return a.auth.Start(info)
+}
+
+func (a *outboundAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+	if err := a.check(); err != nil {
+		return nil, err
+	}
+	return a.auth.Next(fromServer, more)
 }
 
 type smtpLoginAuth struct {

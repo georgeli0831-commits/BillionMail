@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/warmup"
 	"context"
@@ -120,6 +121,9 @@ func DeleteTask(ctx context.Context, id int) error {
 
 // CreateTask create task
 func CreateTask(ctx context.Context, args CreateTaskArgs) (int, error) {
+	if err := outboundpolicy.Require(); err != nil {
+		return 0, err
+	}
 
 	now := time.Now().Unix()
 	// generate task name
@@ -437,6 +441,10 @@ type CreateTaskResult struct {
 }
 
 func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addType int) (CreateTaskResult, error) {
+	if err := outboundpolicy.Require(); err != nil {
+		return CreateTaskResult{}, err
+	}
+
 	var taskId int
 	var skippedInvalidCount int
 	var err error
