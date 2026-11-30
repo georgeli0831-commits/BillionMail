@@ -119,4 +119,31 @@ func TestRelayDomainUniqueIndexPostgres(t *testing.T) {
 			t.Fatal("rerun after cleanup/index creation must succeed:", err)
 		}
 	})
+	t.Run("legacy_rename_preserves_rows_and_existing_backup", func(t *testing.T) {
+		execute(t, `CREATE TABLE bm_relay(id INT PRIMARY KEY)`)
+		execute(t, `INSERT INTO bm_relay VALUES(11)`)
+		if err := RenameRelayTable(ctx); err != nil {
+			t.Fatal("existing legacy table with no backup must be renamed:", err)
+		}
+		if checkTableExists(ctx, "bm_relay") || !checkTableExists(ctx, "bm_relay_old") {
+			t.Fatal("legacy rename did not preserve the original table as backup")
+		}
+		value, err := db.GetValue(ctx, `SELECT id FROM bm_relay_old`)
+		if err != nil || value.Int() != 11 {
+			t.Fatal("legacy rows changed during rename:", err)
+		}
+		execute(t, `CREATE TABLE bm_relay(id INT PRIMARY KEY)`)
+		execute(t, `INSERT INTO bm_relay VALUES(22)`)
+		if err := RenameRelayTable(ctx); err == nil {
+			t.Fatal("existing backup must block a second rename")
+		}
+		backup, err := db.GetValue(ctx, `SELECT id FROM bm_relay_old`)
+		if err != nil || backup.Int() != 11 {
+			t.Fatal("existing backup was overwritten:", err)
+		}
+		current, err := db.GetValue(ctx, `SELECT id FROM bm_relay`)
+		if err != nil || current.Int() != 22 {
+			t.Fatal("second source table was changed:", err)
+		}
+	})
 }
