@@ -192,9 +192,9 @@ async function createTemplate() {
 					urls: currentDomain.urls,
 				})
 				updateHasBrandInfo(sourceDomain.value, 1)
-			} catch (error) {
+			} catch {
 				Message.error(t('template.createTpl.notices.initializationFailed'))
-				console.warn(error)
+				return
 			}
 		}
 		const chatId = await createAiTemplate(sourceDomain.value)

@@ -29,16 +29,18 @@ func (c *ControllerV1) Models(ctx context.Context, req *v1.ModelsReq) (res *v1.M
 
 func (c *ControllerV1) AddModel(ctx context.Context, req *v1.AddModelReq) (res *v1.AddModelRes, err error) {
 	res = &v1.AddModelRes{}
-	res.Data = askai.AddModel(req.SupplierName, req.Title, req.ModelId, req.MaxTokens, req.Capability)
+	if err = askai.AddModel(req.SupplierName, req.Title, req.ModelId, req.MaxTokens, req.Capability); err != nil {
+		res.SetError(err)
+		return res, nil
+	}
 	res.SetSuccess(public.LangCtx(ctx, "Model added successfully"))
 	return res, nil
 }
 
 func (c *ControllerV1) RemoveModel(ctx context.Context, req *v1.RemoveModelReq) (res *v1.RemoveModelRes, err error) {
 	res = &v1.RemoveModelRes{}
-	res.Data = askai.RemoveModel(req.SupplierName, req.ModelId)
-	if res.Data == nil {
-		res.SetError(errors.New(public.LangCtx(ctx, "Model not found")))
+	if err = askai.RemoveModel(req.SupplierName, req.ModelId); err != nil {
+		res.SetError(err)
 		return res, nil
 	}
 	res.SetSuccess(public.LangCtx(ctx, "Model removed successfully"))

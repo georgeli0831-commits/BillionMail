@@ -1,6 +1,7 @@
 package sourcingsearch
 
 import (
+	"billionmail-core/internal/service/brokerhttp"
 	"net/http"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ type BraveConfig struct {
 	Enabled                bool
 	APIKey                 string `json:"-"`
 	StorageRightsConfirmed bool
+	LocalConfigError       bool `json:"-"`
 }
 
 type BraveQuery struct {
@@ -52,12 +54,23 @@ type BraveClient struct {
 }
 
 func BraveConfigFromEnv() BraveConfig {
+	if brokerhttp.Enabled() {
+		value, err := localBraveConfig()
+		if err != nil {
+			return BraveConfig{LocalConfigError: true}
+		}
+		return value
+	}
 	return BraveConfig{Enabled: os.Getenv("BILLIONMAIL_OKWHIP_SEARCH_BRAVE_ENABLED") == "true", APIKey: os.Getenv("BILLIONMAIL_OKWHIP_SEARCH_BRAVE_API_KEY"), StorageRightsConfirmed: os.Getenv("BILLIONMAIL_OKWHIP_SEARCH_BRAVE_STORAGE_RIGHTS_CONFIRMED") == "true"}
 }
 
 func (b *BraveClient) Status() BraveStatus {
 	status := BraveStatus{Provider: "brave", State: "not_configured"}
 	if b == nil {
+		return status
+	}
+	if b.config.LocalConfigError {
+		status.State = "configuration_error"
 		return status
 	}
 	status.Enabled = b.config.Enabled && Enabled()

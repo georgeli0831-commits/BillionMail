@@ -20,8 +20,12 @@ type modelConfig struct {
 }
 
 func boundedSettings(supplier string) bool {
+	directory, err := askai.SupplierSettingsDirectory(supplier)
+	if err != nil {
+		return false
+	}
 	for name, limit := range map[string]int64{"config.json": 64 << 10, "models.json": 1 << 20} {
-		info, err := os.Lstat(filepath.Join(askai.SUPPLIER_CONFIG_PATH, supplier, name))
+		info, err := os.Lstat(filepath.Join(directory, name))
 		if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 			return false
 		}

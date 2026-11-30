@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
-	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
 )
@@ -27,7 +24,8 @@ type Supplier struct {
 	BaseUrl         string `json:"baseUrl"`
 	BaseUrlExample  string `json:"baseUrlExample"`
 	IsUseUrlExample bool   `json:"isUseUrlExample"`
-	ApiKey          string `json:"apiKey"`
+	ApiKey          string `json:"apiKey,omitempty"`
+	HasApiKey       bool   `json:"hasApiKey"`
 	Home            string `json:"home"`
 	Help            string `json:"help"`
 	Status          bool   `json:"status"`
@@ -115,64 +113,38 @@ func Status() bool {
 // List retrieves a list of suppliers from the configuration directory.
 // It reads the supplier configuration files and returns a slice of Supplier structs.
 func List() []Supplier {
-	SyncTemplateToConfig() // Ensure templates are synced before listing suppliers
-
-	if !public.FileExists(SUPPLIER_CONFIG_PATH) {
-		return nil
+	names := map[string]bool{"openai": true, "deepseek": true, "qwen": true, "claude": true}
+	entries, _ := os.ReadDir(SUPPLIER_CONFIG_PATH)
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() != "template" {
+			names[canonicalSupplier(entry.Name())] = true
+		}
 	}
-
-	supplierList := make([]Supplier, 0)
-	supplierNameList, err := os.ReadDir(SUPPLIER_CONFIG_PATH) // This is just a placeholder for the actual implementation
-	if err != nil {
-		return supplierList
+	result := make([]Supplier, 0, len(names))
+	for name := range names {
+		config, err := supplierMetadata(name)
+		if err == nil {
+			result = append(result, *config)
+		}
 	}
-	for _, supplier := range supplierNameList {
-		if !supplier.IsDir() {
-			continue
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Sort == result[j].Sort {
+			return result[i].SupplierName < result[j].SupplierName
 		}
-
-		if supplier.Name() == "template" {
-			continue
-		}
-
-		supplierPath := SUPPLIER_CONFIG_PATH + "/" + supplier.Name()
-		configFile := supplierPath + "/config.json"
-		if !public.FileExists(configFile) {
-			continue
-		}
-
-		fBody, err := os.ReadFile(configFile)
-		if err != nil {
-			continue
-		}
-		var supplierConfig Supplier
-		err = json.Unmarshal(fBody, &supplierConfig)
-		if err != nil {
-			continue
-		}
-
-		if supplierConfig.BaseUrl == "" || supplierConfig.ApiKey == "" {
-			supplierConfig.Status = false // If base URL or API key is missing, set status to false
-		}
-
-		supplierList = append(supplierList, supplierConfig)
-	}
-
-	// Sort suppliers by their sort order ASC
-	if len(supplierList) > 0 {
-		sort.Slice(supplierList, func(i, j int) bool {
-			return supplierList[i].Sort < supplierList[j].Sort
-		})
-	}
-
-	return supplierList
+		return result[i].Sort < result[j].Sort
+	})
+	return result
 }
 
 // Models retrieves the list of models for a given supplier from the models.json file.
 // It reads the file, unmarshals the JSON content into a slice of ModelInfo structs, and returns it.
 // If the file does not exist or an error occurs, it returns an empty slice.
 func GetModelList(supplierName string) []ModelInfo {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	dir, pathErr := supplierDirectory(supplierName, false)
+	if pathErr != nil {
+		return nil
+	}
+	modelsFile := filepath.Join(dir, "models.json")
 
 	Models := make([]ModelInfo, 0)
 	if !public.FileExists(modelsFile) {
@@ -189,7 +161,7 @@ func GetModelList(supplierName string) []ModelInfo {
 	// 	return Models // If the supplier is not active or missing API key/base URL, return empty models
 	// }
 
-	fBody, err := os.ReadFile(modelsFile)
+	fBody, err := privateRegularRead(modelsFile, 1<<20, false)
 	if err != nil {
 		return Models
 	}
@@ -200,6 +172,7 @@ func GetModelList(supplierName string) []ModelInfo {
 	}
 
 	for i := 0; i < len(Models); i++ {
+		Models[i].SupplierName = canonicalSupplier(supplierName)
 		if Models[i].Title == "" {
 			Models[i].Title = fmt.Sprintf("%s/%s", supplierName, Models[i].ModelId)
 		}
@@ -235,7 +208,7 @@ func saveModelsToFile(modelsFile string, models []ModelInfo) error {
 		return err
 	}
 
-	err = os.WriteFile(modelsFile, fBody, os.ModePerm)
+	err = writePrivateAIFile(modelsFile, fBody)
 	if err != nil {
 		return err
 	}
@@ -247,7 +220,15 @@ func saveModelsToFile(modelsFile string, models []ModelInfo) error {
 // If the model already exists, it updates the existing entry; otherwise, it appends the new model.
 // It reads the existing models, modifies or adds the new model, and writes the updated list.
 func SaveModelInfo(supplierName string, modelId string, modelInfo ModelInfo) error {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	if !validModelID(modelId) {
+		return errors.New("模型 ID 无效")
+	}
+	dir, err := supplierDirectory(supplierName, true)
+	if err != nil {
+		return errLocalSecret
+	}
+	modelInfo.SupplierName = canonicalSupplier(supplierName)
+	modelsFile := filepath.Join(dir, "models.json")
 
 	// Read existing models
 	existingModels := GetModelList(supplierName)
@@ -269,62 +250,16 @@ func SaveModelInfo(supplierName string, modelId string, modelInfo ModelInfo) err
 // It constructs the API URL using the supplier's base URL and sends a GET request with the API key.
 // It processes the response to extract model information and saves it in the models.json file.
 func GetCloudModels(supplierName string) {
-	supplierConfig, err := ReadSupplierConfig(supplierName)
+	config, err := ReadSupplierConfig(supplierName)
+	if err != nil || config == nil {
+		return
+	}
+	models, err := authenticatedModels(context.Background(), supplierName, config.BaseUrl, config.ApiKey)
 	if err != nil {
 		return
 	}
-	if supplierConfig.ApiKey == "" || supplierConfig.BaseUrl == "" {
-		return
-	}
-
-	apiUrl := supplierConfig.BaseUrl + "/models"
-	client := &http.Client{Timeout: 15 * time.Second}
-	req, err := http.NewRequest("GET", apiUrl, nil)
-	if err != nil {
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+supplierConfig.ApiKey)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return // Handle error appropriately, e.g., log it or return an error
-	}
-
-	var response struct {
-		Data []struct {
-			ID      string `json:"id"`
-			Object  string `json:"object"`
-			OwnedBy string `json:"owned_by"`
-		} `json:"data"`
-	}
-
-	resultBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return
-	}
-	if err := json.Unmarshal(resultBody, &response); err != nil {
-		return
-	}
-
-	// Process the response data
-	for _, model := range response.Data {
-		// Map the API response to the ModelInfo struct
-		modelInfo := ModelInfo{
-			Title:        "",
-			SupplierName: supplierName,
-			ModelId:      model.ID,
-			MaxTokens:    8192,
-			Capability:   []string{"llm"}, // Default capability, can be updated later
-			Status:       true,
-		}
-		// Save or update the model information
-		SaveModelInfo(supplierName, model.ID, modelInfo)
+	for _, model := range models {
+		_ = SaveModelInfo(supplierName, model.ModelId, model)
 	}
 }
 
@@ -356,11 +291,6 @@ func Models(supplierName string) []ModelInfo {
 	models := make([]ModelInfo, 0)
 	for _, supplier := range supplierList {
 		supplierModels := GetModelList(supplier)
-		if len(supplierModels) == 0 && isCheckStatus == false {
-			// 自动从供应商API获取模型列表
-			GetCloudModels(supplier)
-			supplierModels = GetModelList(supplier) // Re-fetch after getting cloud models
-		}
 		models = append(models, supplierModels...)
 	}
 
@@ -397,7 +327,11 @@ func AddModel(supplierName string, title string, modelId string, max_tokens int,
 // It reads the existing models, finds the model with the specified modelId, and removes it.
 // If the model is found and removed, it saves the updated list back to the file.
 func RemoveModel(supplierName string, modelId string) error {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	dir, pathErr := supplierDirectory(supplierName, false)
+	if pathErr != nil {
+		return pathErr
+	}
+	modelsFile := filepath.Join(dir, "models.json")
 
 	// Read existing models
 	existingModels := GetModelList(supplierName)
@@ -416,145 +350,45 @@ func RemoveModel(supplierName string, modelId string) error {
 // SaveSupplierConfig saves the supplier configuration to a JSON file.
 // It creates the necessary directory structure if it doesn't exist and writes the configuration to config.json.
 func SaveSupplierConfig(supplierName string, supplierConfig Supplier) error {
-	configDir := SUPPLIER_CONFIG_PATH + "/" + supplierName
-	if !public.FileExists(configDir) {
-		err := os.MkdirAll(configDir, os.ModePerm)
-		if err != nil {
-			return err
+	return writeSupplierDisk(supplierName, supplierConfig)
+}
+
+// ReadSupplierConfig is internal: it decrypts only for approved provider calls.
+func ReadSupplierConfig(supplierName string) (*Supplier, error) {
+	return readDecryptedSupplier(supplierName)
+}
+
+func SetSupplierConfig(supplierName, baseUrl, apiKey string) error {
+	config, err := supplierMetadata(supplierName)
+	if err != nil {
+		return errors.New("供应商配置不可用")
+	}
+	config.BaseUrl = baseUrl
+	config.ApiKey = apiKey
+	return SaveSupplierConfig(supplierName, *config)
+}
+
+// Testing performs one explicit authenticated, bounded /models request. Reads
+// and saves never invoke it. A 404 is not credential validation success.
+func Testing(supplierName, baseUrl, apiKey string) error {
+	if apiKey == "" {
+		config, err := ReadSupplierConfig(supplierName)
+		if err != nil || config == nil {
+			return errors.New("请先保存该供应商的 API Key")
+		}
+		apiKey = config.ApiKey
+		if baseUrl == "" {
+			baseUrl = config.BaseUrl
+		}
+		if baseUrl != config.BaseUrl {
+			return errors.New("请先保存新的 API 地址与 Key")
 		}
 	}
-	configFile := configDir + "/config.json"
-
-	fBody, err := json.MarshalIndent(supplierConfig, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	err = os.WriteFile(configFile, fBody, os.ModePerm)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	_, err := authenticatedModels(context.Background(), supplierName, baseUrl, apiKey)
+	return err
 }
 
-// ReadSupplierConfig reads the supplier configuration from a JSON file.
-// It checks if the configuration file exists, reads its content, and unmarshals it into a Supplier struct.
-func ReadSupplierConfig(supplierName string) (*Supplier, error) {
-	configFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/config.json"
-	if !public.FileExists(configFile) {
-		return nil, os.ErrNotExist
-	}
-	fBody, err := os.ReadFile(configFile)
-	if err != nil {
-		return nil, err
-	}
-	var supplierConfig Supplier
-	err = json.Unmarshal(fBody, &supplierConfig)
-	if err != nil {
-		return nil, err
-	}
-	return &supplierConfig, nil
-}
-
-// SetSupplierConfig updates the supplier configuration with the provided base URL and API key.
-// It reads the existing configuration, modifies it, and saves it back to the file.
-// If the configuration file does not exist, it returns an error indicating that the supplier configuration was not found.
-// This function is useful for updating the supplier's API settings without needing to recreate the entire configuration.
-func SetSupplierConfig(supplierName string, baseUrl string, apiKey string) error {
-	supplierConfig, err := ReadSupplierConfig(supplierName)
-	if err != nil {
-		return errors.New("supplier configuration not found")
-	}
-
-	supplierConfig.BaseUrl = baseUrl
-	supplierConfig.ApiKey = apiKey
-
-	return SaveSupplierConfig(supplierName, *supplierConfig)
-}
-
-// Testing validates the supplier's configuration by checking the base URL and API key.
-// It performs the following checks:
-// 1. Validates the base URL format.
-// 2. Tests the accessibility of the base URL by sending a HEAD request.
-// 3. Validates the API key by sending a GET request to the models endpoint.
-// If any of these checks fail, it returns an error indicating the issue.
-func Testing(supplierName, baseUrl, apiKey string) error {
-	if supplierName == "" || baseUrl == "" || apiKey == "" {
-		return errors.New("supplier name, base URL, and API key are required")
-	}
-
-	// Validate base URL format
-	parsedUrl, err := url.ParseRequestURI(baseUrl)
-	if err != nil {
-		return fmt.Errorf("invalid base URL format: %w", err)
-	}
-	if parsedUrl.Scheme != "http" && parsedUrl.Scheme != "https" {
-		return errors.New("base URL must use http or https protocol")
-	}
-	// Ensure the base URL ends with a slash
-	if err := testBaseURLAccessibility(baseUrl); err != nil {
-		return fmt.Errorf("base URL accessibility test failed: %w", err)
-	}
-	// Validate API key by making a request to the models endpoint
-	if err := testAPIKeyValidity(baseUrl, apiKey); err != nil {
-		return fmt.Errorf("API key validation failed: %w", err)
-	}
-
-	return nil
-}
-
-// testBaseURLAccessibility checks if the base URL is accessible by sending a HEAD request.
-// It returns an error if the request fails or if the response status is not OK (200).
-func testBaseURLAccessibility(baseUrl string) error {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Head(baseUrl)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	return nil
-}
-
-// testAPIKeyValidity checks if the provided API key is valid by making a GET request to the models endpoint.
-// It constructs the API URL using the base URL and sends a request with the API key in the Authorization header.
-// It returns an error if the request fails, if the response status is unauthorized (401),
-// or if the response status is not OK (200) or not found (404).
-func testAPIKeyValidity(baseUrl, apiKey string) error {
-	apiUrl := baseUrl + "/models"
-	client := &http.Client{Timeout: 15 * time.Second}
-	req, err := http.NewRequest("GET", apiUrl, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	switch resp.StatusCode {
-	case http.StatusOK:
-		return nil // API key is successfully validated
-	case http.StatusUnauthorized:
-		return errors.New("invalid API key")
-	case http.StatusNotFound:
-		return nil
-	default:
-		return fmt.Errorf("unexpected API response: %d %s",
-			resp.StatusCode, http.StatusText(resp.StatusCode))
-	}
-}
-
-// GetSupplierConfig retrieves the configuration for a specific supplier by its name.
-// It reads the configuration file and returns a Supplier struct containing the supplier's details.
-// If the configuration file does not exist or an error occurs, it returns an error.
-func GetSupplierConfig(supplierName string) (*Supplier, error) {
-	return ReadSupplierConfig(supplierName)
-}
+func GetSupplierConfig(supplierName string) (*Supplier, error) { return supplierMetadata(supplierName) }
 
 // SetSupplierStatus updates the status of a supplier in its configuration file.
 // It reads the existing configuration, modifies the status, and saves it back to the file.
@@ -575,7 +409,11 @@ func SetSupplierStatus(supplierName string, status bool) error {
 // It reads the existing models, modifies the status of the specified model, and saves the updated list back to the file.
 // If the model is not found, it returns an error indicating that the model does not exist
 func SetModelStatus(supplierName string, modelId string, status bool) error {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	dir, pathErr := supplierDirectory(supplierName, false)
+	if pathErr != nil {
+		return pathErr
+	}
+	modelsFile := filepath.Join(dir, "models.json")
 
 	// Read existing models
 	existingModels := GetModelList(supplierName)
@@ -621,28 +459,25 @@ func AddSupplier(supplierTitle string, supplierName string, baseUrl string, apiK
 // If the supplier does not exist, it returns an error indicating that the supplier cannot be found.
 // This function is useful for cleaning up unused suppliers from the configuration.
 func RemoveSupplier(supplierName string) error {
-	supplierPath := SUPPLIER_CONFIG_PATH + "/" + supplierName
-	if !public.FileExists(supplierPath) {
-		return errors.New("supplier does not exist")
+	if officialBase(supplierName) != "" {
+		return errors.New("不能删除内置供应商")
 	}
-	templatePath := SUPPLIER_TEMPLATE_PATH + "/" + supplierName
-	if public.FileExists(templatePath) {
-		return errors.New("Cannot delete the system's built-in model supplier.")
-	}
-
-	err := os.RemoveAll(supplierPath)
+	dir, err := supplierDirectory(supplierName, false)
 	if err != nil {
-		return err
+		return errors.New("供应商配置不可用")
 	}
-
-	return nil
+	return os.RemoveAll(dir)
 }
 
 // SetModelTitle updates the title of a model in the supplier's models.json file.
 // It reads the existing models, modifies the title of the specified model, and saves the updated list back to the file.
 // If the model is not found, it returns an error indicating that the model does not exist.
 func SetModelTitle(supplierName string, modelId string, title string) error {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	dir, pathErr := supplierDirectory(supplierName, false)
+	if pathErr != nil {
+		return pathErr
+	}
+	modelsFile := filepath.Join(dir, "models.json")
 	if !public.FileExists(modelsFile) {
 		return errors.New("models file does not exist for supplier: " + supplierName)
 	}
@@ -665,7 +500,11 @@ func SetModelTitle(supplierName string, modelId string, title string) error {
 // It reads the existing models, modifies the capability of the specified model, and saves the updated list back to the file.
 // If the model is not found, it returns an error indicating that the model does not exist.
 func SetModelCapability(supplierName string, modelId string, capability []string) error {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	dir, pathErr := supplierDirectory(supplierName, false)
+	if pathErr != nil {
+		return pathErr
+	}
+	modelsFile := filepath.Join(dir, "models.json")
 	if !public.FileExists(modelsFile) {
 		return errors.New("models file does not exist for supplier: " + supplierName)
 	}
@@ -689,7 +528,11 @@ func SetModelCapability(supplierName string, modelId string, capability []string
 // If the model is not found, it returns an error indicating that the model does not exist.
 // This function is useful for updating model configurations without needing to remove and re-add the model.
 func ModifyModel(supplierName string, modelId string, maxTokens int, capability []string, title string) error {
-	modelsFile := SUPPLIER_CONFIG_PATH + "/" + supplierName + "/models.json"
+	dir, pathErr := supplierDirectory(supplierName, false)
+	if pathErr != nil {
+		return pathErr
+	}
+	modelsFile := filepath.Join(dir, "models.json")
 	if !public.FileExists(modelsFile) {
 		return errors.New("models file does not exist for supplier: " + supplierName)
 	}

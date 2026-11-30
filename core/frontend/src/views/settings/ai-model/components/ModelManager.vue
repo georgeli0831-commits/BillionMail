@@ -1,18 +1,29 @@
 <template>
 	<!-- <n-modal preset="card" draggable :close-on-esc="false" :mask-closable="false" title="Model manager"
         class="w-180 customer-modal" segmented v-model:show="show"> -->
+	<n-alert v-if="providerError" type="error" class="mb-12px" role="alert">{{
+		providerError
+	}}</n-alert>
+	<n-alert v-if="providerNotice" type="info" class="mb-12px" role="status">{{
+		providerNotice
+	}}</n-alert>
 	<div class="manager-wrapper">
 		<!-- Provider list -->
 		<div class="left-provider">
 			<div class="provider-list">
-				<div v-for="item in providerList" :key="item.supplierName"
+				<div
+					v-for="item in providerList"
+					:key="item.supplierName"
 					:class="['provider-item', { active: item.supplierName == currentProvider?.supplierName }]"
-					@click="getModelListBySupplier(item)">
+					:aria-disabled="providerBusy"
+					@click="!providerBusy && getModelListBySupplier(item)">
 					<div class="item-icon">
 						<n-image v-if="item.icon" :src="item.icon" height="24" width="24"></n-image>
 						<i v-else class="i-ai:big-model w-6.5 h-6.5"></i>
 					</div>
-					<span class="tit">{{ item.supplierTitle[0].toUpperCase() + item.supplierTitle.slice(1) }}</span>
+					<span class="tit">{{
+						item.supplierTitle[0].toUpperCase() + item.supplierTitle.slice(1)
+					}}</span>
 					<span :class="['status', { active: item.status }]"></span>
 				</div>
 			</div>
@@ -32,13 +43,19 @@
 				<div class="top-switch">
 					<div class="switch-info">
 						<!-- <i class="i-ic:baseline-error text-5"></i> -->
-						<span class="tit">{{ currentProvider.supplierName ? currentProvider.supplierName[0].toUpperCase()
-							+
-							currentProvider.supplierName.slice(1):"" }}</span>
-						<n-switch v-model:value="currentProvider.status"
+						<span class="tit">{{
+							currentProvider.supplierName
+								? currentProvider.supplierName[0].toUpperCase() +
+									currentProvider.supplierName.slice(1)
+								: ''
+						}}</span>
+						<n-switch
+							v-model:value="currentProvider.status"
+							:disabled="providerBusy"
 							@update:value="status => changeProviderStatus(status, modelStore)"></n-switch>
 					</div>
-					<i class="i-ri:delete-bin-3-line text-5.5 hover:text-red-5 cursor-pointer"
+					<i
+						class="i-ri:delete-bin-3-line text-5.5 hover:text-red-5 cursor-pointer"
 						@click="removeProvider(modelStore)"></i>
 				</div>
 				<div class="center-api">
@@ -46,31 +63,58 @@
 						<n-form-item :label="$t('settings.aiModel.aPIKey')">
 							<div class="w-100%">
 								<n-input-group>
-									<n-input v-model:value="currentProvider.apiKey"></n-input>
-									<n-button @click="checkProviderApiConfiguration(modelStore)">{{$t("settings.aiModel.check")}}</n-button>
+									<n-input
+										v-model:value="currentProvider.apiKey"
+										type="password"
+										show-password-on="click"
+										autocomplete="new-password"
+										:disabled="providerBusy"
+										:placeholder="
+											currentProvider.hasApiKey ? '已配置；留空保留原 Key' : '尚未配置 API Key'
+										"></n-input>
+									<n-button
+										:disabled="providerBusy"
+										@click="checkProviderApiConfiguration(modelStore)"
+										>{{ $t('settings.aiModel.check') }}</n-button
+									>
 								</n-input-group>
-								<n-button text type="info" class="mt-5px"
-									@click="getProviderConfiguration(modelStore)">{{$t("settings.aiModel.getKey")}}</n-button>
+								<n-button
+									text
+									type="info"
+									class="mt-5px"
+									@click="getProviderConfiguration(modelStore)"
+									>读取配置状态（不显示 Key）</n-button
+								>
 							</div>
 						</n-form-item>
 						<n-form-item :label="$t('settings.aiModel.apiPath')">
 							<div class="w-100%">
-								<n-input v-model:value="currentProvider.baseUrl"></n-input>
-								<span class="text-[var(--color-text-3)] mt-5">{{$t("settings.aiModel.example")}}: https://api.deepseek.com/v1</span>
+								<n-input v-model:value="currentProvider.baseUrl" :disabled="providerBusy"></n-input>
+								<span class="text-[var(--color-text-3)] mt-5"
+									>填写所选服务官方 API 地址；千问端点、Key 与模型须地域匹配</span
+								>
 							</div>
 						</n-form-item>
 					</n-form>
-					<n-button type="primary" @click="setProviderConfiguration(modelStore)">{{$t("settings.aiModel.saveAPI")}}</n-button>
+					<n-button
+						type="primary"
+						:loading="providerBusy"
+						:disabled="providerBusy"
+						@click="setProviderConfiguration(modelStore)"
+						>{{ $t('settings.aiModel.saveAPI') }}</n-button
+					>
 				</div>
+				<p>保存与启用不会自动请求模型。列表连接检查不等于生成成功；新增或替换 Key 后请先保存。</p>
+				<GenerationTest :provider="currentProvider" :models="modelList" />
 				<div class="bottom-model-list">
 					<div class="header-tit">
 						<div>
-							<span class="tit">{{$t("settings.aiModel.model")}}</span>
-							<span class="sub-tit">{{$t("settings.aiModel.byDefault")}}</span>
+							<span class="tit">{{ $t('settings.aiModel.model') }}</span>
+							<span class="sub-tit">{{ $t('settings.aiModel.byDefault') }}</span>
 						</div>
 						<div class="add-model" @click="handleAddModel">
 							<i class="i-ic:baseline-control-point text-4"></i>
-							<span class="tit">{{$t("settings.aiModel.addModel")}}</span>
+							<span class="tit">{{ $t('settings.aiModel.addModel') }}</span>
 						</div>
 					</div>
 					<div v-for="item in modelList" :key="item.title" class="model-list">
@@ -78,10 +122,12 @@
 							<!-- <i class="i-ic:round-check-circle-outline text-5"></i> -->
 							<span class="model-name">{{ item.title }}</span>
 							<div class="operation">
-								<n-switch v-model:value="item.status" @update:value="
-									status => setModelStatus(item, status, modelStore)
-								"></n-switch>
-								<i class="i-material-symbols:delete-outline text-5" @click="removeModel(item,modelStore)"></i>
+								<n-switch
+									v-model:value="item.status"
+									@update:value="status => setModelStatus(item, status, modelStore)"></n-switch>
+								<i
+									class="i-material-symbols:delete-outline text-5"
+									@click="removeModel(item, modelStore)"></i>
 							</div>
 						</div>
 					</div>
@@ -99,6 +145,7 @@
 
 <script setup lang="ts">
 import AddProvider from './AddProvider.vue'
+import GenerationTest from './GenerationTest.vue'
 import AddModel from './AddModel.vue'
 import { ModelStore, Provider } from '../dto'
 import {
@@ -110,11 +157,14 @@ import {
 	setProviderConfiguration,
 	setModelStatus,
 	removeProvider,
-	removeModel
+	removeModel,
 } from '../controller'
 const modelStore = inject<ModelStore>('modelStore')!
 const {
 	providerList,
+	providerBusy,
+	providerError,
+	providerNotice,
 	modelList,
 	currentProvider,
 	configurationLoading,
@@ -127,7 +177,10 @@ getProviderList(modelStore)
  * @description Get model list
  */
 function getModelListBySupplier(provider: Provider) {
-	currentProvider.value = provider
+	currentProvider.value = { ...provider, apiKey: '' }
+	modelList.value = []
+	providerError.value = ''
+	providerNotice.value = ''
 	getModelList(provider.supplierName, modelStore)
 }
 
@@ -204,7 +257,7 @@ function handleAddModel() {
 					border-radius: 50%;
 
 					&.active {
-						background: var(--color-primary-1)
+						background: var(--color-primary-1);
 					}
 				}
 			}

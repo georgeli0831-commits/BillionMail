@@ -4,6 +4,7 @@
 			<span class="tit-content">{{ $t('template.ai.title') }}</span>
 		</div>
 
+		<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
 		<div class="ai-container">
 			<div class="chat-area">
 				<!-- <div class="model-select">
@@ -105,11 +106,12 @@
 							<div class="flex justify-start gap-10px">
 								<div class="w-160px">
 									<n-select
-										v-model:value="currentModelTitle"
-										:options="modelList"
+										:value="currentModelKey"
+										:disabled="isChat"
+										:options="modelOptions"
 										:consistent-menu-width="false"
-										label-field="title"
-										value-field="title"
+										label-field="label"
+										value-field="value"
 										@update:value="changeModel">
 									</n-select>
 								</div>
@@ -174,18 +176,20 @@
 							<n-button
 								style="width: 134px"
 								type="primary"
-								:disabled="!previewCode"
+								:disabled="!previewCode || isChat || saving"
+								:loading="saving"
 								@click="goToSendEmail">
 								<template #icon>
 									<i class="i-mingcute:mail-send-fill"></i>
 								</template>
-								{{ $t('template.ai.send') }}
+								保存到任务草稿
 							</n-button>
 						</div>
 						<n-scrollbar style="height: calc(100% - 40px)">
-							<div v-if="previewStatus == 'view' && isChat" v-html="previewCode"></div>
 							<iframe
-								v-else-if="previewStatus == 'view' && !isChat"
+								v-if="previewStatus == 'view'"
+								sandbox=""
+								referrerpolicy="no-referrer"
 								:srcdoc="previewCode"
 								frameborder="0"
 								class="w-100%"
@@ -213,6 +217,7 @@ import {
 	getHtmlTemplateContent,
 	saveCodeChange,
 	stopChat,
+	disposeChat,
 	removeSignCode,
 	getContentFromTitleTags,
 } from './controller'
@@ -234,6 +239,7 @@ const {
 	currentChatRecordKey,
 	currentModel,
 	isChat,
+	error,
 	chatScrollRef,
 	scrollWrapperRef,
 	scrollable,
@@ -246,20 +252,34 @@ const {
 const route = useRoute()
 
 const previewStatus = ref('view')
+const saving = ref(false)
+const modelKey = (item: { supplierName: string; modelId: string }) =>
+	JSON.stringify([item.supplierName, item.modelId])
+const currentModelKey = computed(() => modelKey(currentModel.value))
+const modelOptions = computed(() =>
+	modelList.value.map(item => ({
+		label: `${item.supplierName} · ${item.title || item.modelId}`,
+		value: modelKey(item),
+	}))
+)
 
 chatId.value = route.params.chatId as string
 
 /**
  * @description Handle model select
  */
-function changeModel(_: string, options: any) {
-	currentModel.value = options
+function changeModel(value: string) {
+	const selected = modelList.value.find(item => modelKey(item) === value)
+	if (selected) {
+		currentModel.value = selected
+		currentModelTitle.value = selected.title
+	}
 }
 
 /**
  * @description Get html template code content
  */
-getHtmlTemplateContent(store)
+getHtmlTemplateContent(store).catch(() => {})
 
 /**
  * @description Initial chatInfo and modelList
@@ -321,7 +341,11 @@ function handleScroll(event: WheelEvent) {
  * @description Go to send email
  */
 async function goToSendEmail() {
-	await saveCodeChange(store)
+	if (saving.value || isChat.value) return
+	saving.value = true
+	const saved = await saveCodeChange(store)
+	saving.value = false
+	if (!saved) return
 	globalStore.temp_subject = previewTit.value
 	router.push({
 		path: '/market/task/edit',
@@ -330,6 +354,8 @@ async function goToSendEmail() {
 		},
 	})
 }
+
+onUnmounted(() => disposeChat(store))
 
 onMounted(() => {
 	scrollWrapperHeightChange()

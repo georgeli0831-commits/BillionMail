@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/gogf/gf/v2/frame/g"
 )
@@ -27,9 +28,10 @@ type TempChat struct {
 }
 
 type ChatUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`     // Number of tokens in the prompt
-	CompletionTokens int `json:"completion_tokens"` // Number of tokens in the completion
-	TotalTokens      int `json:"total_tokens"`      // Total number of tokens used
+	PromptTokens     int  `json:"prompt_tokens"`     // Number of tokens in the prompt
+	CompletionTokens int  `json:"completion_tokens"` // Number of tokens in the completion
+	TotalTokens      int  `json:"total_tokens"`      // Total number of tokens used
+	Estimated        bool `json:"estimated,omitempty"`
 }
 
 type Message struct {
@@ -72,20 +74,26 @@ type ChatInfo struct {
 
 var ChatStatus = map[string]bool{}
 
+var chatStatusMu sync.RWMutex
+var chatCancel = map[string]context.CancelFunc{}
+
+func activeChat(chatID string) bool {
+	chatStatusMu.RLock()
+	defer chatStatusMu.RUnlock()
+	return ChatStatus[chatID]
+}
+
 func SaveTempChat(chatId string, chatInfo *TempChat) error {
 	// Implementation for saving a temporary chat
 	// This function should handle the logic for saving the temporary chat information
-	tempChatPath := CHAT_CONFIG_PATH + "/" + chatId
-	if !public.FileExists(tempChatPath) {
-		os.MkdirAll(tempChatPath, os.ModePerm)
+	if _, err := draftDirectory(chatId, true); err != nil {
+		return err
 	}
 	jsonData, err := json.Marshal(chatInfo)
 	if err != nil {
 		return err
 	}
-	tempChatFile := tempChatPath + "/config.json"
-	os.WriteFile(tempChatFile, jsonData, 0644)
-	return nil
+	return writeDraftFile(chatId, "config.json", jsonData)
 }
 
 func GetTempChat(chatId string) (*TempChat, error) {
@@ -110,16 +118,14 @@ func GetTempChat(chatId string) (*TempChat, error) {
 func SaveChat(chatId string, chatInfo *ChatInfo) error {
 	// Implementation for saving chat information
 	// This function should handle the logic for saving the chat information
-	chatPath := CHAT_CONFIG_PATH + "/" + chatId
-	if !public.FileExists(chatPath) {
-		os.MkdirAll(chatPath, os.ModePerm)
+	if _, err := draftDirectory(chatId, true); err != nil {
+		return err
 	}
 	jsonData, err := json.Marshal(chatInfo)
 	if err != nil {
 		return err
 	}
-	chatFile := chatPath + "/info.json"
-	return os.WriteFile(chatFile, jsonData, 0644)
+	return writeDraftFile(chatId, "info.json", jsonData)
 }
 
 func GetChat(chatId string) (*ChatInfo, error) {
@@ -246,13 +252,16 @@ func Chat(ctx context.Context, chatId string, supplierName string, modelId strin
 		return errors.New("Content cannot be empty")
 	}
 
-	supplierInfo, err := GetSupplierConfig(supplierName)
+	supplierInfo, err := ReadSupplierConfig(supplierName)
 	if err != nil {
 		return errors.New("Supplier not found")
 	}
+	if !supplierInfo.Status || supplierInfo.ApiKey == "" {
+		return errors.New("请先保存并启用该供应商")
+	}
 
 	modelInfo := GetModelInfo(supplierName, modelId)
-	if modelInfo == nil {
+	if modelInfo == nil || !modelInfo.Status {
 		return errors.New("Model not found")
 	}
 
@@ -269,13 +278,30 @@ func Chat(ctx context.Context, chatId string, supplierName string, modelId strin
 		return errors.New("Failed to save chat")
 	}
 
-	ChatStatus[chatId] = true // Set chat status to active
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	chatStatusMu.Lock()
+	if ChatStatus[chatId] {
+		chatStatusMu.Unlock()
+		return errors.New("该草稿正在生成，请先停止或等待结束")
+	}
+	ChatStatus[chatId] = true
+	chatCancel[chatId] = cancel
+	chatStatusMu.Unlock()
 	defer func() {
+		chatStatusMu.Lock()
+		defer chatStatusMu.Unlock()
 		delete(ChatStatus, chatId) // Ensure chat status is removed after processing
+		delete(chatCancel, chatId)
 	}()
 
-	aiObj := NewOpenAI(ctx, supplierInfo.ApiKey, supplierInfo.BaseUrl, modelId, chatId, supplierName, modelInfo.MaxTokens)
-	aiObj.GetClient()
+	aiObj := NewOpenAI(child, supplierInfo.ApiKey, supplierInfo.BaseUrl, modelId, chatId, supplierName, modelInfo.MaxTokens)
+	if aiObj == nil {
+		return errors.New("AI 草稿会话不可用")
+	}
+	if aiObj.GetClient() == nil {
+		return errors.New("AI 连接代理不可用")
+	}
 	return aiObj.Chat(content, isText)
 }
 
@@ -294,12 +320,17 @@ func RemoveChat(chatId string) error {
 }
 
 func Stop(chatId string) error {
+	chatStatusMu.Lock()
+	defer chatStatusMu.Unlock()
 	// Implementation for stopping a chat
 	// This function should handle the logic for stopping a chat based on the provided parameters
 	if _, exists := ChatStatus[chatId]; !exists {
 		return errors.New("Chat not found or already stopped")
 	}
 	ChatStatus[chatId] = false // Set chat status to inactive
+	if cancel := chatCancel[chatId]; cancel != nil {
+		cancel()
+	}
 	return nil
 }
 
@@ -353,15 +384,16 @@ func GetHtml(chatId string) (string, error) {
 // ModifyHtml modifies the HTML content of a chat by its ID
 // This function should handle the logic for modifying the HTML content of a chat based on the provided chat ID and content
 func ModifyHtml(chatId string, content string) error {
-	filename := CHAT_CONFIG_PATH + "/" + chatId + "/code.html"
-	// if !public.FileExists(filename) {
-	// 	return errors.New("HTML file not found")
-	// }
-	g.DB().Model("email_templates").Where("chat_id", chatId).Update(g.Map{
+	if err := writeDraftFile(chatId, "code.html", []byte(content)); err != nil {
+		return err
+	}
+	_, err := g.DB().Model("email_templates").Where("chat_id", chatId).Update(g.Map{
 		"content": content, // Update the HTML content in the database
 	})
-
-	return os.WriteFile(filename, []byte(content), os.ModePerm)
+	if err != nil {
+		return errors.New("AI 草稿模板更新失败")
+	}
+	return nil
 }
 
 func CopyChat(chatId string, domain string) (string, string, error) {

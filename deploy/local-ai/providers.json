@@ -1,0 +1,12 @@
+{
+  "ai": {
+    "api.openai.com": {"protocol":"openai", "prefixes":["/v1"]},
+    "api.deepseek.com": {"protocol":"openai", "prefixes":["", "/v1"]},
+    "api.anthropic.com": {"protocol":"anthropic", "prefixes":["/v1"]},
+    "dashscope.aliyuncs.com": {"protocol":"openai", "prefixes":["/compatible-mode/v1"]},
+    "dashscope-intl.aliyuncs.com": {"protocol":"openai", "prefixes":["/compatible-mode/v1"]},
+    "dashscope-us.aliyuncs.com": {"protocol":"openai", "prefixes":["/compatible-mode/v1"]}
+  },
+  "search": {"host":"api.search.brave.com", "path":"/res/v1/web/search"},
+  "limits": {"request_bytes":2097152, "response_bytes":8388608, "max_tokens":8192}
+}

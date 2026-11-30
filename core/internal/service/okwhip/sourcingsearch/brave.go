@@ -1,6 +1,7 @@
 package sourcingsearch
 
 import (
+	"billionmail-core/internal/service/brokerhttp"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
@@ -27,12 +28,23 @@ var uiLanguageFormat = regexp.MustCompile(`^[a-z]{2,3}-[A-Z]{2}$`)
 func NewBraveClient(config BraveConfig, client *http.Client) *BraveClient {
 	if client == nil {
 		client = &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 5 * time.Second, MaxConnsPerHost: 2}}
+		transport, err := brokerhttp.Transport("search", client.Transport)
+		if err != nil {
+			transport = unavailableSearchTransport{}
+		}
+		client.Transport = transport
 	}
 	copy := *client
 	copy.Jar = nil
 	copy.Timeout = 7 * time.Second
 	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &BraveClient{config: config, client: &copy, endpoint: "https://api.search.brave.com/res/v1/web/search"}
+}
+
+type unavailableSearchTransport struct{}
+
+func (unavailableSearchTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, ErrProviderUnavailable
 }
 
 func validBraveQuery(input BraveQuery) bool {

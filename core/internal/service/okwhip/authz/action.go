@@ -24,6 +24,7 @@ const (
 	AgentTokenIssue      Action = "agent_token_issue"
 	AgentTokenList       Action = "agent_token_list"
 	AgentTokenRevoke     Action = "agent_token_revoke"
+	LocalAIManage        Action = "local_ai_manage"
 )
 
 // Only trusted adapters construct principals: UI login context or verified MCP
@@ -57,7 +58,7 @@ func knownAction(action Action) bool {
 		return true
 	}
 	switch action {
-	case SuppressionList, SuppressionRemove, SuppressionImport, AgentTokenIssue, AgentTokenList, AgentTokenRevoke, SourcingCompaniesApprove:
+	case SuppressionList, SuppressionRemove, SuppressionImport, AgentTokenIssue, AgentTokenList, AgentTokenRevoke, SourcingCompaniesApprove, LocalAIManage:
 		return true
 	}
 	return false
@@ -76,6 +77,9 @@ func hasScope(scopes []string, action Action) bool {
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
 	if !knownAction(action) {
+		return ErrActionDenied
+	}
+	if action == LocalAIManage && (principal.Channel != "ui" || !Enabled() || os.Getenv("BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED") != "true") {
 		return ErrActionDenied
 	}
 	if IsWhatsAppAcquisitionAction(action) && !WhatsAppAcquisitionAvailable() {
