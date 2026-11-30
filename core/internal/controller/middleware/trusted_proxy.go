@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -82,15 +81,11 @@ func NormalizeClientIP(header map[string][]string, remoteAddr string, trusted ma
 }
 
 func peerTrusted(remoteAddr string, trusted map[netip.Addr]struct{}) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
+	peer, ok := peerAddr(remoteAddr)
+	if !ok {
 		return false
 	}
-	peer, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	_, ok := trusted[peer.Unmap()]
+	_, ok = trusted[peer]
 	return ok
 }
 

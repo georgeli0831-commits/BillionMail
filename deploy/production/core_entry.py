@@ -15,12 +15,17 @@ FIXED = {
     "BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED": "true",
     "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "/run/secrets/ai-broker-token",
     "BILLIONMAIL_AI_MASTER_KEY_FILE": "/run/secrets/ai-master-key",
+    "BILLIONMAIL_OKWHIP_DEPLOY_PROFILE": "production-v1",
+    "BILLIONMAIL_OKWHIP_BM4_ENABLED": "true",
+    "BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE": "/run/secrets/okwhip-admin/initial-password",
 }
 
 try:
     for key, value in FIXED.items():
         if os.getenv(key) != value:
             raise ValueError("fixed production safety environment changed")
+    if os.getenv("ADMIN_PASSWORD") is not None:
+        raise ValueError("administrator password must come from the owner file, not the environment")
     if os.getenv("BILLIONMAIL_OKWHIP_MCP_ENABLED", "false") != "false":
         raise ValueError("MCP is not part of production v1")
     if not os.getenv("BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS") or not os.getenv("BILLIONMAIL_OKWHIP_PUBLIC_URL", "").startswith("https://"):

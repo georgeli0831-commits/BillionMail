@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"github.com/gogf/gf/v2/database/gdb"
+	"os"
+	"strings"
 )
 
 var bm4InitializationError error
@@ -30,8 +32,40 @@ var bm4InitialCredentials authz.Credentials = func() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	// The production profile keeps the owner's administrator password out of
+	// the env file, whose parser cannot carry every character a password may use.
+	if path := os.Getenv(AdminPasswordFileEnv); path != "" {
+		password, err := ReadAdminPasswordFile(path)
+		return name, password, err
+	}
 	password, err := public.DockerEnv("ADMIN_PASSWORD")
 	return name, password, err
+}
+
+// AdminPasswordFileEnv names an owner-placed file holding the password of the
+// first administrator. It is read only when the account table is empty.
+const AdminPasswordFileEnv = "BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE"
+
+// ReadAdminPasswordFile returns the file's bytes verbatim except for one
+// trailing line ending, so any length (up to bcrypt's 72 bytes) and any
+// printable character the owner chose is preserved.
+func ReadAdminPasswordFile(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("administrator password file unavailable")
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() == 0 || info.Size() > 4096 {
+		return "", fmt.Errorf("administrator password file must be a private regular file")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("administrator password file unreadable")
+	}
+	value := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	if value == "" || len(value) > 72 || strings.ContainsAny(value, "\x00\r\n") {
+		return "", fmt.Errorf("administrator password must be 1-72 bytes on a single line")
+	}
+	return value, nil
 }
 
 var bm4InitialAPIToken = func(admin authz.InitialAdmin) (string, error) {

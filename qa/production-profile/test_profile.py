@@ -95,6 +95,8 @@ class StateTests(Fixture):
         self.assertEqual(self.values["BILLIONMAIL_OKWHIP_PUBLIC_URL"], "https://" + HOST)
         self.assertEqual(self.values["BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS"], "172.29.252.14,fd2a:7c19:37::14")
         self.assertEqual(self.values["BILLIONMAIL_MAIL_DELIVERY_ENABLED"], "false")
+        self.assertEqual(self.values["BILLIONMAIL_OKWHIP_DEPLOY_PROFILE"], "production-v1")
+        self.assertEqual(self.values["BILLIONMAIL_OKWHIP_BM4_ENABLED"], "true")
 
     def test_unsafe_values_refused(self):
         cases = [("BILLIONMAIL_MAIL_DELIVERY_ENABLED", "true"), ("BILLIONMAIL_OKWHIP_MCP_ENABLED", "true"),
@@ -104,7 +106,9 @@ class StateTests(Fixture):
                  ("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "123456789-abcdefghijk.apps.googleusercontent.com"),
                  ("BILLIONMAIL_OKWHIP_ACCESS_AUD", "a" * 64), ("BILLIONMAIL_OKWHIP_MCP_AGENT_PORT", "8090"),
                  ("HTTPS_PROXY", "http://proxy.invalid"), ("BILLIONMAIL_AI_BROKER_URL", "http://1.2.3.4:8088"),
-                 ("BILLIONMAIL_OKWHIP_U1_ENABLED", "yes"), ("RESOLVER_IPV4", "REPLACE_WITH_REVIEWED_RESOLVER")]
+                 ("BILLIONMAIL_OKWHIP_U1_ENABLED", "yes"), ("RESOLVER_IPV4", "REPLACE_WITH_REVIEWED_RESOLVER"),
+                 ("ADMIN_PASSWORD", "anything"), ("BILLIONMAIL_OKWHIP_BM4_ENABLED", "false"),
+                 ("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", ""), ("BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE", "/tmp/pw")]
         original = (self.path / "runtime.env").read_text()
         for key, value in cases:
             with self.subTest(key=key, value=value):
@@ -128,6 +132,20 @@ class StateTests(Fixture):
             profile.load(self.path)
         os.chown(self.path / "tunnel-token", profile.CLOUDFLARED_UID, profile.CLOUDFLARED_UID)
         os.chmod(self.path / "origin-tls" / "key.pem", 0o644)
+        with self.assertRaises(ValueError):
+            profile.load(self.path)
+
+    def test_admin_password_is_an_owner_file(self):
+        self.assertNotIn("ADMIN_PASSWORD", (self.path / "runtime.env").read_text().replace("ADMIN_PASSWORD_FILE", ""))
+        admin = self.path / "admin" / "initial-password"
+        admin.write_bytes(b"synthetic pass with = $ \" ' # and spaces\n")
+        os.chmod(admin, 0o600)
+        profile.load(self.path)  # any owner format is accepted; only mode and size are checked
+        os.chmod(admin, 0o644)
+        with self.assertRaises(ValueError):
+            profile.load(self.path)
+        os.chmod(admin, 0o600)
+        admin.write_bytes(b"")
         with self.assertRaises(ValueError):
             profile.load(self.path)
 
@@ -196,6 +214,9 @@ class ComposeTests(Fixture):
             lambda c: c[s]["core"].update(depends_on={"core-guard": {"condition": "service_started"}}),
             lambda c: c[s]["cloudflared"].update(depends_on={"connector-guard": {"condition": "service_healthy"}}),
             lambda c: c[s]["pgsql"].update(network_mode="bridge"),
+            lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_DEPLOY_PROFILE=""),
+            lambda c: c[s]["core"]["environment"].update(ADMIN_PASSWORD="x"),
+            lambda c: c[s]["core"]["volumes"].pop(next(i for i, m in enumerate(c[s]["core"]["volumes"]) if m["target"] == "/run/secrets/okwhip-admin")),
         ]
         for index, mutate in enumerate(cases):
             config = copy.deepcopy(self.config)

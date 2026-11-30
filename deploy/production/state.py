@@ -35,13 +35,20 @@ FIXED = {
     "FAIL2BAN_INIT": "n", "IP_WHITELIST_ENABLE": "false",
     "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false", "BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED": "true",
     "BILLIONMAIL_OKWHIP_MCP_ENABLED": "false",
+    # Selects the exact HTTPS host/origin policy in core instead of loopback-only.
+    "BILLIONMAIL_OKWHIP_DEPLOY_PROFILE": "production-v1",
+    # BM4 initialization never rewrites an existing administrator; the legacy
+    # path would overwrite an imported account's password on every start.
+    "BILLIONMAIL_OKWHIP_BM4_ENABLED": "true",
+    # The owner's administrator password is a file, never an env value.
+    "BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE": "/run/secrets/okwhip-admin/initial-password",
     "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "/run/secrets/ai-broker-token",
     "BILLIONMAIL_AI_MASTER_KEY_FILE": "/run/secrets/ai-master-key",
 }
 SSO_SECRET_FILE = "/run/secrets/okwhip-sso/google-client-secret"
 OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE",
             "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6"}
-GENERATED = {"DBPASS", "REDISPASS", "ADMIN_PASSWORD", "SafePath", "OWNER_ID"}
+GENERATED = {"DBPASS", "REDISPASS", "SafePath", "OWNER_ID"}
 REQUIRED = (set(FIXED) | GENERATED | {
     "CORE_IMAGE", "BROKER_IMAGE", "GUARD_IMAGE", "PG_IMAGE", "REDIS_IMAGE", "CLOUDFLARED_IMAGE",
     "ADMIN_USERNAME", "BILLIONMAIL_HOSTNAME", "TZ", "CONSOLE_HOST", "BILLIONMAIL_OKWHIP_PUBLIC_URL",
@@ -49,7 +56,7 @@ REQUIRED = (set(FIXED) | GENERATED | {
 } | {k + "_NET" + v for k in NETWORKS for v in "46"} | {k + "_GATEWAY" + v for k in NETWORKS for v in "46"}
             | {k + "_IPV" + v for k in HOSTS for v in "46"})
 # Feature switches the owner may turn on; anything else BILLIONMAIL_OKWHIP_* is refused.
-FEATURES = {"BILLIONMAIL_OKWHIP_BM4_ENABLED", "BILLIONMAIL_OKWHIP_U1_ENABLED", "BILLIONMAIL_OKWHIP_U3_ENABLED",
+FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", "BILLIONMAIL_OKWHIP_U3_ENABLED",
             "BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "BILLIONMAIL_OKWHIP_U5_ENABLED",
             "BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "BILLIONMAIL_OKWHIP_W1_ENABLED", "BILLIONMAIL_OKWHIP_W2_ENABLED"}
 
@@ -60,7 +67,7 @@ FILES = {
     "tunnel-token": ("owner", 0o400),
     "origin-ca.pem": ("owner", 0o444),
 }
-DIRECTORIES = {"origin-tls": 0o700, "sso": 0o700}
+DIRECTORIES = {"origin-tls": 0o700, "sso": 0o700, "admin": 0o700}
 
 
 def default_addresses():
@@ -111,7 +118,7 @@ def init(path, core_image, console_host):
               "OWNER_ID": os.urandom(16).hex(), "SafePath": os.urandom(12).hex()}
     values["BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS"] = values["CONNECTOR_IPV4"] + "," + values["CONNECTOR_IPV6"]
     values["BILLIONMAIL_AI_BROKER_URL"] = "http://" + values["BROKER_IPV4"] + ":8088"
-    for key in ("DBPASS", "REDISPASS", "ADMIN_PASSWORD"):
+    for key in ("DBPASS", "REDISPASS"):
         values[key] = os.urandom(24).hex()
     token, master = os.urandom(32).hex().encode(), os.urandom(32)
     write_new(path / "ai-broker-token", token)
@@ -167,15 +174,17 @@ def load(path, check_owner_files=True):
     for key, wanted in FIXED.items():
         if values[key] != wanted:
             raise ValueError("fixed production safety configuration changed: " + key)
-    for key in ("DBPASS", "REDISPASS", "ADMIN_PASSWORD"):
+    # Only the generated internal service passwords have this format; the
+    # administrator password is the owner's own and lives in admin/initial-password.
+    for key in ("DBPASS", "REDISPASS"):
         if not re.fullmatch("[A-Za-z0-9_-]{24,128}", values[key]):
-            raise ValueError("generated 24-128 character private passwords required")
-    if len({values[k] for k in ("DBPASS", "REDISPASS", "ADMIN_PASSWORD")}) != 3:
-        raise ValueError("distinct private passwords required")
+            raise ValueError("generated 24-128 character private service passwords required")
+    if values["DBPASS"] == values["REDISPASS"]:
+        raise ValueError("distinct private service passwords required")
     for key in ("CORE_IMAGE", "BROKER_IMAGE", "GUARD_IMAGE", "PG_IMAGE", "REDIS_IMAGE", "CLOUDFLARED_IMAGE"):
         if not IMAGE.fullmatch(values[key]):
             raise ValueError("immutable image digests required")
-    if not re.fullmatch("[A-Za-z0-9_-]{12,64}", values["SafePath"]) or not re.fullmatch("[A-Za-z0-9_-]{3,64}", values["ADMIN_USERNAME"]):
+    if not re.fullmatch("[A-Za-z0-9_-]{12,64}", values["SafePath"]) or not re.fullmatch(r"[^\s=#]{1,64}", values["ADMIN_USERNAME"]):
         raise ValueError("invalid account or safe path")
     host = values["CONSOLE_HOST"]
     if not HOST.fullmatch(host) or values["BILLIONMAIL_OKWHIP_PUBLIC_URL"] != "https://" + host:
@@ -225,3 +234,10 @@ def files(path, state):
     secret = path / "sso" / "google-client-secret"
     if secret.exists() or secret.is_symlink():
         owner_path(secret)
+    owner_path(path / "admin", True)
+    admin = path / "admin" / "initial-password"
+    # Checked by mode and size only; the launcher never reads the owner's password.
+    if admin.exists() or admin.is_symlink():
+        owner_path(admin)
+        if not 1 <= admin.lstat().st_size <= 4096:
+            raise ValueError("administrator password file size invalid")

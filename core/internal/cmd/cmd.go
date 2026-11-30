@@ -182,6 +182,10 @@ var (
 				return err
 			}
 			s.Use(middleware.TrustedProxy(trustedProxies))
+			originPolicy, err := middleware.NewOriginPolicy(trustedProxies)
+			if err != nil {
+				return err
+			}
 
 			// ip whitelist middleware
 			s.Use(middleware.UnsubscribePrivacy)
@@ -213,7 +217,7 @@ var (
 			// Bind Server Hooks
 			s.BindHookHandlerByMap("/*", map[ghttp.HookName]ghttp.HandlerFunc{
 				ghttp.HookBeforeServe: func(r *ghttp.Request) {
-					if brokerhttp.Enabled() && !brokerhttp.LocalOrigin(r.Host, r.Header.Get("Origin")) {
+					if brokerhttp.Enabled() && !originPolicy.Allowed(r.Host, r.Header.Get("Origin"), r.RemoteAddr) {
 						r.Response.WriteStatusExit(http.StatusForbidden)
 						return
 					}

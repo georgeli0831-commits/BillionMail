@@ -101,6 +101,9 @@ services:
       BILLIONMAIL_MAIL_DELIVERY_ENABLED: "false"
       BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED: "true"
       BILLIONMAIL_OKWHIP_MCP_ENABLED: "false"
+      BILLIONMAIL_OKWHIP_DEPLOY_PROFILE: production-v1
+      BILLIONMAIL_OKWHIP_BM4_ENABLED: "true"
+      BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE: /run/secrets/okwhip-admin/initial-password
       BILLIONMAIL_AI_BROKER_URL: "http://${BROKER_IPV4}:8088"
       BILLIONMAIL_AI_BROKER_TOKEN_FILE: /run/secrets/ai-broker-token
       BILLIONMAIL_AI_MASTER_KEY_FILE: /run/secrets/ai-master-key
@@ -120,6 +123,7 @@ services:
       - ${MASTER_KEY_PATH:?}:/run/secrets/ai-master-key:ro
       - ${ORIGIN_TLS_PATH:?}:/etc/ssl/mail:ro
       - ${SSO_SECRETS_PATH:?}:/run/secrets/okwhip-sso:ro
+      - ${ADMIN_SECRETS_PATH:?}:/run/secrets/okwhip-admin:ro
       - core-guard-state:/run/production-guard:ro
       - pg-socket:/opt/billionmail/postgresql-socket:ro
       - core-conf:/opt/billionmail/conf

@@ -36,11 +36,19 @@ broker（broker-guard 命名空间）→ 公网 TCP 443（协议白名单由 bro
 - 其他来源的六种客户端地址头和 `Cf-Connecting-Ip` 一律删除，回退到套接字地址；
 - 未设置该变量时什么都不做，本地 profile 行为不变。
 
+功能版原先的全局 Host/Origin 钩子只允许回环地址加 http（本地 4361 UI）。生产必须显式设 `BILLIONMAIL_OKWHIP_DEPLOY_PROFILE=production-v1`，钩子才会改用 `console_origin.go` 的规则：
+
+- 来源必须是 connector 的确切地址；
+- Host 必须是控制台主机名（可带 `:443`）；
+- Origin 必须为空或正好是 `https://<控制台主机名>`。
+
+容器内健康检查只能是回环来源、`127.0.0.1:80`、不带 Origin。这个变量缺失、写错，或公开地址、connector 名单不完整时，core 拒绝启动，不会退回到宽松规则。未设置时，本地 profile 仍是原来的严格回环规则。
+
 core 镜像必须带 `org.okwhip.core.trusted-proxy=v1` 标签（已加到 `Dockerfiles/local-ai-core/Dockerfile`），否则启动器拒绝。
 
 ## 业主放置的文件（全部不进仓库，脚本不生成、不打印）
 
-`launch.py init` 只生成内部随机材料：数据库、Redis、管理员密码，broker 令牌和主密钥。其余文件由业主放进状态目录：
+`launch.py init` 只生成内部随机材料：数据库和 Redis 密码、broker 令牌、主密钥。管理员密码不由脚本生成，也不写进 `runtime.env`。其余文件由业主放进状态目录：
 
 | 路径 | 内容 | 要求 |
 | --- | --- | --- |
@@ -48,10 +56,18 @@ core 镜像必须带 `org.okwhip.core.trusted-proxy=v1` 标签（已加到 `Dock
 | `origin-ca.pem` | 签发源站证书的内部 CA 公钥证书 | 0444 |
 | `origin-tls/cert.pem`、`origin-tls/key.pem` | 源站证书和私钥，SAN 覆盖 console 主机名 | 0444 / 0600 |
 | `sso/google-client-secret` | Google 客户端密钥（可选） | 0600 |
+| `admin/initial-password` | 首个管理员的密码，业主原密码原样写入，只去掉末尾一个换行 | 0600，1–72 字节、单行 |
 
 `validate` 会离线做一次 TLS 握手，证明证书与私钥匹配、链到 `origin-ca.pem`、名字等于 console 主机名，三项缺一即拒绝。
 
 `runtime.env` 里留有 `REPLACE_` 占位，需逐项审核后填写：五个镜像 digest、`RESOLVER_IPV4`、`EDGE_IPV4`（可选 `EDGE_IPV6`）。边缘地址必须是当天 Cloudflare 文档核对过的公网地址或 /24（IPv6 /48）以内的前缀，最多 64 项。Google 与 Access 各自可选，但填了就必须成对填全。允许登录的邮箱只写在 Access 策略和后台绑定里，不写进本仓库。
+
+## 管理员账号
+
+管理员用户名写在 `runtime.env` 的 `ADMIN_USERNAME`，可以是业主原来的账号名（不含空白、`=`、`#`、引号、`$`、反斜杠）。管理员密码只放在 `admin/initial-password`，不限字符类型，长度不超过 bcrypt 的 72 字节。启动器只检查权限和大小，不读取内容；仓库、PR 和日志里都不出现密码。数据库、Redis 随机密码的格式限制不适用于它。
+
+- 新库：core 只在 account 表为空时读这个文件，建立该用户名和密码的管理员。之后可以删掉文件。
+- 导入原有数据库（原账号、原密码哈希）：生产固定 `BILLIONMAIL_OKWHIP_BM4_ENABLED=true`，初始化不会改写已有管理员；原版旧路径每次启动都会用环境值覆盖管理员密码，生产不走那条路径。导入时不需要这个文件。如果库是空的又没有文件，core 拒绝启动，不会生成默认管理员。数据库导入本身是单独的步骤，不在本 PR 内。
 
 ## 命令
 

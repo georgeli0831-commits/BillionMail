@@ -57,6 +57,7 @@ def compose_env(values, state_dir):
             "BROKER_TOKEN_PATH": str(state_dir / "ai-broker-token"),
             "MASTER_KEY_PATH": str(state_dir / "ai-master-key"),
             "ORIGIN_TLS_PATH": str(state_dir / "origin-tls"), "SSO_SECRETS_PATH": str(state_dir / "sso"),
+            "ADMIN_SECRETS_PATH": str(state_dir / "admin"),
             "TUNNEL_TOKEN_PATH": str(state_dir / "tunnel-token"), "ORIGIN_CA_PATH": str(state_dir / "origin-ca.pem"),
             "EDGE_IPV6": values.get("EDGE_IPV6", "")}
 
@@ -78,6 +79,7 @@ def expected_mounts(state_dir):
                  bind(state_dir / "ai-master-key", "/run/secrets/ai-master-key"),
                  bind(state_dir / "origin-tls", "/etc/ssl/mail"),
                  bind(state_dir / "sso", "/run/secrets/okwhip-sso"),
+                 bind(state_dir / "admin", "/run/secrets/okwhip-admin"),
                  volume("core-guard-state", "/run/production-guard", True),
                  volume("pg-socket", "/opt/billionmail/postgresql-socket", True),
                  volume("core-conf", "/opt/billionmail/conf"), volume("core-data", "/opt/billionmail/core/data"),
