@@ -4,6 +4,10 @@ Use this with [U2.md](U2.md), the approved [U2-PLAN.md](U2-PLAN.md) and
 [U1.md](U1.md). These are release procedures, not evidence that a release or
 deployment has occurred. No production enablement is performed by this document.
 
+For the v4.9 external SMTP relay capability, original UI entry and deployment
+checks, see [the deployment runbook](DEPLOYMENT-RUNBOOK.md). A successful SMTP
+connection check does not establish U1/U2 enforcement or actual delivery.
+
 ## Before enabling issuance
 
 1. Select a stable, trusted public HTTPS origin whose `/api/okwhip/unsubscribe`
