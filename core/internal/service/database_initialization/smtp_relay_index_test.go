@@ -73,6 +73,17 @@ func TestRelayDomainUniqueIndexPostgres(t *testing.T) {
 		}
 		verifyUniqueIndex(t)
 	})
+	t.Run("unrelated_same_named_index", func(t *testing.T) {
+		execute(t, `DROP INDEX public.uk_relay_domain`)
+		execute(t, `CREATE SCHEMA unrelated_fixture`)
+		execute(t, `CREATE TABLE unrelated_fixture.other_mapping(id INT)`)
+		execute(t, `CREATE INDEX uk_relay_domain ON unrelated_fixture.other_mapping(id)`)
+		if err := cleanupAndIndexRelayDomainMapping(ctx); err != nil {
+			t.Fatal("unrelated schema index prevented intended index creation:", err)
+		}
+		verifyUniqueIndex(t)
+		execute(t, `DROP SCHEMA unrelated_fixture CASCADE`)
+	})
 	if t.Failed() {
 		return
 	}
