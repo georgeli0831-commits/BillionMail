@@ -3,12 +3,15 @@ package middleware
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"strings"
 
 	"billionmail-core/internal/service/brokerhttp"
+
+	"github.com/gogf/gf/v2/net/ghttp"
 )
 
 // DeployProfileEnv selects the host/origin policy of the functional build.
@@ -48,6 +51,14 @@ func NewOriginPolicy(trusted map[netip.Addr]struct{}) (OriginPolicy, error) {
 		return OriginPolicy{}, fmt.Errorf("production console host must be a name, not an address")
 	}
 	return OriginPolicy{production: true, host: u.Hostname(), trusted: trusted}, nil
+}
+
+// Hook is the global before-serve check of the functional build; cmd.go
+// registers exactly this so tests exercise the same request chain.
+func (p OriginPolicy) Hook(r *ghttp.Request) {
+	if brokerhttp.Enabled() && !p.Allowed(r.Host, r.Header.Get("Origin"), r.RemoteAddr) {
+		r.Response.WriteStatusExit(http.StatusForbidden)
+	}
 }
 
 // Allowed is evaluated before every request of the functional build.

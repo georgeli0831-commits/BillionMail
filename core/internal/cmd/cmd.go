@@ -217,8 +217,8 @@ var (
 			// Bind Server Hooks
 			s.BindHookHandlerByMap("/*", map[ghttp.HookName]ghttp.HandlerFunc{
 				ghttp.HookBeforeServe: func(r *ghttp.Request) {
-					if brokerhttp.Enabled() && !originPolicy.Allowed(r.Host, r.Header.Get("Origin"), r.RemoteAddr) {
-						r.Response.WriteStatusExit(http.StatusForbidden)
+					originPolicy.Hook(r)
+					if r.IsExited() {
 						return
 					}
 					// Public unsubscribe pages never cache a recipient-bearing URL or leak its referrer.
