@@ -4,6 +4,8 @@ import { is, isDev } from '@/utils'
 // Routes reflect list
 const routesReflectList = [
 	'WhatsApp',
+	'Settings',
+	'Customer Development',
 	'Overview',
 	'Email Marketing',
 	'template',
@@ -13,9 +15,7 @@ const routesReflectList = [
 	'MailBoxes',
 	'SMTP',
 	'Logs',
-	'Settings',
 	'Automation',
-	'Customer Development',
 	'AI Center',
 ]
 

@@ -1,17 +1,15 @@
 <template>
-	<n-card title="搜索服务配置（Brave）" class="mt-20px">
+	<n-card :title="`${providerLabel(provider)} · 独立 API 配置`" class="mt-20px">
 		<n-spin :show="loading">
 			<p>
-				保存只更新本地配置，不证明搜索可用，也不会调用搜索服务。真实测试请到<router-link
-					to="/ai-center/research"
-					>找客研究</router-link
-				>明确搜索一页，消耗一次请求。
+				保存只更新当前提供方的独立配置，不证明 API
+				可用，不会调用外部服务。使用下方临时测试明确发起一次请求；每家 Key 互不代用。
 			</p>
 			<n-alert v-if="error" type="error" class="mb-12px" role="alert">{{ error }}</n-alert>
 			<n-alert v-if="notice" type="info" class="mb-12px" role="status">{{ notice }}</n-alert>
 			<n-form label-placement="top" :disabled="busy || loading || !loaded">
 				<n-form-item label="启用外部搜索"><n-switch v-model:value="enabled" /></n-form-item>
-				<n-form-item label="Brave API Key">
+				<n-form-item :label="`${providerLabel(provider)} API Key`">
 					<n-input
 						v-model:value="apiKey"
 						type="password"
@@ -19,18 +17,22 @@
 						autocomplete="new-password"
 						:placeholder="hasApiKey ? '已配置；留空保留原 Key' : '尚未配置 API Key'" />
 				</n-form-item>
-				<n-form-item label="结果存储权利（只读）">
+				<n-form-item v-if="provider === 'brave'" label="结果存储权利（只读）">
 					<n-tag :type="storageRightsConfirmed ? 'success' : 'warning'">{{
 						storageRightsConfirmed ? '后台已确认' : '待后台确认'
 					}}</n-tag>
 				</n-form-item>
-				<p>需先提供书面套餐名称和确认日期，再由后台核对并配置结果存储权利；本页不能修改此状态。</p>
+				<p v-if="provider === 'brave'">
+					需先提供书面套餐名称和确认日期，再由后台核对并配置结果存储权利；本页不能修改此状态。
+				</p>
+				<p v-if="provider !== 'brave'">当前仅支持临时结果，不持久保存客户或联系方式。</p>
 			</n-form>
 			<p>
 				当前编辑：{{ enabled ? '已启用' : '未启用' }} · Key {{ hasApiKey ? '已保存' : '未配置' }} ·
-				存储权利{{ storageRightsConfirmed ? '已确认' : '未确认' }} · 服务器状态：{{
-					status || '未读取'
-				}}
+				<span v-if="provider === 'brave'"
+					>存储权利{{ storageRightsConfirmed ? '已确认' : '未确认' }} ·
+				</span>
+				服务器状态：{{ status || '未读取' }}
 			</p>
 			<n-space
 				><n-button
@@ -46,14 +48,10 @@
 </template>
 <script setup lang="ts">
 import { instance } from '@/api'
-import { keyUpdate } from '../providers'
-interface SearchConfig {
-	provider: 'brave'
-	enabled: boolean
-	hasApiKey: boolean
-	storageRightsConfirmed: boolean
-	status: string
-}
+import { keyUpdate } from '../../ai-model/providers'
+import { providerLabel } from '../providers'
+import type { LocalSearchConfig, SearchProvider } from '@/types/local-search'
+const props = defineProps<{ provider: SearchProvider }>()
 const enabled = ref(false),
 	hasApiKey = ref(false),
 	apiKey = ref(''),
@@ -65,9 +63,10 @@ const loading = ref(false),
 	error = ref(''),
 	notice = ref('')
 let active = true
-function apply(value: SearchConfig) {
+function apply(value: LocalSearchConfig) {
 	if (
-		value?.provider !== 'brave' ||
+		value?.provider !== props.provider ||
+		typeof value.status !== 'string' ||
 		[value.enabled, value.hasApiKey, value.storageRightsConfirmed].some(
 			item => typeof item !== 'boolean'
 		)
@@ -87,9 +86,9 @@ async function load() {
 	loaded.value = false
 	apiKey.value = ''
 	try {
-		const value = await instance.post<SearchConfig, SearchConfig>(
+		const value = await instance.post<LocalSearchConfig, LocalSearchConfig>(
 			'/askai/local_search/get_config',
-			{}
+			{ provider: props.provider }
 		)
 		if (active) apply(value)
 	} catch {
@@ -105,9 +104,10 @@ async function save() {
 	error.value = ''
 	notice.value = ''
 	try {
-		const value = await instance.post<SearchConfig, SearchConfig>(
+		const value = await instance.post<LocalSearchConfig, LocalSearchConfig>(
 			'/askai/local_search/set_config',
 			{
+				provider: props.provider,
 				enabled: enabled.value,
 				...keyUpdate(apiKey.value),
 			}

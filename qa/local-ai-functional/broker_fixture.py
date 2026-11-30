@@ -13,9 +13,10 @@ import server
 import upstream
 import ui_proxy
 from provider_fixture import start, MODELS
+from search_fixture import SEARCH_HOSTS
 
 CERTS = Path('/qa-certs')
-ALLOWED = set(MODELS) | {'api.search.brave.com', 'qa-supplier.example.org'}
+ALLOWED = set(MODELS) | set(SEARCH_HOSTS) | {'api.search.brave.com', 'qa-supplier.example.org'}
 
 
 def resolve_fixture(host):

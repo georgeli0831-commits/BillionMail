@@ -30,9 +30,13 @@ type LocalSearchState struct {
 
 func localSearchPath() string { return filepath.Join(askai.SUPPLIER_CONFIG_PATH, ".local-search.json") }
 
-func readLocalSearch() (localSearchFile, error) {
+func readLocalSearch(providers ...string) (localSearchFile, error) {
 	var value localSearchFile
-	path := localSearchPath()
+	provider, err := localProviderName(providers)
+	if err != nil {
+		return value, err
+	}
+	path := localProviderPath(provider)
 	before, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return value, nil
@@ -83,9 +87,16 @@ func localStorageRights() bool {
 	return os.Getenv("BILLIONMAIL_OKWHIP_SEARCH_BRAVE_STORAGE_RIGHTS_CONFIRMED") == "true"
 }
 
-func GetLocalSearchConfig() (LocalSearchState, error) {
+func GetLocalSearchConfig(providers ...string) (LocalSearchState, error) {
 	if !brokerhttp.Enabled() {
 		return LocalSearchState{}, errLocalConfig
+	}
+	provider, err := localProviderName(providers)
+	if err != nil {
+		return LocalSearchState{}, err
+	}
+	if provider != "brave" {
+		return localProviderState(provider)
 	}
 	value, err := localBraveConfig()
 	if err != nil {
@@ -96,18 +107,26 @@ func GetLocalSearchConfig() (LocalSearchState, error) {
 }
 
 // Save does no networking. An empty key preserves the existing encrypted key.
-func SetLocalSearchConfig(enabled bool, key string) (LocalSearchState, error) {
+func SetLocalSearchConfig(enabled bool, key string, providers ...string) (LocalSearchState, error) {
 	if !brokerhttp.Enabled() || len(key) > 4096 || strings.ContainsAny(key, "\r\n\x00") {
 		return LocalSearchState{}, errLocalConfig
 	}
+	provider, err := localProviderName(providers)
+	if err != nil {
+		return LocalSearchState{}, err
+	}
 	localConfigLock.Lock()
 	defer localConfigLock.Unlock()
-	value, err := readLocalSearch()
+	value, err := readLocalSearch(provider)
 	if err != nil {
 		return LocalSearchState{}, err
 	}
 	if strings.TrimSpace(key) != "" {
-		value.Key, err = askai.EncryptLocalSecret(strings.TrimSpace(key))
+		plaintext := strings.TrimSpace(key)
+		if provider != "brave" {
+			plaintext = provider + ":" + plaintext
+		}
+		value.Key, err = askai.EncryptLocalSecret(plaintext)
 		if err != nil {
 			return LocalSearchState{}, errLocalConfig
 		}
@@ -116,7 +135,7 @@ func SetLocalSearchConfig(enabled bool, key string) (LocalSearchState, error) {
 	if enabled && value.Key == "" {
 		return LocalSearchState{}, errors.New("请先填写搜索 API Key")
 	}
-	path := localSearchPath()
+	path := localProviderPath(provider)
 	dir := filepath.Dir(path)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return LocalSearchState{}, errLocalConfig
@@ -148,12 +167,15 @@ func SetLocalSearchConfig(enabled bool, key string) (LocalSearchState, error) {
 		return LocalSearchState{}, errLocalConfig
 	}
 	state := "not_configured"
-	rights := localStorageRights()
+	rights := provider == "brave" && localStorageRights()
 	if enabled && value.Key != "" {
-		state = "storage_rights_required"
+		state = "configured"
+		if provider == "brave" && !rights {
+			state = "storage_rights_required"
+		}
 		if rights {
 			state = "configured"
 		}
 	}
-	return LocalSearchState{Provider: "brave", Enabled: enabled, HasAPIKey: value.Key != "", StorageRightsConfirmed: rights, Status: state}, nil
+	return LocalSearchState{Provider: provider, Enabled: enabled, HasAPIKey: value.Key != "", StorageRightsConfirmed: rights, Status: state}, nil
 }

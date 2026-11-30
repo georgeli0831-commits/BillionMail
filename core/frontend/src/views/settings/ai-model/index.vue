@@ -17,13 +17,14 @@
 			<!-- Model maneger modal -->
 			<ModelManager />
 		</n-card>
-		<SearchConfig />
+		<p class="mt-16px">
+			<router-link to="/settings/search">{{ $t('settings.search.link') }} →</router-link>
+		</p>
 	</div>
 </template>
 
 <script setup lang="tsx">
 import ModelManager from './components/ModelManager.vue'
-import SearchConfig from './components/SearchConfig.vue'
 import { ModelStore } from './dto'
 import { useModelManagerStore } from './store/index,'
 const modelManagerStore = useModelManagerStore()

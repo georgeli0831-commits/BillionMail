@@ -1,6 +1,6 @@
 <template>
 	<provider-status @status="status = $event" />
-	<SearchPreview />
+	<SearchPreview :text-only-whats-app-links="textOnlyWhatsAppLinks" />
 	<n-card title="外部关键词发现" class="mb-16px">
 		<p>
 			使用上方选定的策略版本。每次只请求一页，最多 20

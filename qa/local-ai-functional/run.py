@@ -138,6 +138,9 @@ def main():
             return execute(['docker', 'exec', containers['pgsql'], '/bin/sh', '-ec', 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -h /var/run/postgresql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"', 'qa', query], env).strip()
         assert sql('SELECT count(*) FROM okwhip_sourcing_discovery_runs') == '0', 'Ephemeral or denied discovery persisted a run'
         receipt['rights_false_no_discovery_rows'] = True
+        assert sql('SELECT count(*) FROM okwhip_sourcing_companies') == '3', 'Preview created an unexpected company'
+        assert sql('SELECT count(*) FROM bm_contacts') == '0', 'Preview created a contact'
+        receipt['preview_no_additional_company_or_contact_rows'] = True
         # Explicit QA operator phase change; no browser/API may grant rights.
         values['BILLIONMAIL_OKWHIP_SEARCH_BRAVE_STORAGE_RIGHTS_CONFIRMED'] = 'true'
         (state / 'runtime.env').write_text(''.join(key + '=' + value + '\n' for key, value in values.items()))
@@ -162,6 +165,9 @@ def main():
             assert counters.get(host + (':native_generate' if host == 'api.anthropic.com' else ':generate')) == 2
             assert counters.get(host + ':intentional_error') == 1 and not counters.get(host + ':auth_rejected')
         assert counters.get('api.anthropic.com:native_stream') == 1 and counters.get('api.search.brave.com:search') == 2
+        for host in ('google.serper.dev', 'api.tavily.com', 'api.exa.ai', 'api.hunter.io'):
+            assert counters.get(host + ':search') == 2 and not counters.get(host + ':auth_rejected')
+        receipt['additional_search_provider_requests_by_host'] = {host: counters[host + ':search'] for host in ('google.serper.dev', 'api.tavily.com', 'api.exa.ai', 'api.hunter.io')}
         receipt['pass'] = True
         if args.browser_window:
             write(output / 'browser-ready-private.json', {'url': 'http://127.0.0.1:4362/' + values['SafePath'], 'username': values['ADMIN_USERNAME'], 'password': values['ADMIN_PASSWORD'], 'synthetic_qa_account_only': True, 'completion_file': str(output / 'browser-complete')})

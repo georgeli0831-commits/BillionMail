@@ -4,7 +4,8 @@ import subprocess
 from pathlib import Path
 
 HOSTS = ('api.openai.com', 'api.deepseek.com', 'dashscope.aliyuncs.com',
-         'api.anthropic.com', 'api.search.brave.com', 'qa-supplier.example.org')
+         'api.anthropic.com', 'api.search.brave.com', 'qa-supplier.example.org',
+         'google.serper.dev', 'api.tavily.com', 'api.exa.ai', 'api.hunter.io')
 
 
 def generate(path):

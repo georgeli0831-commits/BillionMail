@@ -5,6 +5,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
+from search_fixture import handle_get, handle_post
 
 MODELS = {'api.openai.com': 'qa-openai', 'api.deepseek.com': 'qa-deepseek',
           'dashscope.aliyuncs.com': 'qa-qwen', 'api.anthropic.com': 'qa-claude'}
@@ -48,6 +49,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers.get('Host', '').split(':')[0]
         path = urlsplit(self.path)
+        if handle_get(self, host, path, record):
+            return
         if host in MODELS and path.path.endswith('/models'):
             if not self.authenticated(host):
                 record(host, 'auth_rejected');return self.reply({'error': 'synthetic auth rejected'}, 401)
@@ -67,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         host = self.headers.get('Host', '').split(':')[0]
+        if handle_post(self, host, record):
+            return
         if host not in MODELS or not self.authenticated(host):
             record(host, 'auth_rejected');return self.reply({'error': 'synthetic auth rejected'}, 401)
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
