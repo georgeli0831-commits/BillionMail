@@ -76,6 +76,14 @@ s.sendall(b"x" * size); s.shutdown(socket.SHUT_WR)
 got = s.recv(64).decode()
 sys.exit(0 if got == str(size) else 3)
 """
+# Connect, wait (so the test can clear the host's neighbour cache), then finish:
+# the reply needs the host itself to resolve the container again.
+SLOW_CLIENT = """
+import socket, sys, time
+s = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)
+s.sendall(b"x" * 100); print("connected", flush=True); time.sleep(float(sys.argv[3]))
+s.shutdown(socket.SHUT_WR); sys.exit(0 if s.recv(64).decode() == "100" else 3)
+"""
 # A raw neighbour solicitation: argv = ifname dst target hoplimit code.
 SOLICIT = """
 import socket, sys, ipaddress
@@ -266,6 +274,42 @@ class HostLab(unittest.TestCase):
         # Business traffic to the host is still dropped by lean.
         self.assertFalse(self.connect("broker", A["BROKER_EGRESS_GATEWAY6"], 22, timeout=2))
         self.assertFalse(self.connect("broker", A["BROKER_EGRESS_GATEWAY4"], 22, timeout=2))
+
+    def test_bridge_mac_change_after_load_keeps_ipv6(self):
+        """Boot-loaded rules outlive the bridge MAC (and so its link-local)."""
+        self.apply()
+        before = self.binding()["link_local"]
+        for bridge, mac in ((BR["broker-egress"], "02:42:ac:1d:00:99"), (BR["tunnel-egress"], "02:42:ac:1d:00:98")):
+            sysctl("host", f"net.ipv6.conf.{bridge}.keep_addr_on_down", 1)
+            run("host", "ip", "link", "set", bridge, "down")
+            run("host", "ip", "link", "set", bridge, "address", mac)
+            run("host", "ip", "-6", "addr", "flush", "dev", bridge, "scope", "link")
+            run("host", "ip", "link", "set", bridge, "up")
+        time.sleep(1)
+        after = self.binding()["link_local"]
+        self.assertTrue(all(before[r] != after[r] for r in before), (before, after))
+        self.flush_neighbours()
+        self.assertTrue(self.connect("broker", WAN["server6"], 443), "ipv6 after bridge MAC change")
+        self.assertTrue(self.connect("connector", WAN["server6"], 7844), "ipv6 after bridge MAC change")
+
+    def test_host_initiated_resolution_after_bridge_mac_change(self):
+        """A long-lived flow whose reply makes the host solicit the container,
+        after the bridge link-local changed (Docker/host restart)."""
+        self.apply()
+        for bridge, mac in ((BR["broker-egress"], "02:42:ac:1d:00:99"),):
+            sysctl("host", f"net.ipv6.conf.{bridge}.keep_addr_on_down", 1)
+            run("host", "ip", "link", "set", bridge, "down")
+            run("host", "ip", "link", "set", bridge, "address", mac)
+            run("host", "ip", "-6", "addr", "flush", "dev", bridge, "scope", "link")
+            run("host", "ip", "link", "set", bridge, "up")
+        time.sleep(1)
+        self.flush_neighbours()
+        client = subprocess.Popen(["ip", "netns", "exec", NS["broker"], sys.executable, "-I", "-c", SLOW_CLIENT,
+                                   WAN["server6"], "443", "4"], stdout=subprocess.PIPE, text=True)
+        self.procs.append(client)
+        self.assertEqual(client.stdout.readline().strip(), "connected")
+        run("host", "ip", "-6", "neigh", "flush", "dev", BR["broker-egress"])
+        self.assertEqual(client.wait(timeout=30), 0, "reply after host-initiated ND")
 
     def test_crafted_solicitations_only_exact_ones_pass(self):
         self.apply()

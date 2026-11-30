@@ -91,9 +91,14 @@ class HostRuleTests(unittest.TestCase):
         self.assertIn('iifname "br-111111111111" ip6 saddr { fd2a:7c19:38::13, fe80::/64 } '
                       'ip6 daddr { ff02::1:ff00:1, fd2a:7c19:38::1 } ip6 hoplimit 255 icmpv6 type nd-neighbor-solicit '
                       'icmpv6 code 0 icmpv6 taddr fd2a:7c19:38::1', text)
-        # The bound host link-local is used only where it was read.
-        self.assertIn("fe80::42:acff:fe1d:fb01", text)
-        self.assertEqual(text.count("fe80::42:acff:fe1d:fb01"), 2)  # host NS source, container NA destination
+        # The host link-local is not pinned (it follows the bridge MAC across restarts):
+        # boot-loaded rules must render the same whatever address was bound.
+        self.assertNotIn("fe80::42:acff:fe1d:fb01", text)
+        other = host_rules.transaction(host_rules.configuration(
+            VALUES, {**BINDING, "link_local": {"broker-egress": "fe80::1", "tunnel-egress": "fe80::2"}}), LEAN)
+        self.assertEqual(text, other)
+        self.assertIn('iifname "br-111111111111" ip6 saddr fd2a:7c19:38::13 ip6 daddr { fd2a:7c19:38::1, fe80::/64 } '
+                      'ip6 hoplimit 255 icmpv6 type nd-neighbor-advert icmpv6 code 0 icmpv6 taddr fd2a:7c19:38::13', text)
         # No IPv6 WAN: no ND inserted, IPv4 PMTU only.
         v4 = self.transaction({**BINDING, "wan6": None})
         self.assertNotIn("nd-neighbor", v4.split("table inet")[0])
