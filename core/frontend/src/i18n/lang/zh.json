@@ -113,7 +113,7 @@
 	"login": {
 		"title": "BillionMail",
 		"form": {
-			"usernamePlaceholder": "用户名",
+			"usernamePlaceholder": "账号或邮箱",
 			"passwordPlaceholder": "密码",
 			"loginButton": "登录",
 			"captchaPlaceholder": "验证码",
@@ -1522,6 +1522,9 @@
 				"deleting": "正在删除，请稍候...",
 				"clearing": "正在清空，请稍候..."
 			}
+		},
+		"accountSecurity": {
+			"tab": "账号安全"
 		},
 		"search": {
 			"title": "搜索与获客 API",

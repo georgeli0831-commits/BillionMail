@@ -1,0 +1,129 @@
+// Okwhip modification, 2026-11-30: unified sign-in frontend checks. Synthetic
+// only: no Google, Cloudflare or server is contacted.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import vm from 'node:vm'
+import ts from 'typescript'
+import { parse, compileScript } from 'vue/compiler-sfc'
+
+const root = new URL('../', import.meta.url)
+
+async function inlineTicketScript() {
+	const html = await fs.readFile(new URL('index.html', root), 'utf8')
+	const match = html.match(/<script>([\s\S]*?)<\/script>/)
+	assert.ok(match, 'index.html must capture the ticket before the app bundle')
+	assert.ok(html.indexOf('<meta name="referrer" content="no-referrer" />') !== -1)
+	return match[1]
+}
+
+function runInline(source, href) {
+	const replaced = []
+	const window = {
+		location: { href },
+		history: {
+			state: { keep: 1 },
+			replaceState: (state, _title, url) => replaced.push({ state, url }),
+		},
+	}
+	vm.runInNewContext(source, { window, URL })
+	return { window, replaced }
+}
+
+test('index.html removes the single-use ticket from the address bar and keeps it in memory only', async () => {
+	const source = await inlineTicketScript()
+	const { window, replaced } = runInline(
+		source,
+		'https://console.example.org/login?sso=synthetic-ticket&lang=zh#x'
+	)
+	assert.equal(window.__okwhipSsoTicket, 'synthetic-ticket')
+	assert.deepEqual(replaced, [{ state: { keep: 1 }, url: '/login?lang=zh#x' }])
+	const clean = runInline(source, 'https://console.example.org/login?sso_error=not_bound')
+	assert.equal(clean.window.__okwhipSsoTicket, undefined)
+	assert.deepEqual(clean.replaced, [])
+})
+
+async function authModule(calls, window) {
+	const source = await fs.readFile(new URL('src/api/modules/okwhip-auth.ts', root), 'utf8')
+	const output = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText
+	const exports = {}
+	const record =
+		method =>
+		(url, ...rest) => {
+			calls.push({ method, url, rest })
+			return Promise.resolve({ url: 'https://accounts.example.invalid/auth' })
+		}
+	vm.runInNewContext(output, {
+		exports,
+		window,
+		require: id => {
+			assert.equal(id, '@/api')
+			return { instance: { get: record('get'), post: record('post') } }
+		},
+	})
+	return exports
+}
+
+test('session-issuing calls send the login header; Access uses top-level navigation only', async () => {
+	const calls = []
+	const window = { __okwhipSsoTicket: 'synthetic-ticket' }
+	const api = await authModule(calls, window)
+	await api.startGoogleSignIn()
+	await api.exchangeSignInTicket('synthetic-ticket')
+	await api.startGoogleBind('synthetic-current-password')
+	await api.prepareAccessBind('synthetic-current-password')
+	await api.unbindIdentity('google', 'synthetic-current-password')
+	for (const call of calls) {
+		assert.equal(call.method, 'post')
+		assert.equal(call.rest[1].headers['X-Okwhip-Login'], '1', call.url)
+	}
+	assert.deepEqual(
+		calls.map(call => call.url),
+		[
+			'/okwhip/auth/google/start',
+			'/okwhip/auth/exchange',
+			'/okwhip/auth/google/bind',
+			'/okwhip/auth/access/prepare',
+			'/okwhip/auth/unbind',
+		]
+	)
+	for (const call of calls.slice(2)) {
+		assert.equal(
+			call.rest[0].password,
+			'synthetic-current-password',
+			`${call.url} must carry the current password`
+		)
+	}
+	assert.equal(api.accessSignInPath, '/api/okwhip/auth/cf/login')
+	assert.equal(api.takeSignInTicket(), 'synthetic-ticket')
+	assert.equal(api.takeSignInTicket(), '', 'ticket is consumed from memory once')
+	assert.equal(api.signInErrorText(null), '')
+	assert.match(api.signInErrorText('not_bound'), /绑定/)
+	assert.match(api.signInErrorText('anything-else'), /重试/)
+})
+
+for (const path of ['src/views/login/index.vue', 'src/views/settings/account-security/index.vue']) {
+	test(`${path} compiles and keeps the original password form`, async () => {
+		const source = await fs.readFile(new URL(path, root), 'utf8')
+		const parsed = parse(source, { filename: path })
+		assert.deepEqual(parsed.errors, [])
+		compileScript(parsed.descriptor, { id: path, inlineTemplate: true })
+		if (path.includes('login')) {
+			assert.match(source, /path="username"/)
+			assert.match(source, /path="password"/)
+			// Unconfigured entries stay visible but disabled and labelled.
+			assert.match(source, /:disabled="!methods.google \|\| ssoLoading"/)
+			assert.match(source, /:disabled="!methods.access \|\| ssoLoading"/)
+			assert.match(source, /尚未配置/)
+			assert.match(source, /if \(!methods.google\) return/)
+			assert.match(source, /if \(!methods.access\) return/)
+			assert.doesNotMatch(
+				source,
+				/onMounted\([^)]*accessSignInPath/,
+				'no automatic Access redirect'
+			)
+		}
+	})
+}

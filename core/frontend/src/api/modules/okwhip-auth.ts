@@ -1,0 +1,80 @@
+// Okwhip modification, 2026-11-30: optional Google / Cloudflare Access entry
+// points that end in the same account session as password login.
+import { instance } from '@/api'
+
+export interface SignInMethods {
+	password: boolean
+	google: boolean
+	access: boolean
+}
+
+export interface BoundIdentity {
+	provider: 'google' | 'cloudflare_access'
+	email: string
+	created_at: number
+	last_login_at: number
+}
+
+// Session-issuing endpoints require this header; a cross-site form cannot send it.
+const signIn = { headers: { 'X-Okwhip-Login': '1' } }
+
+export const getSignInMethods = () =>
+	instance.get<SignInMethods, SignInMethods>('/okwhip/auth/methods')
+
+export const startGoogleSignIn = () =>
+	instance.post<{ url: string }, { url: string }>('/okwhip/auth/google/start', {}, signIn)
+
+export const exchangeSignInTicket = (ticket: string) =>
+	instance.post('/okwhip/auth/exchange', { ticket }, signIn)
+
+// Cloudflare Access is reached only by top-level navigation to this path,
+// which is the one path the Access application protects.
+export const accessSignInPath = '/api/okwhip/auth/cf/login'
+
+export const getBoundIdentities = () =>
+	instance.get<
+		{ methods: SignInMethods; identities: BoundIdentity[] },
+		{ methods: SignInMethods; identities: BoundIdentity[] }
+	>('/okwhip/auth/identities')
+
+// Binding or removing a persistent sign-in identity re-checks the current password.
+export const startGoogleBind = (password: string) =>
+	instance.post<{ url: string }, { url: string }>('/okwhip/auth/google/bind', { password }, signIn)
+
+export const prepareAccessBind = (password: string) =>
+	instance.post<{ url: string }, { url: string }>(
+		'/okwhip/auth/access/prepare',
+		{ password },
+		signIn
+	)
+
+export const unbindIdentity = (provider: BoundIdentity['provider'], password: string) =>
+	instance.post(
+		'/okwhip/auth/unbind',
+		{ provider, password },
+		{ ...signIn, fetchOptions: { successMessage: true } }
+	)
+
+/** Single-use ticket captured and removed from the address bar by index.html. */
+export const takeSignInTicket = (): string => {
+	const holder = window as unknown as { __okwhipSsoTicket?: string }
+	const ticket = holder.__okwhipSsoTicket || ''
+	delete holder.__okwhipSsoTicket
+	return ticket
+}
+
+export const signInErrorText = (code: string | null): string => {
+	switch (code) {
+		case null:
+		case '':
+			return ''
+		case 'not_bound':
+			return '该第三方身份尚未绑定到后台账号。请先用账号密码登录，在“设置 → 账号安全”中绑定。'
+		case 'disabled':
+			return '该登录方式尚未配置。'
+		case 'already_bound':
+			return '该第三方身份已绑定其他账号，或本账号已绑定同类身份。'
+		default:
+			return '第三方登录未完成或已过期，请重试。'
+	}
+}

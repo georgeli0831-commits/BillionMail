@@ -102,7 +102,7 @@
 	"login": {
 		"title": "BillionMail",
 		"form": {
-			"usernamePlaceholder": "ユーザー名",
+			"usernamePlaceholder": "ユーザー名またはメール",
 			"passwordPlaceholder": "パスワード",
 			"loginButton": "ログイン",
 			"captchaPlaceholder": "認証コード",
@@ -1417,6 +1417,9 @@
 				"deleting": "Deleting, please wait...",
 				"clearing": "Clearing, please wait..."
 			}
+		},
+		"accountSecurity": {
+			"tab": "アカウントセキュリティ"
 		},
 		"search": {
 			"title": "検索・見込み客情報 API",

@@ -8,7 +8,7 @@ import (
 // UnsubscribePrivacy removes bearer links from framework access/error logs only
 // after handlers finish reading them. Install with the AfterServe hook for static pages.
 func UnsubscribePrivacy(r *ghttp.Request) {
-	if IsUnsubscribePath(r.URL.Path) {
+	if IsUnsubscribePath(r.URL.Path) || IsAuthSecretPath(r.URL.Path) {
 		defer RedactUnsubscribeRequest(r)
 	}
 	r.Middleware.Next()
@@ -17,6 +17,15 @@ func UnsubscribePrivacy(r *ghttp.Request) {
 // RedactUnsubscribeRequest also serves as an AfterServe hook because GoFrame
 // serves static files before executing server middleware.
 func RedactUnsubscribeRequest(r *ghttp.Request) {
+	if IsAuthSecretPath(r.URL.Path) {
+		// OAuth code/state and single-use sign-in tickets never reach logs.
+		r.URL.RawQuery = ""
+		r.URL.ForceQuery = false
+		r.RequestURI = r.URL.Path
+		r.Header.Del("Referer")
+		r.Header.Del("Cf-Access-Jwt-Assertion")
+		return
+	}
 	if !IsUnsubscribePath(r.URL.Path) {
 		return
 	}
@@ -39,4 +48,16 @@ func IsUnsubscribePath(path string) bool {
 // IsPublicUnsubscribeRequest is shared by safe-path and IP-console guards.
 func IsPublicUnsubscribeRequest(method, path string) bool {
 	return path == "/api/okwhip/unsubscribe" && (method == http.MethodGet || method == http.MethodPost)
+}
+
+// IsAuthSecretPath lists sign-in URLs whose query can carry a credential
+// (okwhip modification, 2026-11-30). /login is the SPA page that receives the
+// single-use ticket.
+func IsAuthSecretPath(path string) bool {
+	switch path {
+	case "/login", "/api/okwhip/auth/google/callback", "/api/okwhip/auth/cf/login", "/api/okwhip/auth/cf/bind":
+		return true
+	default:
+		return false
+	}
 }

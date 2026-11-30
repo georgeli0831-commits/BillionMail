@@ -1,0 +1,58 @@
+# 统一登录（2026-11-30）
+
+一个后台账号、一套会话、三种可选入口。原版中文登录页样式保留，同一页上是“账号或邮箱 + 密码”，下面列出 Google 与 Cloudflare Access 入口。未配置的入口显示为禁用并标“尚未配置”，不会自动跳转。
+
+## 行为
+
+| 入口 | 成功后 | 失败或未配置 |
+| --- | --- | --- |
+| 账号或邮箱 + 密码 | 原版 JWT/refresh 会话，验证码与失败次数限制不变 | 原版错误提示 |
+| Google（OIDC 授权码 + PKCE S256 + state + nonce） | 60 秒一次性票据（绑定同一浏览器 HttpOnly cookie）→ 同一会话 | 回登录页并显示原因 |
+| Cloudflare Access（顶层导航到受保护路径） | 同上 | 同上 |
+
+- 三种入口都调用 `rbac.IssueSession`，签发相同的 access/refresh 令牌和角色，权限与发信边界不变。第三方登录还要求账号状态为启用。
+- 邮箱登录：先按原版精确匹配用户名；未命中且像邮箱时，按小写精确匹配邮箱，只在恰好一个账号匹配时登录。
+- 第三方身份只认 (provider, issuer, sub) 的显式绑定，存于 `okwhip_auth_identities`。不按邮箱自动匹配，不自动注册，`email_verified` 不能替代绑定。一个 sub 只能绑一个账号，一个账号每种 provider 只绑一个。
+- 绑定或解绑必须由已登录的管理员在“设置 → 账号安全”重新输入当前密码（每账号 5 分钟内最多错 5 次）。绑定流程的 state/nonce 同时记录发起账号和浏览器 cookie，回调必须是同一浏览器，绑定到发起账号。
+- 票据不放会话令牌：回调只带一次性票据，`index.html` 在加载任何其他资源前用 `replaceState` 把它从地址栏移除，只留在内存里；兑换时还要同一浏览器的 cookie，单凭 URL 在另一浏览器无法兑换。
+- 认证相关响应均为 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`；页面加了 `<meta name="referrer" content="no-referrer">`。访问日志对 `/login`、Google 回调、Access 路径去掉查询串、Referer 和 Access 断言头。
+- 签发会话的 POST 必须是 JSON、带 `X-Okwhip-Login: 1`，并通过 Origin/Sec-Fetch-Site 同源检查（API 组的 CORS 中间件会回显 Origin，所以这里单独拦）。
+
+## 令牌校验
+
+- 只接受 RS256，必须有 exp、iat，aud 精确匹配，60 秒时钟偏差。
+- Google：issuer 为 `https://accounts.google.com` 或 `accounts.google.com`，aud 为配置的 client_id，nonce 必须与本次 state 记录一致。
+- Access：issuer 为 `https://<team>.cloudflareaccess.com`，aud 包含配置的 AUD，必须是用户（app）断言并有 email；服务令牌不能登录。
+- JWKS 地址固定：Google 用 `https://www.googleapis.com/oauth2/v3/certs`，Access 用已配置 team 的 `/cdn-cgi/access/certs`。令牌头里的 jku/x5u 一律忽略。公钥不写死，缓存 10 分钟；遇到未知 kid 每分钟最多刷新一次，因此能接住密钥轮换。
+
+## Cloudflare Access 应用路径规则
+
+只保护两条路径，不要把整个主机名放到 Access 后面：
+
+- `/api/okwhip/auth/cf/login`
+- `/api/okwhip/auth/cf/bind`
+
+两条都是浏览器顶层导航（按钮或 `window.location`），没有 XHR，所以没有 Access 会话时由边缘把浏览器带到身份提供方，不受 CORS 影响。登录页不会自动尝试 Access，用户点一次按钮：已有 Access 会话就直接进入后台，没有就先完成 Access 登录再回来，不再要求应用密码。其余后台 API 仍由应用 JWT 保护，Access 不会替代或放宽应用认证。主控制台本身继续按既定方案走 Tunnel。
+
+## 配置（由嘉明在本机填写，不进源码）
+
+| 变量 | 说明 |
+| --- | --- |
+| `BILLIONMAIL_OKWHIP_PUBLIC_URL` | 控制台浏览器地址，必须是 https，或本地 `http://127.0.0.1:端口` |
+| `BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID` | Google OAuth Web 客户端 ID |
+| `BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE` | 客户端密钥文件路径，必须是普通文件且权限不对组和其他用户开放（0600/0400） |
+| `BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
+| `BILLIONMAIL_OKWHIP_ACCESS_AUD` | Access 应用的 AUD 标签（64 位十六进制） |
+
+Google 客户端的授权回调地址填 `<PUBLIC_URL>/api/okwhip/auth/google/callback`。任一项缺失或格式不对，该入口即为“尚未配置”，接口返回明确错误，不会伪造成功。
+
+本地功能模式下，出网走 broker 新增的 `auth` 用途，只放行三条：Google token 的 POST（表单字段逐一校验）、Google JWKS 的 GET、`<team>.cloudflareaccess.com/cdn-cgi/access/certs` 的 GET。
+
+## 测试（全部是隔离夹具，不是真实 Google 或 Access 验收）
+
+- `core/internal/service/okwhip/sso`：生成的 RSA 密钥、本地 TLS 夹具、临时 PostgreSQL schema、真实 Redis 一次性存储。覆盖绑定后登录，以及以下负例：未绑定或同邮箱未绑定、state 重用、state 过期、换浏览器、PKCE 不匹配；nonce、aud、iss 错误，过期，缺 exp/iat，iat 在未来，alg none，HS256 冒用公钥，未知 kid，正确 kid 配错误密钥；jku/x5u 自选密钥；未知 kid 刷新限频与轮换生效；Access 错 aud/iss、过期、nbf 未到、服务令牌、无 email、伪造签名；一 sub 绑两账号、一账号绑两个同类身份；解绑后不能登录；票据跨浏览器、重用、过期；未配置时如实禁用；密钥文件权限过宽、不安全的 PUBLIC_URL 和 team 域被拒。
+- `core/internal/service/rbac`：refresh 令牌不能调用业务 API；refresh 端点仍能用 refresh 换新令牌；access 和旧的长期 API 令牌照常可用；用户名/邮箱登录、重复邮箱拒绝；改绑前的当前密码校验（错误、空、停用、不存在的账号都拒绝）。
+- `core/internal/controller/middleware`：真实框架访问日志里不出现 code、state、票据、Referer 和 Access 断言。
+- `core/internal/service/okwhip/routes`：新增 10 条路由，其中 6 条公开入口各自校验凭证，4 条绑定类路由只能由管理员调用、不是只读。
+- `deploy/local-ai/broker/test_auth_operations.py`：broker auth 用途的放行与拒绝。
+- `core/frontend/qa/unified-login.test.mjs`：地址栏票据被移除且只用一次；签发会话的请求带登录头；绑定和解绑请求带当前密码；未配置入口禁用并标注。

@@ -49,6 +49,10 @@ func PublicEndpoints() []Endpoint {
 		{"POST", "/api/unsubscribe"}, {"POST", "/api/unsubscribe_new"}, {"POST", "/api/unsubscribe/user_group"},
 		{"POST", "/api/subscribe/submit"}, {"GET", "/api/subscribe/confirm"}, {"GET", "/api/languages/get"},
 		{"POST", "/api/batch_mail/api/send"}, {"POST", "/api/batch_mail/api/batch_send"},
+		// Optional sign-in entry points; each handler verifies its own credential.
+		{"GET", "/api/okwhip/auth/methods"}, {"POST", "/api/okwhip/auth/google/start"},
+		{"GET", "/api/okwhip/auth/google/callback"}, {"POST", "/api/okwhip/auth/exchange"},
+		{"GET", "/api/okwhip/auth/cf/login"}, {"GET", "/api/okwhip/auth/cf/bind"},
 	}
 	if os.Getenv("BILLIONMAIL_OKWHIP_BM1_ENABLED") == "true" {
 		endpoints = append(endpoints, Endpoint{"POST", "/api/okwhip/v1/send_many"})

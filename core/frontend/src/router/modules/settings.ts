@@ -52,6 +52,12 @@ const route: RouteRecordRaw = {
 					component: () => import('@/views/settings/search/index.vue'),
 				},
 				{
+					path: 'account-security',
+					name: 'SettingsAccountSecurity',
+					meta: { title: 'Account security', titleKey: 'settings.accountSecurity.tab' },
+					component: () => import('@/views/settings/account-security/index.vue'),
+				},
+				{
 					path: 'send-queue',
 					name: 'SendQueue',
 					meta: { title: 'Send Queue', titleKey: 'overview.sendQueue.title' },

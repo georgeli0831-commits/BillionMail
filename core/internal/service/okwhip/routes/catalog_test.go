@@ -26,6 +26,8 @@ var baselineControllerPackages = []string{
 	"email_template", "batch_mail", "files", "abnormal_recipient", "languages",
 	"mail_services", "relay", "settings", "subscribe_list", "operation_log",
 	"askai", "tags", "okwhip_unsubscribe",
+	// Okwhip modification, 2026-11-30: optional sign-in entry points.
+	"okwhip_auth",
 }
 
 func TestCatalogMatchesActualBoundRoutes(t *testing.T) {

@@ -55,6 +55,22 @@
 					</n-button>
 				</n-form-item>
 			</n-form>
+			<n-alert v-if="ssoError" class="mt-16px" type="warning" role="alert">{{ ssoError }}</n-alert>
+			<div class="sso-entries">
+				<n-divider class="sso-divider">其他登录方式</n-divider>
+				<n-space vertical>
+					<n-button
+						:block="true"
+						:loading="ssoLoading"
+						:disabled="!methods.google || ssoLoading"
+						@click="handleGoogle">
+						使用 Google 登录{{ methods.google ? '' : '（尚未配置）' }}
+					</n-button>
+					<n-button :block="true" :disabled="!methods.access || ssoLoading" @click="handleAccess">
+						使用 Cloudflare Access 登录{{ methods.access ? '' : '（尚未配置）' }}
+					</n-button>
+				</n-space>
+			</div>
 		</div>
 	</div>
 </template>
@@ -63,6 +79,15 @@
 import { useUserStore } from '@/store'
 import { isObject } from '@/utils'
 import { getValidateCode, login } from '@/api/modules/user'
+import {
+	accessSignInPath,
+	exchangeSignInTicket,
+	getSignInMethods,
+	signInErrorText,
+	startGoogleSignIn,
+	takeSignInTicket,
+	type SignInMethods,
+} from '@/api/modules/okwhip-auth'
 
 const { t } = useI18n()
 
@@ -132,21 +157,79 @@ interface LoginResponse {
 	ttl: number
 }
 
+const finishLogin = (res: unknown) => {
+	if (isObject<LoginResponse>(res)) {
+		userStore.setLoginInfo({
+			token: res.token,
+			refresh_token: res.refresh_token,
+			ttl: res.ttl,
+		})
+		setTimeout(() => {
+			router.push('/')
+		}, 1000)
+	}
+}
+
+// Google and Cloudflare Access end in the same account session; there is no
+// second application password after a successful third-party sign-in.
+const methods = reactive<SignInMethods>({ password: true, google: false, access: false })
+const ssoLoading = ref(false)
+const ssoError = ref('')
+
+const handleGoogle = async () => {
+	if (!methods.google) return
+	ssoLoading.value = true
+	try {
+		const { url } = await startGoogleSignIn()
+		window.location.assign(url)
+	} catch {
+		ssoLoading.value = false
+	}
+}
+
+const handleAccess = () => {
+	if (!methods.access) return
+	ssoLoading.value = true
+	window.location.assign(accessSignInPath)
+}
+
+const initSignIn = async () => {
+	const query = new URLSearchParams(window.location.search)
+	const error = query.get('sso_error')
+	if (error !== null) {
+		ssoError.value = signInErrorText(error)
+		query.delete('sso_error')
+		const rest = query.toString()
+		window.history.replaceState(
+			window.history.state,
+			'',
+			window.location.pathname + (rest ? `?${rest}` : '')
+		)
+	}
+	const ticket = takeSignInTicket()
+	if (ticket) {
+		ssoLoading.value = true
+		try {
+			finishLogin(await exchangeSignInTicket(ticket))
+		} catch {
+			ssoError.value = signInErrorText('invalid')
+		} finally {
+			ssoLoading.value = false
+		}
+	}
+	try {
+		Object.assign(methods, await getSignInMethods())
+	} catch {
+		// Third-party buttons stay hidden; password login is unaffected.
+	}
+}
+
 const handleLogin = async () => {
 	try {
 		await formRef.value?.validate()
 		loading.value = true
 		const res = await login(toRaw(form))
-		if (isObject<LoginResponse>(res)) {
-			userStore.setLoginInfo({
-				token: res.token,
-				refresh_token: res.refresh_token,
-				ttl: res.ttl,
-			})
-			setTimeout(() => {
-				router.push('/')
-			}, 1000)
-		}
+		finishLogin(res)
 	} catch {
 		getCode()
 	} finally {
@@ -155,6 +238,7 @@ const handleLogin = async () => {
 }
 
 getCode()
+initSignIn()
 </script>
 
 <style lang="scss" scoped>
@@ -239,6 +323,15 @@ getCode()
 	text-align: center;
 	font-weight: 500;
 	color: var(--text-dark);
+}
+
+.sso-entries {
+	margin-top: 8px;
+}
+
+.sso-divider {
+	font-size: 13px;
+	color: var(--text-light);
 }
 
 .code {

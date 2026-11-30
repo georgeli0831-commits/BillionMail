@@ -113,7 +113,7 @@
 	"login": {
 		"title": "BillionMail",
 		"form": {
-			"usernamePlaceholder": "Username",
+			"usernamePlaceholder": "Username or email",
 			"passwordPlaceholder": "Password",
 			"loginButton": "Login",
 			"captchaPlaceholder": "Verification code",
@@ -1511,6 +1511,9 @@
 				"deleting": "Deleting, please wait...",
 				"clearing": "Clearing, please wait..."
 			}
+		},
+		"accountSecurity": {
+			"tab": "Account security"
 		},
 		"search": {
 			"title": "Search and prospecting APIs",
