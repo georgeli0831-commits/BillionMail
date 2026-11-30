@@ -32,7 +32,7 @@
 				<span v-if="provider === 'brave'"
 					>存储权利{{ storageRightsConfirmed ? '已确认' : '未确认' }} ·
 				</span>
-				服务器状态：{{ status || '未读取' }}
+				服务器状态：{{ statusText }}
 			</p>
 			<n-space
 				><n-button
@@ -62,6 +62,11 @@ const loading = ref(false),
 	status = ref(''),
 	error = ref(''),
 	notice = ref('')
+const statusText = computed(() => {
+	if (!status.value) return '未读取'
+	if (status.value === 'configured') return '已保存配置（待测试）'
+	return status.value === 'not_configured' ? '尚未就绪' : '状态未知'
+})
 let active = true
 function apply(value: LocalSearchConfig) {
 	if (
