@@ -75,7 +75,8 @@ Each request uses the fixed `/usr/local/bin/docker` binary, a fresh private empt
 CLI config directory, explicit Unix endpoint and no inherited Docker context or
 credential environment. Selected inspect metadata must match both immutable
 targets; it does not collect Config.Env or mount contents. Core must share the
-specified guard namespace, have capDrop exactly ALL/capAdd exactly NET_BIND_SERVICE, no privileged mode or
+specified guard namespace, have capDrop exactly ALL/capAdd exactly one NET_BIND_SERVICE
+(Docker may report the equivalent name CAP_NET_BIND_SERVICE), no privileged mode or
 Docker-socket/parent mount. Neither target may use host networking or published
 ports. Fixed `/bin/busybox readlink /proc/self/ns/net` must match for both IDs.
 Only then does fixed `docker exec -i <core-id> /usr/bin/curl --disable --config -`

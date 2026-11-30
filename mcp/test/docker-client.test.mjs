@@ -19,7 +19,8 @@ const inspect = service => ({ id: PROFILE[service + '_id'], name: '/' + PROFILE[
 test('production core NET_BIND_SERVICE metadata is accepted only with its exact capability boundary', () => {
   const core = { ...inspect('core'), cap_add: ['NET_BIND_SERVICE'] };
   assert.doesNotThrow(() => validateContainer(core, PROFILE, 'core'));
-  for (const cap_add of [null, [], ['NET_RAW'], ['NET_ADMIN'], ['NET_BIND_SERVICE', 'NET_RAW'], ['NET_BIND_SERVICE', 'NET_ADMIN'], ['NET_BIND_SERVICE', 'NET_BIND_SERVICE']])
+  assert.doesNotThrow(() => validateContainer({ ...core, cap_add: ['CAP_NET_BIND_SERVICE'] }, PROFILE, 'core'));
+  for (const cap_add of [null, [], ['NET_RAW'], ['NET_ADMIN'], ['CAP_NET_RAW'], ['CAP_NET_ADMIN'], ['cap_net_bind_service'], ['CAP_CAP_NET_BIND_SERVICE'], ['NET_BIND_SERVICE', 'NET_RAW'], ['NET_BIND_SERVICE', 'NET_ADMIN'], ['NET_BIND_SERVICE', 'NET_BIND_SERVICE'], ['CAP_NET_BIND_SERVICE', 'NET_RAW'], ['CAP_NET_BIND_SERVICE', 'NET_BIND_SERVICE']])
     assert.throws(() => validateContainer({ ...core, cap_add }, PROFILE, 'core'));
   assert.throws(() => validateContainer({ ...core, cap_drop: [] }, PROFILE, 'core'));
   assert.throws(() => validateContainer({ ...core, cap_drop: ['ALL', 'NET_RAW'] }, PROFILE, 'core'));

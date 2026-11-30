@@ -40,7 +40,7 @@ export function validateContainer(value: unknown, profile: DockerProfile, servic
     value.project !== profile.project || value.service !== service || value.running !== true || value.paused !== false || value.privileged !== false || value.network_mode === 'host' ||
     (value.ports !== null && (!record(value.ports) || Object.keys(value.ports).length !== 0))) throw new Error('Local bridge target refused.');
   if (service === 'core') {
-    if (value.network_mode !== 'container:' + profile.guard_id || !Array.isArray(value.cap_add) || value.cap_add.length !== 1 || value.cap_add[0] !== 'NET_BIND_SERVICE' ||
+    if (value.network_mode !== 'container:' + profile.guard_id || !Array.isArray(value.cap_add) || value.cap_add.length !== 1 || (value.cap_add[0] !== 'NET_BIND_SERVICE' && value.cap_add[0] !== 'CAP_NET_BIND_SERVICE') ||
       !Array.isArray(value.cap_drop) || value.cap_drop.length !== 1 || value.cap_drop[0] !== 'ALL' || !Array.isArray(value.mount_sources) || value.mount_sources.some(v => typeof v !== 'string' || profile.docker_host.slice(7) === v || profile.docker_host.slice(7).startsWith(v.replace(/\/$/, '') + '/') || /docker\.sock|podman\.sock|containerd\.sock/.test(v)) ||
       !Array.isArray(value.mount_destinations) || value.mount_destinations.some(v => typeof v !== 'string' || /docker\.sock|podman\.sock|containerd\.sock/.test(v))) throw new Error('Local bridge target refused.');
   }
