@@ -119,11 +119,22 @@ type Counter interface {
 	Clear(ctx context.Context, key string) error
 }
 
+// reserveScript increments and sets the window in one atomic step. The expiry
+// is set only on the first increment, or when the key has no TTL (a counter
+// left by older code or a manual write), so later attempts never extend the
+// fixed window and a stuck counter heals itself within one window.
+const reserveScript = `local n = redis.call('INCR', KEYS[1])
+if n == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return n`
+
 func (redisStore) Reserve(ctx context.Context, key string, window time.Duration) (int64, error) {
-	if _, err := g.Redis().Do(ctx, "SET", key, 0, "EX", int64(window.Seconds()), "NX"); err != nil {
-		return 0, err
+	ms := window.Milliseconds()
+	if ms <= 0 {
+		return 0, errors.New("invalid counter window")
 	}
-	value, err := g.Redis().Do(ctx, "INCR", key)
+	value, err := g.Redis().Do(ctx, "EVAL", reserveScript, 1, key, ms)
 	if err != nil {
 		return 0, err
 	}
