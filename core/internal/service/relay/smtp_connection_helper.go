@@ -55,7 +55,13 @@ type SmtpTestOptions struct {
 
 // TestSmtpConnection verifies TLS/authentication only; it never submits mail.
 func TestSmtpConnection(host, port, user, password string) *SmtpConnectionTestResult {
-	return TestSmtpConnectionWithOptions(host, port, user, password, SmtpTestOptions{})
+	// Legacy operational alerts submit using EmailSender's PLAIN default. The
+	// original relay form uses the options path and its explicit chosen method.
+	method := "NONE"
+	if user != "" {
+		method = "PLAIN"
+	}
+	return TestSmtpConnectionWithOptions(host, port, user, password, SmtpTestOptions{AuthMethod: method})
 }
 
 func TestSmtpConnectionWithOptions(host, port, user, password string, options SmtpTestOptions) *SmtpConnectionTestResult {
