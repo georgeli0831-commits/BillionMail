@@ -5,10 +5,11 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/public"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gcache"
-	"strings"
+	"os"
 	"sync"
 	"time"
 )
@@ -20,7 +21,11 @@ var smtpStatusCache = gcache.New()
 const smtpStatusCacheExpire = 5 * time.Minute
 
 // SMTP status cache key format.
-const smtpStatusCacheKeyFormat = "smtp_status:%s:%s:%s"
+func smtpConnectionCacheKey(host, port, user, password string, options SmtpTestOptions) string {
+	method, _ := mail_service.SMTPAuthMethod(options.AuthMethod, user)
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%q", []string{host, port, user, password, method, options.HeloName, fmt.Sprint(options.SkipTLSVerify), os.Getenv(mail_service.SMTPCAFileEnv)})))
+	return fmt.Sprintf("smtp_status:%x", sum)
+}
 
 // SmtpConnectionStatus Represents the SMTP connection status.
 type SmtpConnectionStatus struct {
@@ -41,116 +46,61 @@ type SmtpConnectionTestResult struct {
 	RecommendConfig bool   // Whether this configuration is recommended.
 }
 
-// TestSmtpConnection Complete SMTP connection testing method.
+// SmtpTestOptions keeps the original form's authentication and HELO semantics.
+type SmtpTestOptions struct {
+	AuthMethod    string
+	HeloName      string
+	SkipTLSVerify int
+}
+
+// TestSmtpConnection verifies TLS/authentication only; it never submits mail.
 func TestSmtpConnection(host, port, user, password string) *SmtpConnectionTestResult {
-	result := &SmtpConnectionTestResult{
-		Success:         false,
-		Message:         "",
-		ServerInfo:      "",
-		TlsStatus:       "",
-		AuthStatus:      "",
-		ConnectionTime:  0,
-		SupportedAuth:   "",
-		RecommendConfig: false,
+	// Legacy operational alerts submit using EmailSender's PLAIN default. The
+	// original relay form uses the options path and its explicit chosen method.
+	method := "NONE"
+	if user != "" {
+		method = "PLAIN"
 	}
+	return TestSmtpConnectionWithOptions(host, port, user, password, SmtpTestOptions{AuthMethod: method})
+}
 
-	startTime := time.Now()
-
-	// Validate basic required parameters
-	host = strings.TrimSpace(host)
-	port = strings.TrimSpace(port)
-	user = strings.TrimSpace(user)
-	password = strings.TrimSpace(password)
-
-	if host == "" || port == "" {
-		result.Message = public.Lang("SMTP host and port are required.")
+func TestSmtpConnectionWithOptions(host, port, user, password string, options SmtpTestOptions) *SmtpConnectionTestResult {
+	result := &SmtpConnectionTestResult{}
+	defer func() {
+		status := &SmtpConnectionStatus{Status: result.Success, Msg: result.Message, LastTime: time.Now().Unix()}
+		_ = smtpStatusCache.Set(context.Background(), smtpConnectionCacheKey(host, port, user, password, options), status, smtpStatusCacheExpire)
+	}()
+	start := time.Now()
+	if err := ValidateSMTPCredentialText(user, password); err != nil {
+		result.Message = err.Error()
 		return result
 	}
-
-	// Validate authentication parameters - if user is provided, password must also be provided
-	if user != "" && password == "" {
-		result.Message = public.Lang("Password is required when username is provided.")
+	if err := ValidateRelayTLSSettings(host, port, user, options.AuthMethod, options.HeloName, options.SkipTLSVerify); err != nil {
+		result.Message = err.Error()
 		return result
 	}
-
+	method, _ := mail_service.SMTPAuthMethod(options.AuthMethod, user)
+	if method != "NONE" && (user == "" || password == "") {
+		result.Message = "SMTP authentication requires username and password"
+		return result
+	}
 	sender := mail_service.NewEmailSender()
-	sender.Host = host
-	sender.Port = port
-	sender.Email = "test_connection@billionmail.com" // Temporary email for testing
-
-	// Handle authentication based on whether credentials are provided
-	isAuthRequired := user != "" && password != ""
-	if isAuthRequired {
-		sender.UserName = user
-		sender.Password = password
-	} else {
-		// For no-auth relays, ensure UserName and Password are empty
-		// This should signal the mail service not to attempt SASL authentication
-		sender.UserName = ""
-		sender.Password = ""
-	}
-
+	sender.Host, sender.Port, sender.UserName, sender.Password = host, port, user, password
+	sender.AuthMethod, sender.HeloName, sender.RequireTLS = method, options.HeloName, true
 	defer sender.Close()
-
-	// Attempt to establish a connection
-	err := sender.Connect()
-
-	if err != nil {
-		// Check if this is an authentication-related error for a no-auth relay
-		if !isAuthRequired {
-			authErrorPatterns := []string{
-				"authentication not enabled",
-				"AUTH not enabled",
-				"503 5.5.1",
-				"AUTH command not supported",
-			}
-
-			errorMsg := strings.ToLower(err.Error())
-			isAuthError := false
-			for _, pattern := range authErrorPatterns {
-				if strings.Contains(errorMsg, strings.ToLower(pattern)) {
-					isAuthError = true
-					break
-				}
-			}
-
-			if isAuthError {
-				// This is expected for no-auth relays, treat as success
-				result.Success = true
-				result.Message = "SMTP connection test succeeded (no authentication required)."
-				result.AuthStatus = "No authentication (server has authentication disabled)."
-				result.ConnectionTime = time.Since(startTime).Milliseconds()
-				if result.ConnectionTime < 1000 {
-					result.RecommendConfig = true
-				}
-				return result
-			}
-		}
-
-		result.Message = public.Lang("SMTP connection failed: {}", err.Error())
+	if err := sender.Connect(); err != nil {
+		result.Message = fmt.Sprintf("SMTP connection failed: %v", err)
 		return result
 	}
-
-	// Calculate connection time
-	connectionTime := time.Since(startTime).Milliseconds()
-	result.ConnectionTime = connectionTime
-
-	// Set success status
-	result.Success = true
-	result.Message = "SMTP connection test succeeded."
-
-	// Set authentication status based on whether credentials were used
-	if isAuthRequired {
-		result.AuthStatus = "Authentication succeeded."
+	result.Success, result.Message = true, "SMTP connection test succeeded."
+	result.ConnectionTime = time.Since(start).Milliseconds()
+	result.TlsStatus = "Certificate chain and relay hostname verified (TLS 1.2 or newer)."
+	if method == "NONE" {
+		result.AuthStatus = "No authentication selected (NONE)."
 	} else {
-		result.AuthStatus = "No authentication (direct connection)."
+		result.AuthStatus = "Selected authentication succeeded: " + method
 	}
-
-	// Provide configuration recommendations based on connection time and setup
-	if connectionTime < 1000 {
-		result.RecommendConfig = true
-	}
-
+	result.RecommendConfig = result.ConnectionTime < 1000
 	return result
 }
 
@@ -197,10 +147,11 @@ func UpdateRelayStatus(ctx context.Context) {
 			}
 
 			// Perform SMTP connection check.
-			status := checkSmtpConnectionImpl(cfg.RelayHost, cfg.RelayPort, cfg.AuthUser, password)
+			options := SmtpTestOptions{AuthMethod: cfg.AuthMethod, HeloName: cfg.HeloName, SkipTLSVerify: cfg.SkipTlsVerify}
+			status := checkSmtpConnectionImpl(cfg.RelayHost, cfg.RelayPort, cfg.AuthUser, password, options)
 
 			// Generate cache key.
-			cacheKey := fmt.Sprintf(smtpStatusCacheKeyFormat, cfg.RelayHost, cfg.RelayPort, cfg.AuthUser)
+			cacheKey := smtpConnectionCacheKey(cfg.RelayHost, cfg.RelayPort, cfg.AuthUser, password, options)
 
 			// Store result in cache.
 			err = smtpStatusCache.Set(ctx, cacheKey, status, smtpStatusCacheExpire)
@@ -219,9 +170,12 @@ func UpdateRelayStatus(ctx context.Context) {
 }
 
 // CheckSmtpConnection
-func CheckSmtpConnection(ctx context.Context, host, port, user, password string) *SmtpConnectionStatus {
-
-	cacheKey := fmt.Sprintf(smtpStatusCacheKeyFormat, host, port, user)
+func CheckSmtpConnection(ctx context.Context, host, port, user, password string, opts ...SmtpTestOptions) *SmtpConnectionStatus {
+	options := SmtpTestOptions{}
+	if len(opts) > 0 {
+		options = opts[0]
+	}
+	cacheKey := smtpConnectionCacheKey(host, port, user, password, options)
 
 	if v, err := smtpStatusCache.Get(ctx, cacheKey); err == nil && v != nil {
 		var status SmtpConnectionStatus
@@ -238,14 +192,14 @@ func CheckSmtpConnection(ctx context.Context, host, port, user, password string)
 }
 
 // checkSmtpConnectionImpl Actual implementation of SMTP connection checking.
-func checkSmtpConnectionImpl(host, port, user, password string) *SmtpConnectionStatus {
+func checkSmtpConnectionImpl(host, port, user, password string, options SmtpTestOptions) *SmtpConnectionStatus {
 	status := &SmtpConnectionStatus{
 		Status:   false,
 		Msg:      "Not checked",
 		LastTime: time.Now().Unix(),
 	}
 
-	ret := TestSmtpConnection(host, port, user, password)
+	ret := TestSmtpConnectionWithOptions(host, port, user, password, options)
 
 	if !ret.Success {
 		status.Msg = ret.Message

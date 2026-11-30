@@ -7,6 +7,7 @@ import (
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/relay"
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 
 func (c *ControllerV1) UpdateRelayConfig(ctx context.Context, req *v1.UpdateRelayConfigReq) (res *v1.UpdateRelayConfigRes, err error) {
 	res = &v1.UpdateRelayConfigRes{}
+	if validateErr := relay.ValidateSMTPCredentialText(req.AuthUser, req.AuthPassword); validateErr != nil {
+		res.SetError(validateErr)
+		return res, nil
+	}
 
 	relayInfo, err := g.DB().Model("bm_relay_config").Where("id", req.ID).One()
 	if err != nil {
@@ -95,14 +100,27 @@ func (c *ControllerV1) UpdateRelayConfig(ctx context.Context, req *v1.UpdateRela
 	if req.AuthMethod != "" {
 		updateData["auth_method"] = req.AuthMethod
 	}
-	if req.SkipTlsVerify > 0 {
-		updateData["skip_tls_verify"] = req.SkipTlsVerify
+	if req.SkipTlsVerify != 0 {
+		res.SetError(gerror.New("SMTP certificate verification cannot be skipped"))
+		return res, nil
 	}
-	if req.HeloName != "" {
-		updateData["helo_name"] = req.HeloName
+	updateData["skip_tls_verify"] = 0
+	if req.HeloName != nil {
+		updateData["helo_name"] = *req.HeloName
 	}
 	if req.SmtpName != "" {
 		updateData["smtp_name"] = req.SmtpName
+	}
+
+	setting := func(key string) string {
+		if value, exists := updateData[key]; exists {
+			return fmt.Sprint(value)
+		}
+		return relayInfo[key].String()
+	}
+	if validateErr := relay.ValidateRelayTLSSettings(setting("relay_host"), setting("relay_port"), setting("auth_user"), setting("auth_method"), setting("helo_name"), 0); validateErr != nil {
+		res.SetError(validateErr)
+		return res, nil
 	}
 
 	tx, err := g.DB().Begin(ctx)
@@ -218,7 +236,8 @@ func (c *ControllerV1) UpdateRelayConfig(ctx context.Context, req *v1.UpdateRela
 	}
 
 	if err = relay.SyncRelayConfigsToPostfix(ctx); err != nil {
-		g.Log().Error(ctx, "Failed to sync relay configs to Postfix:", err)
+		res.SetError(gerror.New("Relay configuration saved, but Postfix synchronization failed; sending is not ready"))
+		return res, nil
 	}
 
 	var firstDomain string

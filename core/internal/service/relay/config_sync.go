@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/model/entity"
 	docker "billionmail-core/internal/service/dockerapi"
 	"billionmail-core/internal/service/domains"
+	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/public"
 	"context"
 	"encoding/hex"
@@ -465,15 +466,18 @@ func SyncRelayConfigsToPostfix(ctx context.Context) error {
 func updatePostfixMasterCf(ctx context.Context, configs []*entity.BmRelayConfig) error {
 	masterCfPath := path.Join(postfixConfigDir, "master.cf")
 	if !gfile.Exists(masterCfPath) {
-		g.Log().Warning(ctx, "master.cf file not found, skipping configuration update")
-		return nil
+		return fmt.Errorf("Postfix master.cf is unavailable; relay TLS policy was not applied")
 	}
 
 	// Read existing content
 	masterContent := gfile.GetContents(masterCfPath)
 
 	// Define the smtps configuration to add
-	masterContent, smtpsChanged := ensureSmtpsConfigInMasterCf(masterContent)
+	caFile, err := mail_service.SMTPTrustFile()
+	if err != nil {
+		return err
+	}
+	masterContent, smtpsChanged := ensureSmtpsConfigInMasterCf(masterContent, caFile)
 	if smtpsChanged {
 		g.Log().Info(ctx, "smtps configuration block updated in master.cf")
 	}
@@ -487,59 +491,11 @@ func updatePostfixMasterCf(ctx context.Context, configs []*entity.BmRelayConfig)
 	//  If there are active configurations, create service lines for each configuration
 	if len(configs) > 0 {
 		for _, config := range configs {
-			smtpName := generateSmtpServiceName(config)
-
-			// Configure HELO name
-			heloName := config.HeloName
-			serviceLine := fmt.Sprintf("%s unix - - n - - smtp", smtpName)
-			var params []string
-			if heloName != "" {
-				params = append(params, fmt.Sprintf("-o smtp_helo_name=%s", heloName))
+			serviceLine, err := renderRelayService(config)
+			if err != nil {
+				return fmt.Errorf("invalid relay TLS configuration ID %d: %w", config.Id, err)
 			}
-
-			// Add corresponding TLS settings for different ports
-			if config.RelayPort == "465" {
-				params = append(params, "-o smtp_tls_wrappermode=yes")
-				params = append(params, "-o smtp_tls_security_level=encrypt")
-			} else if config.RelayPort == "587" {
-				params = append(params, "-o smtp_tls_security_level=encrypt")
-				params = append(params, "-o smtp_tls_wrappermode=no")
-			} else if config.RelayPort == "25" {
-				params = append(params, "-o smtp_tls_wrappermode=no")
-				params = append(params, "-o smtp_tls_security_level=none")
-				//params = append(params, "-o smtp_tls_security_level=may")
-			}
-
-			// Add SASL authentication settings if auth user is provided
-			if config.AuthUser != "" {
-				params = append(params, "-o smtp_sasl_auth_enable=yes")
-				params = append(params, "-o smtp_sasl_security_options=noanonymous")
-				params = append(params, "-o smtp_sasl_mechanism_filter=login,plain,cram-md5")
-			}
-
-			if config.SkipTlsVerify == 1 {
-				params = append(params, "-o smtp_tls_verify_cert_match=no")
-			}
-
-			// Authentication setting
-			if config.AuthMethod != "" {
-				switch config.AuthMethod {
-				case "LOGIN":
-					params = append(params, "-o smtp_sasl_mechanism_filter=login")
-				case "PLAIN":
-					params = append(params, "-o smtp_sasl_mechanism_filter=plain")
-				case "CRAM-MD5":
-					params = append(params, "-o smtp_sasl_mechanism_filter=cram-md5")
-				case "NONE":
-					params = append(params, "-o smtp_sasl_auth_enable=no")
-				}
-			}
-
-			if len(params) > 0 {
-				serviceLine += "\n  " + strings.Join(params, "\n  ")
-			}
-
-			customConfigBlock.WriteString(serviceLine + "\n")
+			customConfigBlock.WriteString(serviceLine)
 		}
 	} else {
 		customConfigBlock.WriteString("# No active relay configurations\n")
@@ -597,7 +553,7 @@ func generateRelayPwdFiles(ctx context.Context, configs []*entity.BmRelayConfig)
 		hasAuthConfigs := false
 		for _, config := range configs {
 			// Only generate SASL entries for configurations that require authentication
-			if config.AuthUser == "" {
+			if config.AuthUser == "" || config.AuthMethod == "NONE" {
 				g.Log().Debugf(ctx, "Skipping SASL entry for relay ID %d (no authentication required): [%s]:%s",
 					config.Id, config.RelayHost, config.RelayPort)
 				continue
@@ -606,10 +562,12 @@ func generateRelayPwdFiles(ctx context.Context, configs []*entity.BmRelayConfig)
 			// Decrypt password
 			decryptedPass, err := DecryptPassword(ctx, config.AuthPassword)
 			if err != nil {
-				g.Log().Warningf(ctx, "Decryption of password for configuration ID %d failed, skipping this configuration: %v", config.Id, err)
-				continue
+				return fmt.Errorf("cannot decrypt SMTP credentials for relay ID %d", config.Id)
 			}
 
+			if err := ValidateSMTPCredentialText(config.AuthUser, decryptedPass); err != nil {
+				return err
+			}
 			saslPasswdContent.WriteString(fmt.Sprintf("[%s]:%s %s:%s\n",
 				config.RelayHost, config.RelayPort, config.AuthUser, decryptedPass))
 			hasAuthConfigs = true
@@ -620,7 +578,7 @@ func generateRelayPwdFiles(ctx context.Context, configs []*entity.BmRelayConfig)
 		}
 	}
 
-	if err := gfile.PutContents(saslPasswdPath, saslPasswdContent.String()); err != nil {
+	if err := writePrivateSMTPFile(saslPasswdPath, saslPasswdContent.String()); err != nil {
 		return gerror.Newf("Failed to write sasl_passwd file: %v", err)
 	}
 
@@ -895,7 +853,7 @@ func generateSmtpServiceName(config *entity.BmRelayConfig) string {
 	if config.SmtpName != "Custom SMTP Relay" {
 		// Prefer user-defined SMTP name
 		cleanedSmtpName := regexp.MustCompile(`[^a-zA-Z0-9]+`).ReplaceAllString(config.SmtpName, "_")
-		return fmt.Sprintf("smtp_Custom_%s", cleanedSmtpName)
+		return fmt.Sprintf("smtp_Custom_%s_%d", cleanedSmtpName, config.Id)
 	}
 
 	// Extract relay_host as base name
@@ -928,14 +886,21 @@ func generateSmtpServiceName(config *entity.BmRelayConfig) string {
 	return fmt.Sprintf("smtp_Relay_%s_%d", cleanedRelayDomain, config.Id)
 }
 
-func ensureSmtpsConfigInMasterCf(content string) (string, bool) {
+func ensureSmtpsConfigInMasterCf(content string, trustFile ...string) (string, bool) {
 	const (
 		markerBegin = "# BEGIN BILLIONMAIL SMTPS CONFIG - DO NOT EDIT THIS MARKER"
 		markerEnd   = "# END BILLIONMAIL SMTPS CONFIG - DO NOT EDIT THIS MARKER"
 	)
-	smtpsService := `smtps     unix  -       -       n       -       -       smtp
+	caFile := "/etc/ssl/certs/ca-certificates.crt"
+	if len(trustFile) > 0 {
+		caFile = trustFile[0]
+	}
+	smtpsService := fmt.Sprintf(`smtps     unix  -       -       n       -       -       smtp
     -o smtp_tls_wrappermode=yes
-    -o smtp_tls_security_level=encrypt`
+    -o smtp_tls_security_level=secure
+    -o smtp_tls_secure_cert_match=nexthop
+    -o smtp_tls_mandatory_protocols=>=TLSv1.2
+    -o smtp_tls_CAfile=%s`, caFile)
 
 	var block strings.Builder
 	block.WriteString(markerBegin + "\n")
