@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -22,6 +23,10 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 	r := g.RequestFromCtx(ctx)
 
 	if r.Method == "POST" {
+		if policyErr := outboundpolicy.Require(); policyErr != nil {
+			r.Response.WriteStatus(503, policyErr.Error())
+			return res, nil
+		}
 		// Verify Csrf token if needed
 		if req.Token == "" {
 			r.Response.WriteStatus(400, "CSRF token not provided")
@@ -131,6 +136,10 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 
 // sendConfirmationEmail sends a confirmation email to the newly subscribed user
 func sendConfirmationEmail(ctx context.Context, email, name string) error {
+	if err := outboundpolicy.Require(); err != nil {
+		return err
+	}
+
 	if suppression.Enabled() {
 		if err := suppression.Check(ctx, g.DB(), email); err != nil {
 			return err

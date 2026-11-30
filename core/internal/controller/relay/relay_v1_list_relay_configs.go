@@ -3,6 +3,7 @@ package relay
 import (
 	"billionmail-core/api/relay/v1"
 	"billionmail-core/internal/model/entity"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	relay_service "billionmail-core/internal/service/relay"
 	"context"
@@ -49,7 +50,10 @@ func (c *ControllerV1) ListRelayConfigs(ctx context.Context, req *v1.ListRelayCo
 	}
 
 	for _, config := range configs {
-		password, _ := relay_service.DecryptPassword(ctx, config.AuthPassword)
+		password := ""
+		if outboundpolicy.Enabled() {
+			password, _ = relay_service.DecryptPassword(ctx, config.AuthPassword)
+		}
 		status := relay_service.CheckSmtpConnection(ctx, config.RelayHost, config.RelayPort, config.AuthUser, password, relay_service.SmtpTestOptions{AuthMethod: config.AuthMethod, HeloName: config.HeloName, SkipTLSVerify: config.SkipTlsVerify})
 
 		relayWithSPF := &v1.BmRelayWithSPF{
@@ -112,7 +116,7 @@ func (c *ControllerV1) ListRelayConfigs(ctx context.Context, req *v1.ListRelayCo
 
 				checkStatus := 0
 
-				if config.SmtpName == "Custom SMTP Relay" {
+				if outboundpolicy.Enabled() && config.SmtpName == "Custom SMTP Relay" {
 					spfCurValue, _ := GetRealSPFRecord(ctx, domain)
 					if spfCurValue != "" {
 

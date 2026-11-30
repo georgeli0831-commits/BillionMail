@@ -4,6 +4,7 @@ import (
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/service/batch_mail"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"errors"
@@ -16,6 +17,11 @@ import (
 
 func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (res *v1.CreateTaskRes, err error) {
 	res = &v1.CreateTaskRes{}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
+		return res, nil
+	}
 
 	if err = validateCreateTaskRequest(req); err != nil {
 		res.SetError(err)

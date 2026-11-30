@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/contact_activity"
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/okwhip/suppression"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"fmt"
@@ -16,6 +17,11 @@ import (
 
 func (c *ControllerV1) SubscribeSubmit(ctx context.Context, req *v1.SubscribeSubmitReq) (res *v1.SubscribeSubmitRes, err error) {
 	res = &v1.SubscribeSubmitRes{}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
+		return res, nil
+	}
 
 	if suppression.Enabled() {
 		if policyErr := suppression.Check(ctx, g.DB(), req.Email); policyErr != nil {

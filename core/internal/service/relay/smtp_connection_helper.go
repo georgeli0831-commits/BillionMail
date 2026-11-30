@@ -3,6 +3,7 @@ package relay
 import (
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"crypto/sha256"
@@ -66,6 +67,10 @@ func TestSmtpConnection(host, port, user, password string) *SmtpConnectionTestRe
 
 func TestSmtpConnectionWithOptions(host, port, user, password string, options SmtpTestOptions) *SmtpConnectionTestResult {
 	result := &SmtpConnectionTestResult{}
+	if err := outboundpolicy.Require(); err != nil {
+		result.Message = err.Error()
+		return result // Do not hash/cache supplied credentials while blocked.
+	}
 	defer func() {
 		status := &SmtpConnectionStatus{Status: result.Success, Msg: result.Message, LastTime: time.Now().Unix()}
 		_ = smtpStatusCache.Set(context.Background(), smtpConnectionCacheKey(host, port, user, password, options), status, smtpStatusCacheExpire)
@@ -106,6 +111,9 @@ func TestSmtpConnectionWithOptions(host, port, user, password string, options Sm
 
 // UpdateRelayStatus Periodically updates the SMTP connection status of all relay configurations.
 func UpdateRelayStatus(ctx context.Context) {
+	if !outboundpolicy.Enabled() {
+		return
+	}
 	g.Log().Debug(ctx, "Starting periodic update of SMTP connection statuses...")
 
 	// Query all active relay configurations.
@@ -140,6 +148,9 @@ func UpdateRelayStatus(ctx context.Context) {
 			defer func() { <-semaphore }()
 
 			// Decrypt password.
+			if !outboundpolicy.Enabled() {
+				return
+			}
 			password, err := DecryptPassword1(ctx, cfg.AuthPassword)
 			if err != nil {
 				g.Log().Warningf(ctx, "Failed to decrypt password for relay configuration ID=%d: %v", cfg.Id, err)
@@ -171,6 +182,9 @@ func UpdateRelayStatus(ctx context.Context) {
 
 // CheckSmtpConnection
 func CheckSmtpConnection(ctx context.Context, host, port, user, password string, opts ...SmtpTestOptions) *SmtpConnectionStatus {
+	if err := outboundpolicy.Require(); err != nil {
+		return &SmtpConnectionStatus{Msg: err.Error()}
+	}
 	options := SmtpTestOptions{}
 	if len(opts) > 0 {
 		options = opts[0]

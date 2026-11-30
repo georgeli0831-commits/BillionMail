@@ -3,6 +3,7 @@ package mail_services
 import (
 	"billionmail-core/internal/consts"
 	docker "billionmail-core/internal/service/dockerapi"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"strings"
@@ -15,6 +16,11 @@ import (
 
 func (c *ControllerV1) FlushPostfixQueueById(ctx context.Context, req *v1.FlushPostfixQueueByIdReq) (res *v1.FlushPostfixQueueByIdRes, err error) {
 	res = &v1.FlushPostfixQueueByIdRes{}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
+		return res, nil
+	}
 	if len(req.QueueIDs) == 0 {
 		res.SetError(gerror.New(public.LangCtx(ctx, "queue_ids required")))
 		return res, nil

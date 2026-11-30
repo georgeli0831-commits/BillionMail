@@ -3,6 +3,7 @@ package mail_services
 import (
 	"billionmail-core/internal/consts"
 	docker "billionmail-core/internal/service/dockerapi"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
 	"github.com/gogf/gf/os/gtimer"
@@ -17,6 +18,11 @@ import (
 
 func (c *ControllerV1) FlushPostfixQueue(ctx context.Context, req *v1.FlushPostfixQueueReq) (res *v1.FlushPostfixQueueRes, err error) {
 	res = &v1.FlushPostfixQueueRes{}
+	if policyErr := outboundpolicy.Require(); policyErr != nil {
+		res.Code = 503
+		res.SetError(policyErr)
+		return res, nil
+	}
 
 	if req.Domain == "" {
 		dk, dockerErr := docker.NewDockerAPI()
@@ -65,6 +71,9 @@ func (c *ControllerV1) FlushPostfixQueue(ctx context.Context, req *v1.FlushPostf
 	}
 
 	gtimer.AddOnce(100*time.Millisecond, func() {
+		if outboundpolicy.Require() != nil {
+			return
+		}
 		ctx1 := context.Background()
 		dk, dockerErr := docker.NewDockerAPI()
 		if dockerErr != nil {

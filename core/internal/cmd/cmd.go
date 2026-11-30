@@ -5,7 +5,6 @@ import (
 	"billionmail-core/internal/controller/campaign"
 	"billionmail-core/internal/controller/middleware"
 	"billionmail-core/internal/service/database_initialization"
-	docker "billionmail-core/internal/service/dockerapi"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/middlewares"
 	"billionmail-core/internal/service/okwhip/agent"
@@ -20,11 +19,11 @@ import (
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/okwhip/whatsapp"
 	"billionmail-core/internal/service/okwhip/whatsappacquire"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
 	rbac2 "billionmail-core/internal/service/rbac"
 	"billionmail-core/internal/service/redis_initialization"
-	"billionmail-core/internal/service/rspamd"
 	"billionmail-core/internal/service/timers"
 	"context"
 	"crypto/tls"
@@ -161,39 +160,13 @@ var (
 				return err
 			}
 
-			// Connect to Docker
-			dk, err := docker.NewDockerAPI()
-
+			// Console mode has no Docker socket or running mail-service dependency.
+			dk, err := initializeMailInfrastructure(ctx)
 			if err != nil {
-				g.Log().Error(ctx, "failed to connect to docker-api ", err)
 				return err
 			}
-
 			defer dk.Close()
-
-			containerName := consts.SERVICES.Core
-			container, err := dk.GetContainerByName(ctx, containerName)
-			if err == nil {
-				if container.Labels != nil {
-					workingDir, exists := container.Labels["com.docker.compose.project.working_dir"]
-					if exists {
-						if workingDir != "" {
-							public.HostWorkDir = workingDir
-						}
-					}
-				}
-			}
-
-			// Operation log type
 			public.LogTypeMap = consts.GetLogTypeMap()
-
-			// Init Rspamd worker-controller
-			err = rspamd.InitWorkerController()
-
-			if err != nil {
-				g.Log().Warning(ctx, "rspamd init failed ", err)
-				err = nil
-			}
 
 			// Create a new server instance
 			s := g.Server(consts.DEFAULT_SERVER_NAME)
@@ -339,6 +312,10 @@ var (
 
 			// Add PHP-FPM middleware
 			s.BindMiddleware("/roundcube/*any", func(r *ghttp.Request) {
+				if !outboundpolicy.Enabled() {
+					r.Response.WriteStatus(http.StatusServiceUnavailable, "当前禁发控制台尚未启用邮箱收发服务")
+					return
+				}
 				if r.Method == "POST" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 					// Get and store the request body
 					r.GetBody()
@@ -374,6 +351,10 @@ var (
 			var rspamdProxy *httputil.ReverseProxy
 			rspamdProxyMutex := sync.Mutex{}
 			s.BindHandler("/rspamd/*any", func(r *ghttp.Request) {
+				if !outboundpolicy.Enabled() {
+					r.Response.WriteStatus(http.StatusServiceUnavailable, "当前禁发控制台尚未启用邮件过滤服务")
+					return
+				}
 				if _, err := rbac2.JWT().ParseToken(r.Session.MustGet("SignedToken", "").String()); err != nil {
 					r.Response.WriteHeader(403)
 					r.Response.Write([]byte("Access denied"))
