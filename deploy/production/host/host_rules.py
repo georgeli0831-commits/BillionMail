@@ -121,6 +121,25 @@ def _bridge_nd(bridge, a, b):
             + _nd([b, str(LINK_LOCAL)], a, [b, str(LINK_LOCAL)], where, counter))
 
 
+def flows(config):
+    """The allowed original-direction egress flows, one catalog for every ICMP
+    error rule: (role, family, container egress address, exact target, l4, port).
+    IPv6 has no DNS; targets are the reviewed edge set, the resolver, or public 443."""
+    out = []
+    families = [4] + ([6] if config["WAN6"] else [])
+    for family in families:
+        v = str(family)
+        nonpublic = "!= " + _set(NON_PUBLIC4 if family == 4 else NON_PUBLIC6)
+        out.append(("broker-egress", family, config["BROKER_EGRESS_IPV" + v], nonpublic, "tcp", 443))
+        if config["EDGE_IPV" + v]:
+            out.append(("tunnel-egress", family, config["CONNECTOR_EGRESS_IPV" + v], _set(config["EDGE_IPV" + v]), "tcp", 7844))
+        if family == 4:
+            for l4 in ("udp", "tcp"):
+                out.append(("broker-egress", 4, config["BROKER_EGRESS_IPV4"], config["RESOLVER_IPV4"], l4, 53))
+                out.append(("tunnel-egress", 4, config["CONNECTOR_EGRESS_IPV4"], config["RESOLVER_IPV4"], l4, 53))
+    return out
+
+
 def _errors(iif, oif, family, egress, dst, l4, ports):
     """ICMP errors about an allowed original-direction flow, sent back toward
     the container: tied to the master conntrack's exact original tuple."""
@@ -158,18 +177,17 @@ def forward_rules(config):
             f'  iifname "{wan}" oifname "{broker}" {ip} saddr != {nonpublic} {ip} daddr {egress} tcp sport 443 '
             f'ct state established ct direction reply counter name broker_https accept',
         ]
-        lines += _errors(wan, broker, family, egress, "!= " + nonpublic, "tcp", 443)
         edges = config["EDGE_IPV" + str(family)]
         connector = config["CONNECTOR_EGRESS_IPV" + str(family)]
         if edges:
             lines += _pair(tunnel, wan, family, connector, _set(edges), "tcp", 7844, "edge")
-            lines += _errors(wan, tunnel, family, connector, _set(edges), "tcp", 7844)
         if family == 4:
             for l4 in ("udp", "tcp"):
                 lines += _pair(broker, wan, 4, egress, resolver, l4, 53, "broker_dns")
                 lines += _pair(tunnel, wan, 4, connector, resolver, l4, 53, "connector_dns")
-                lines += _errors(wan, broker, 4, egress, resolver, l4, 53)
-                lines += _errors(wan, tunnel, 4, connector, resolver, l4, 53)
+    wan_of = {4: config["WAN4"], 6: config["WAN6"]}
+    for role, family, egress, dst, l4, port in flows(config):
+        lines += _errors(wan_of[family], b[role], family, egress, dst, l4, port)
     lines += ["  counter name drop_other drop"]
     return [l.strip() for l in lines]
 
@@ -192,11 +210,11 @@ def rules(config, replace=False):
 
 
 def _egress(config):
-    """(bridge, family, container egress address, gateway, allowed (l4, ports)) per egress role."""
+    """(role, bridge, egress IPv4, egress IPv6, IPv6 gateway, unused) per egress role."""
     b = config["BRIDGES"]
     out = []
-    for role, prefix, host, ports in (("broker-egress", "BROKER_EGRESS", "BROKER_EGRESS", (("tcp", "{ 53, 443 }"), ("udp", "53"))),
-                                       ("tunnel-egress", "TUNNEL_EGRESS", "CONNECTOR_EGRESS", (("tcp", "{ 53, 7844 }"), ("udp", "53")))):
+    for role, prefix, host, ports in (("broker-egress", "BROKER_EGRESS", "BROKER_EGRESS", ()),
+                                       ("tunnel-egress", "TUNNEL_EGRESS", "CONNECTOR_EGRESS", ())):
         out.append((role, b[role], config[host + "_IPV4"], config[host + "_IPV6"], config[prefix + "_GATEWAY6"], ports))
     return out
 
@@ -222,22 +240,21 @@ def host_output(config):
     solicitations on the egress bridges, and the PMTU error the host sends
     back for an allowed original-direction flow when its WAN MTU is smaller."""
     rules_ = []
-    families = [4] + ([6] if config["WAN6"] else [])
-    for role, bridge, ep4, ep6, gw6, ports in _egress(config):
+    for role, bridge, ep4, ep6, gw6, _ports in _egress(config):
         where = f'oifname "{bridge}"'
         if config["WAN6"]:
             host = [gw6] + ([config["HOST_LL"][role]] if config["HOST_LL"][role] else [])
             _solicit, advert = _nd([ep6, str(LINK_LOCAL)], gw6, [ep6, str(LINK_LOCAL)], where)
             solicit, _advert = _nd(host, ep6, [], where)
             rules_ += [solicit.replace("accept", "counter accept"), advert.replace("accept", "counter accept")]
-        for family in families:
+        for flow_role, family, ep, dst, l4, port in flows(config):
+            if flow_role != role:
+                continue
             ip = "ip" if family == 4 else "ip6"
-            ep = ep4 if family == 4 else ep6
             proto = "icmp" if family == 4 else "ipv6-icmp"
-            for l4, port in ports:
-                rules_.append(f'{where} {ip} daddr {ep} meta l4proto {proto} {HOST_ERRORS[family]} ct state related '
-                              f'ct direction reply ct original {ip} saddr {ep} ct original protocol {l4} '
-                              f'ct original proto-dst {port} counter accept')
+            rules_.append(f'{where} {ip} daddr {ep} meta l4proto {proto} {HOST_ERRORS[family]} ct state related '
+                          f'ct direction reply ct original {ip} saddr {ep} ct original {ip} daddr {dst} '
+                          f'ct original protocol {l4} ct original proto-dst {port} counter accept')
     return rules_
 
 

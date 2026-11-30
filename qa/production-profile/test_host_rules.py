@@ -133,6 +133,63 @@ class HostRuleTests(unittest.TestCase):
         self.assertTrue(any("proto-dst 7844" in l and "198.41.192.167" in l for l in errors))
         self.assertTrue(any("proto-dst 443" in l and "!= {" in l for l in errors))
 
+    @staticmethod
+    def error_rules_matching(lines, family, src, dst, l4, port):
+        """Typed predicate over the ct-original fields of the ICMP error rules:
+        which rules would accept an error about this original flow."""
+        import ipaddress, re
+        ip = "ip" if family == 4 else "ip6"
+        pattern = re.compile(rf"ct original {ip} saddr (\S+) ct original {ip} daddr (!= )?(\{{[^}}]*\}}|\S+) "
+                             r"ct original protocol (tcp|udp) ct original proto-dst (\d+) ")
+        hits = []
+        for line in lines:
+            if "ct state related" not in line:
+                continue
+            m = pattern.search(line)
+            if not m:
+                continue
+            saddr, negate, target, proto, dport = m.groups()
+            nets = [ipaddress.ip_network(t.strip()) for t in target.strip("{}").split(",")]
+            inside = any(ipaddress.ip_address(dst) in n for n in nets if n.version == family)
+            if saddr == src and proto == l4 and int(dport) == port and (inside != bool(negate)):
+                hits.append(line)
+        return hits
+
+    def test_icmp_errors_only_for_catalogued_flows(self):
+        config = host_rules.configuration(VALUES, BINDING)
+        f = host_rules.parts(config)
+        b4, b6 = VALUES["BROKER_EGRESS_IPV4"], VALUES["BROKER_EGRESS_IPV6"]
+        c4, c6 = VALUES["CONNECTOR_EGRESS_IPV4"], VALUES["CONNECTOR_EGRESS_IPV6"]
+        allowed = [(4, b4, "93.184.216.34", "tcp", 443), (6, b6, "2606:4700::1111", "tcp", 443),
+                   (4, c4, "198.41.192.167", "tcp", 7844), (6, c6, "2606:4700:a0::1", "tcp", 7844),
+                   (4, b4, "1.1.1.1", "udp", 53), (4, b4, "1.1.1.1", "tcp", 53),
+                   (4, c4, "1.1.1.1", "udp", 53), (4, c4, "1.1.1.1", "tcp", 53)]
+        forbidden = [(4, c4, "198.41.192.99", "tcp", 7844),   # connector, non-edge 7844
+                     (6, c6, "2606:4700:a0::99", "tcp", 7844),
+                     (4, b4, "8.8.8.8", "udp", 53),           # wrong resolver
+                     (4, c4, "8.8.8.8", "tcp", 53),
+                     (4, b4, "10.0.0.5", "tcp", 443),         # broker to private 443
+                     (6, b6, "fd00::5", "tcp", 443),
+                     (6, b6, "2606:4700:4700::1111", "udp", 53),  # IPv6 DNS is not a flow
+                     (6, c6, "2606:4700:4700::1111", "tcp", 53),
+                     (4, b4, "198.41.192.167", "tcp", 7844),  # broker is not the connector
+                     (4, c4, "93.184.216.34", "tcp", 443),    # connector is not the broker
+                     (4, b4, "93.184.216.34", "udp", 443),    # wrong protocol
+                     (4, c4, "198.41.192.167", "udp", 7844),
+                     (4, VALUES["CORE_IPV4"], "93.184.216.34", "tcp", 443)]  # not an egress address
+        for chain in ("output", "forward"):
+            lines = f[chain]
+            for case in allowed:
+                with self.subTest(chain=chain, allowed=case):
+                    self.assertEqual(len(self.error_rules_matching(lines, *case)), 1)
+            for case in forbidden:
+                with self.subTest(chain=chain, forbidden=case):
+                    self.assertEqual(self.error_rules_matching(lines, *case), [])
+        # Every error rule binds the full original tuple.
+        for line in f["output"] + f["forward"]:
+            if "ct state related" in line:
+                self.assertRegex(line, r"ct original ip6? saddr \S+ ct original ip6? daddr ")
+
     def test_link_local_and_lean_names_validated(self):
         for ll in ("fe80:1::1", "fd00::1", "1.2.3.4"):
             with self.subTest(ll=ll), self.assertRaises(ValueError):

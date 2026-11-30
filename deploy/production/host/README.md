@@ -18,7 +18,7 @@ lean HOST_ONLY 宿主规则把 forward 整个丢弃，output 只允许 SSH 回�
 | input | 容器回答宿主的 NA | 源=容器出口地址；目的=网关或宿主在该桥上的链路本地地址（bind 实读）；target=容器地址 |
 | output | 宿主回答的 NA | 源=网关；目的=容器地址或 fe80::/64；target=网关 |
 | output | 宿主解析容器的 NS | 源=网关或宿主链路本地地址；目的=容器的请求节点组播或容器地址；target=容器地址 |
-| output | 宿主自己发的 PMTU 错误 | 出口=该桥；IPv4 只有 frag-needed，IPv6 只有 packet-too-big；`ct state related ct direction reply`，并且主连接的原始元组必须是本容器地址出发、协议和目的端口在本角色允许范围内 |
+| output | 宿主自己发的 PMTU 错误 | 出口=该桥；IPv4 只有 frag-needed，IPv6 只有 packet-too-big；`ct state related ct direction reply`，并且主连接的原始元组（源、目的、协议、目的端口）必须和 forward 的 ICMP 错误规则用同一份允许流清单（`flows()`）逐项一致：broker→公网 443、connector→边缘 7844、两者→解析器 53（仅 IPv4），IPv6 没有 DNS |
 
 不放行：DAD（源为 ::）、RS/RA、MLD、重定向、ICMP echo，以及任何 TCP/UDP。isolated 桥上没有宿主 ND，容器之间不需要经过宿主。
 
