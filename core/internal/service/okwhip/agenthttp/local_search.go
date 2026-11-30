@@ -1,0 +1,111 @@
+package agenthttp
+
+import (
+	"billionmail-core/internal/service/okwhip/agent"
+	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/gogf/gf/v2/database/gdb"
+)
+
+const localSearchTimeout = 6 * time.Second
+
+type localSearchStatusArgs struct {
+	Provider string `json:"provider"`
+}
+
+type localSearchPreviewArgs struct {
+	Provider       string `json:"provider"`
+	Query          string `json:"query"`
+	Domain         string `json:"domain"`
+	Count          int    `json:"count"`
+	Country        string `json:"country"`
+	SearchLang     string `json:"search_lang"`
+	ContactChannel string `json:"contact_channel"`
+	RequestID      string `json:"request_id"`
+	Confirm        bool   `json:"confirm"`
+}
+
+func (a localSearchPreviewArgs) query() sourcingsearch.LocalProviderQuery {
+	return sourcingsearch.LocalProviderQuery{Provider: a.Provider, Query: a.Query, Domain: a.Domain, Count: a.Count, Country: a.Country, SearchLang: a.SearchLang, ContactChannel: a.ContactChannel}
+}
+
+func executeLocalSearch(ctx context.Context, db gdb.DB, p authz.Principal, call agent.Call, action authz.Action, raw json.RawMessage) (any, error) {
+	return localSearchWith(ctx, db, p, call, action, raw, sourcingsearch.GetLocalSearchConfig, sourcingsearch.PreviewLocalProvider)
+}
+
+// Dependencies are passed explicitly for offline tests; runtime uses the same
+// production configuration and single-request preview services as the UI.
+func localSearchWith(ctx context.Context, db gdb.DB, p authz.Principal, call agent.Call, action authz.Action, raw json.RawMessage, config func(...string) (sourcingsearch.LocalSearchState, error), preview func(context.Context, sourcingsearch.LocalProviderQuery) (sourcingsearch.LocalSearchPreview, error)) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, localSearchTimeout)
+	defer cancel()
+	if !authz.IsLocalSearchAction(action) || authz.Authorize(ctx, db, p, action) != nil {
+		return nil, agent.ErrForbidden
+	}
+	store := agent.NewStore(db)
+	if action == authz.SourcingSearchConfigStatus {
+		var args localSearchStatusArgs
+		if strict(raw, &args) != nil || (args.Provider != "" && !localSearchProvider(args.Provider)) {
+			return nil, agent.ErrInvalid
+		}
+		providers := []string{"brave", "serper", "tavily", "exa", "hunter"}
+		if args.Provider != "" {
+			providers = []string{args.Provider}
+		}
+		states := []sourcingsearch.LocalSearchState{}
+		for _, provider := range providers {
+			state, err := config(provider)
+			if err != nil {
+				return nil, agent.ErrUnavailable
+			}
+			states = append(states, state)
+		}
+		budget, err := store.SearchBudget(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if ctx.Err() != nil || authz.Authorize(ctx, db, p, action) != nil {
+			return nil, agent.ErrForbidden
+		}
+		return map[string]any{"providers": states, "local_budget": budget, "provider_account_balance": "unknown", "provider_network_requests": 0}, nil
+	}
+	var args localSearchPreviewArgs
+	if strict(raw, &args) != nil || !args.Confirm || !localSearchProvider(args.Provider) || args.Count < 1 || args.Count > 10 || len(args.Query) > 512 || len(args.Domain) > 253 || len(args.Country) > 2 || len(args.SearchLang) > 16 || strings.ContainsAny(args.Query+args.Domain, "\x00\r\n") || (args.ContactChannel != "" && args.ContactChannel != "any" && args.ContactChannel != "email" && args.ContactChannel != "whatsapp") {
+		return nil, agent.ErrInvalid
+	}
+	if (args.Provider == "hunter" && strings.TrimSpace(args.Domain) == "") || (args.Provider != "hunter" && strings.TrimSpace(args.Query) == "") {
+		return nil, agent.ErrInvalid
+	}
+	state, err := config(args.Provider)
+	if err != nil || !state.Enabled || !state.HasAPIKey {
+		return nil, agent.ErrUnavailable
+	}
+	if err = store.ReserveSearchAttempt(ctx, p, call, args.RequestID, args.Provider, hash(args)); err != nil {
+		return nil, err
+	}
+	// Re-check live token/role immediately before paid I/O and after it. A failed
+	// check or cancellation never causes retry or refund of an uncertain attempt.
+	if authz.Authorize(ctx, db, p, action) != nil {
+		return nil, agent.ErrForbidden
+	}
+	result, err := preview(ctx, args.query())
+	if err != nil || ctx.Err() != nil || !result.Ephemeral || result.Provider != args.Provider || len(result.Results) > args.Count || result.RequestsUsed < 0 || result.RequestsUsed > 1 {
+		return nil, agent.ErrUnavailable
+	}
+	if authz.Authorize(ctx, db, p, action) != nil {
+		return nil, agent.ErrForbidden
+	}
+	budget, err := store.SearchBudget(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"preview": result, "local_budget": budget, "may_charge": true, "automatic_retry": false, "billing_after_cancel": "unknown"}, nil
+}
+
+func localSearchProvider(provider string) bool {
+	return provider == "brave" || provider == "serper" || provider == "tavily" || provider == "exa" || provider == "hunter"
+}

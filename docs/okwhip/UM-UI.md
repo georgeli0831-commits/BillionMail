@@ -24,8 +24,13 @@ matching the Go configuration; URL paths, other hosts and ambiguous forms fail.
 
 ## Explicit owner actions
 
-Issuance offers `codex-desktop` and `claude-desktop`, the returned tool scopes and
-1–90 days (default 30). A checkbox and owner button are required. Any unrevoked
+Issuance retains `codex-desktop` and `claude-desktop` with their legacy scopes.
+Separate `codex-search` / `claude-search` presets offer only the two new local
+search status/preview scopes returned by Go, never legacy mail/WhatsApp/draft
+permissions. A pure-legacy historical token with a colliding search client name
+remains visible/revocable and is labelled as legacy; it is not migrated or given
+new scopes. Mixed-family metadata is refused. Validity is 1–90 days (default30).
+A checkbox and owner button are required. Any unrevoked
 credential, including an expired one, must be explicitly revoked before replacement.
 Revocation has a separate modal and checkbox. Cancel makes no mutation request.
 Uncertain retries reuse the same idempotency key while input is unchanged; an

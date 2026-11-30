@@ -1796,7 +1796,9 @@
 			"writeFailed": "操作结果未能确认。请重试同一操作；内容不变时会复用操作编号，避免重复写入。也可关闭后刷新记录。",
 			"clients": {
 				"codex-desktop": "Codex 桌面",
-				"claude-desktop": "Claude 桌面"
+				"claude-desktop": "Claude 桌面",
+				"codex-search": "Codex 搜索专用（独立凭证）",
+				"claude-search": "Claude 搜索专用（独立凭证）"
 			},
 			"scopes": {
 				"suppression_check": "查询禁止联系",
@@ -1843,8 +1845,12 @@
 				"whatsapp_tasks_list": "分页读取 WhatsApp 跟进待办",
 				"whatsapp_acquisition_start": "筛选 WhatsApp 有引用资料（不创建身份或联系客户）",
 				"whatsapp_acquisition_get": "读取 WhatsApp 获客运行快照",
-				"whatsapp_acquisition_results": "读取 WhatsApp 获客结果分页"
-			}
+				"whatsapp_acquisition_results": "读取 WhatsApp 获客结果分页",
+				"sourcing_search_config_status": "本地搜索配置状态（脱敏、无提供方请求）",
+				"sourcing_search_preview": "单次临时搜索（可能计费、不保存结果）"
+			},
+			"searchPresetHelp": "搜索专用预设仅包含这两项 scope，不含邮件、WhatsApp、草稿或客户写入。选择预设不代表已连接桌面客户端。预览需明确确认，可能计费且不自动重试；管理员须显式配置 BILLIONMAIL_OKWHIP_MCP_SEARCH_DAILY_LIMIT（例如5），缺失或非法时禁止预览。本系统日限额不是供应商余额，取消后计费未知。",
+			"legacySearchCollision": "旧凭证（名称与搜索预设相同，权限保持原样）"
 		},
 		"sourcing": {
 			"strategies": "开发策略",

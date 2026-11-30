@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { createI18n } from 'vue-i18n'
 import {
 	MCP_SCOPES,
+	LEGACY_MCP_SCOPES,
 	OneTimeIssue,
 	clientNeedsRevocation,
 	managementError,
@@ -20,7 +21,7 @@ const row = {
 	id: 1,
 	client_id: 'codex-desktop',
 	account_id: 7,
-	scopes: [...MCP_SCOPES],
+	scopes: [...LEGACY_MCP_SCOPES],
 	created_at: 1000,
 	expires_at: 2000,
 	revoked_at: 0,

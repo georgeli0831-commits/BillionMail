@@ -1785,7 +1785,9 @@
 			"writeFailed": "The operation result could not be confirmed. Retry the same operation to reuse its idempotency key. You can also close this window and refresh the records.",
 			"clients": {
 				"codex-desktop": "Codex desktop",
-				"claude-desktop": "Claude desktop"
+				"claude-desktop": "Claude desktop",
+				"codex-search": "Codex search only (separate credential)",
+				"claude-search": "Claude search only (separate credential)"
 			},
 			"scopes": {
 				"suppression_check": "Check do-not-contact",
@@ -1832,8 +1834,12 @@
 				"whatsapp_tasks_list": "Read WhatsApp follow-up task pages",
 				"whatsapp_acquisition_start": "Filter cited WhatsApp data (no identity creation or contact)",
 				"whatsapp_acquisition_get": "Read WhatsApp acquisition run snapshot",
-				"whatsapp_acquisition_results": "Read WhatsApp acquisition result pages"
-			}
+				"whatsapp_acquisition_results": "Read WhatsApp acquisition result pages",
+				"sourcing_search_config_status": "Local search configuration (redacted, no provider request)",
+				"sourcing_search_preview": "One temporary search (may charge, no result storage)"
+			},
+			"searchPresetHelp": "The search preset grants only these two scopes, with no mail, WhatsApp, draft or customer writes. It does not prove a desktop connection. Preview requires explicit confirmation, may charge and never retries automatically. An operator must configure BILLIONMAIL_OKWHIP_MCP_SEARCH_DAILY_LIMIT (for example 5); missing or invalid values deny preview. This local daily limit is not the provider account balance; billing after cancellation is unknown.",
+			"legacySearchCollision": "Legacy credential (search preset name collision; original scopes unchanged)"
 		},
 		"sourcing": {
 			"strategies": "开发策略",

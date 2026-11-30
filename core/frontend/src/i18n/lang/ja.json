@@ -1607,5 +1607,19 @@
 			"button": "ボタン",
 			"divider": "区切り線"
 		}
+	},
+	"outreach": {
+		"mcp": {
+			"clients": {
+				"codex-search": "Codex 検索専用（個別認証情報）",
+				"claude-search": "Claude 検索専用（個別認証情報）"
+			},
+			"scopes": {
+				"sourcing_search_config_status": "ローカル検索設定（秘匿化、外部要求なし）",
+				"sourcing_search_preview": "一時検索1回（課金の可能性、保存なし）"
+			},
+			"searchPresetHelp": "検索専用プリセットはこの2つのscopeのみです。メール、WhatsApp、下書き、顧客書込み権限は含まず、接続を保証しません。管理者はBILLIONMAIL_OKWHIP_MCP_SEARCH_DAILY_LIMIT（例5）を設定してください。未設定・不正値は検索を拒否します。検索は明示確認が必要で課金の可能性があり、自動再試行しません。この日次上限は提供者の残高ではなく、取消後の課金は不明です。",
+			"legacySearchCollision": "旧認証情報（検索名と同名、従来権限を保持）"
+		}
 	}
 }

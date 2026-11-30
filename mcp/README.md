@@ -35,10 +35,13 @@ The Go service must be enabled and listening at `http://127.0.0.1:18951`.
 but not a hostname, public address, path, userinfo or query.
 
 **Stdio:** configure a real MCP host to launch Node with the absolute path to
-`mcp/dist/stdio-main.js`. The owner enters `BILLIONMAIL_OKWHIP_MCP_TOKEN` in that
-host's local environment configuration. It must come from the owner's token UI.
-Do not put it in command arguments, source, screenshots or chat. Stdio opens no
-listener. Its stdout contains only MCP JSON-RPC; diagnostics are generic stderr.
+`mcp/dist/stdio-main.js`. The owner supplies a private0600
+`BILLIONMAIL_OKWHIP_MCP_TOKEN_FILE`, or retains the original
+`BILLIONMAIL_OKWHIP_MCP_TOKEN` environment mode. Defining both refuses startup.
+The credential must come from the owner's token UI; never put it in command
+arguments, source, screenshots or chat. Stdio opens no listener and writes only
+MCP JSON-RPC to stdout. The optional fixed-container Docker bridge and separate
+search-only token presets are described in [local search bridge](LOCAL-SEARCH-BRIDGE.md).
 
 **Streamable HTTP:** run `npm run start:http`. It binds only
 `127.0.0.1:18952`, exact path `/api/okwhip/mcp`, and forwards each request's

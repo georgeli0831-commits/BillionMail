@@ -25,7 +25,7 @@ func SourcingAgentActions() []Action {
 	actions := append([]Action{SourcingStrategiesList, SourcingStrategiesGet, SourcingStrategiesCreate, SourcingStrategiesUpdate,
 		SourcingCompaniesList, SourcingCompaniesGet, SourcingCompaniesCreate, SourcingCompaniesUpdate,
 		SourcingCompaniesExclude, SourcingEvidenceAdd, SourcingContactsAdd, SourcingImportPreview, SourcingImportCommit}, SearchAgentActions()...)
-	return append(actions, AIAgentActions()...)
+	return append(append(actions, AIAgentActions()...), LocalSearchAgentActions()...)
 }
 
 func IsSourcingAction(action Action) bool {
@@ -43,6 +43,9 @@ func IsSourcingAction(action Action) bool {
 func AvailableAgentActions() []Action {
 	actions := []Action{}
 	for _, action := range AgentActions() {
+		if IsLocalSearchAction(action) && !LocalSearchAvailable() {
+			continue
+		}
 		if IsWhatsAppAcquisitionAction(action) && !WhatsAppAcquisitionAvailable() {
 			continue
 		}

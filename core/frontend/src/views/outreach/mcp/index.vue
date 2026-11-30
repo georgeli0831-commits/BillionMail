@@ -82,6 +82,8 @@ import {
 	managementError,
 	tokenStatus,
 	validClientList,
+	MCP_CLIENT_IDS,
+	legacySearchCollision,
 	type ClientList,
 	type TokenMetadata,
 } from './state'
@@ -116,9 +118,11 @@ const columns = computed<DataTableColumns<TokenMetadata>>(() => [
 			h('div', [
 				h(
 					'div',
-					['codex-desktop', 'claude-desktop'].includes(row.client_id)
-						? t(`outreach.mcp.clients.${row.client_id}`)
-						: row.client_id
+					legacySearchCollision(row)
+						? t('outreach.mcp.legacySearchCollision')
+						: (MCP_CLIENT_IDS as readonly string[]).includes(row.client_id)
+							? t(`outreach.mcp.clients.${row.client_id}`)
+							: row.client_id
 				),
 				h('div', { class: 'text-secondary' }, `${row.client_id} · #${row.id}`),
 			]),

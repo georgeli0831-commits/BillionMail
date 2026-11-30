@@ -44,7 +44,7 @@ func normalizeIssue(input IssueInput) (IssueInput, error) {
 	}
 	seen := map[string]bool{}
 	for _, scope := range input.Scopes {
-		if !authz.IsAgentAction(authz.Action(scope)) || seen[scope] {
+		if !authz.IsAgentAction(authz.Action(scope)) || seen[scope] || !validClientScope(input.ClientID, scope) {
 			return input, ErrInvalid
 		}
 		seen[scope] = true
@@ -177,6 +177,9 @@ func (s *Store) Authenticate(ctx context.Context, raw string) (Identity, error) 
 		if !authz.IsAgentAction(authz.Action(scope)) {
 			return Identity{}, ErrUnauthorized
 		}
+	}
+	if !authz.ValidAgentScopeProfile(meta.ClientID, meta.Scopes) {
+		return Identity{}, ErrUnauthorized
 	}
 	p := authz.Principal{Channel: "mcp", AccountID: meta.AccountID, ClientID: meta.ClientID, TokenID: meta.ID, Scopes: meta.Scopes}
 	return Identity{Principal: p, ClientID: meta.ClientID, TokenID: meta.ID}, nil

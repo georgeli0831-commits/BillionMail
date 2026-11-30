@@ -28,8 +28,11 @@ There are no arbitrary target, method, URL, path or SQL forwarding controls.
 The Go origin is validated against literal `http://127.0.0.1:<positive-port>`.
 The HTTP client uses a direct Node request with no proxy discovery, keep-alive
 pool or redirect following. Tokens are accepted only as transient request
-headers or the owner-provided stdio process environment; no token/session/cache
-file or privileged bearer is created by the adapter.
+headers, the original owner-provided stdio process environment, or an explicitly
+configured owner0600 token file. The adapter creates no credential/session/cache
+file or privileged bearer. The optional reviewed Docker stdio bridge opens no
+listener and leaves the original loopback HTTP mode unchanged; see
+[its file, target and namespace checks](../../mcp/LOCAL-SEARCH-BRIDGE.md).
 
 ## HTTP and stdio boundaries
 

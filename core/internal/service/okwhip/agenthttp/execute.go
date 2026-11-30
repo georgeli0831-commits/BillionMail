@@ -30,6 +30,11 @@ func hash(value interface{}) string {
 }
 
 func execute(ctx context.Context, db gdb.DB, identity agent.Identity, tool string, raw json.RawMessage) (interface{}, error) {
+	if authz.IsLocalSearchAction(authz.Action(tool)) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, localSearchTimeout)
+		defer cancel()
+	}
 	var arguments interface{}
 	if json.Unmarshal(raw, &arguments) != nil {
 		arguments = string(raw)
@@ -41,23 +46,38 @@ func execute(ctx context.Context, db gdb.DB, identity agent.Identity, tool strin
 	}
 	result, write, err := run(ctx, db, identity.Principal, call, tool, raw)
 	if err != nil {
-		failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		_ = store.FailCall(failureCtx, call, code(err))
+		failExecution(ctx, store, call, tool, err)
 		return nil, err
 	}
 	if !write {
 		if err = store.CompleteRead(ctx, call, "sha256:"+hash(result)); err != nil {
-			failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			_ = store.FailCall(failureCtx, call, code(err))
+			failExecution(ctx, store, call, tool, err)
 			return nil, err
 		}
 	}
 	return result, nil
 }
 
+// New search work and its synchronous audit cleanup share one deadline.
+// Once cancelled, leave the attempt/audit reservation visibly uncertain.
+// Legacy tools retain their original bounded independent failure cleanup.
+func failExecution(ctx context.Context, store *agent.Store, call agent.Call, tool string, cause error) {
+	if authz.IsLocalSearchAction(authz.Action(tool)) {
+		if ctx.Err() == nil {
+			_ = store.FailCall(ctx, call, code(cause))
+		}
+		return
+	}
+	failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_ = store.FailCall(failureCtx, call, code(cause))
+}
+
 func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	if authz.IsLocalSearchAction(authz.Action(tool)) {
+		result, err := executeLocalSearch(ctx, db, principal, call, authz.Action(tool), raw)
+		return result, false, err
+	}
 	if authz.IsWhatsAppAcquisitionAction(authz.Action(tool)) {
 		return executeAcquisition(ctx, db, principal, call, authz.Action(tool), raw)
 	}

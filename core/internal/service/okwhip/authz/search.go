@@ -13,7 +13,7 @@ func SearchAgentActions() []Action {
 	return []Action{SourcingSearchStart, SourcingSearchGet, SourcingSearchResults, SourcingSearchProviderStatus, SourcingSearchDiscover, SourcingSearchDiscoveryGet}
 }
 func IsSearchAction(action Action) bool {
-	for _, known := range SearchAgentActions() {
+	for _, known := range append(SearchAgentActions(), LocalSearchAgentActions()...) {
 		if known == action {
 			return true
 		}
