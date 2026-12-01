@@ -52,7 +52,7 @@ func auditFixture(t *testing.T) (*httpFixture, int64) {
 
 func auditScopes() []string {
 	out := []string{}
-	for _, action := range authz.CustomerAuditAgentActions() {
+	for _, action := range authz.CustomerAuditReadActions() {
 		out = append(out, string(action))
 	}
 	return out

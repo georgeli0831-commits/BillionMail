@@ -42,3 +42,11 @@ test('customer audit clients are a separate one-day read-only profile', () => {
 	assert.equal(state.validIssueInput({ ...issue, valid_days: 7 }, available, state.AUDIT_REMOTE_PROFILE), false)
 	assert.equal(state.validIssueInput(issue, available, state.DRAFT_REMOTE_PROFILE), false)
 })
+
+test('execution scopes are explicit, audit-client only and never preselected', () => {
+	assert.equal(state.AUDIT_SCOPES.length, state.AUDIT_READ_SCOPES.length + state.AUDIT_EXEC_SCOPES.length)
+	const exec = { ...audit, scopes: ['customer_audit_decide'] }
+	assert.equal(state.validMetadata(exec), true)
+	assert.equal(state.validMetadata({ ...exec, client_id: 'codex-remote', expires_at: 1000 + 7 * 86400 }), false)
+	assert.equal(state.validMetadata({ ...exec, client_id: 'codex-drafts' }), false)
+})

@@ -52,6 +52,9 @@ func AvailableAgentActions() []Action {
 		if IsCustomerAuditAction(action) && !CustomerAuditMCPAvailable() {
 			continue
 		}
+		if IsCustomerAuditExecAction(action) && !CustomerAuditExecAvailable() {
+			continue
+		}
 		if IsLocalSearchAction(action) && !LocalSearchAvailable() {
 			continue
 		}

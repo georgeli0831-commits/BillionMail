@@ -49,7 +49,9 @@
 				t('outreach.mcp.revokeFirst')
 			}}</n-alert>
 			<n-form-item :label="t('outreach.mcp.scopesLabel')">
-				<n-checkbox-group v-model:value="form.scopes" :disabled="saving || remotePreset">
+				<n-checkbox-group
+					v-model:value="form.scopes"
+					:disabled="saving || (remotePreset && !auditClient(form.client_id))">
 					<n-space vertical>
 						<n-checkbox
 							v-for="scope in selectableScopes"
@@ -107,6 +109,7 @@ import {
 	isRemoteProfile,
 	draftClient,
 	auditClient,
+	AUDIT_READ_SCOPES,
 	DRAFT_VALID_DAYS,
 	REMOTE_VALID_DAYS,
 	clientIdsForProfile,
@@ -156,8 +159,12 @@ const oneDayClient = (client: string) => draftClient(client) || auditClient(clie
 watch(
 	() => form.client_id,
 	client => {
-		form.scopes =
-			searchClient(client) || remoteClient(client) || oneDayClient(client)
+		// Audit execution scopes are explicit choices: only reads are preselected.
+		form.scopes = auditClient(client)
+			? scopesForClient(client, props.availableScopes).filter(scope =>
+					(AUDIT_READ_SCOPES as readonly string[]).includes(scope)
+				)
+			: searchClient(client) || remoteClient(client) || oneDayClient(client)
 				? scopesForClient(client, props.availableScopes)
 				: []
 		if (remoteClient(client)) form.valid_days = REMOTE_VALID_DAYS
