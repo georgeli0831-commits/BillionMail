@@ -87,6 +87,20 @@ func access(row gdb.Record, p authz.Principal) bool {
 	var original authz.Principal
 	return json.Unmarshal(row["principal"].Bytes(), &original) == nil && p.Channel == "mcp" && p.ClientID != "" && p.ClientID == original.ClientID
 }
+
+// readAccess adds delegated owner read for get/result only: an MCP token may
+// read a task its issuing owner started in the UI. Cancel and every other
+// action keep the same-client rule in access.
+func (s *Store) readAccess(ctx context.Context, row gdb.Record, p authz.Principal, a authz.Action) bool {
+	if access(row, p) {
+		return true
+	}
+	if a != actionGet && a != actionResult {
+		return false
+	}
+	var original authz.Principal
+	return json.Unmarshal(row["principal"].Bytes(), &original) == nil && authz.DelegatedOwnerRead(ctx, s.DB, p, original)
+}
 func (s *Store) mutate(ctx context.Context, action string, input any, p authz.Principal, actor sourcing.Actor, fn func(context.Context, gdb.TX) (Run, error)) (Run, error) {
 	var result Run
 	if actor.ID != p.AccountID || actor.ID <= 0 || !bounded(actor.Label, 1, 128) || !bounded(actor.Source, 1, 32) || !bounded(actor.IdempotencyKey, 8, 128) || p.Channel == "mcp" && actor.AfterTx == nil {

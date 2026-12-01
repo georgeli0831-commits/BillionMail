@@ -36,7 +36,7 @@ func (s *Store) read(ctx context.Context, id string, p authz.Principal, a authz.
 	if err != nil {
 		return nil, Run{}, ErrUnavailable
 	}
-	if row.IsEmpty() || !access(row, p) {
+	if row.IsEmpty() || !s.readAccess(ctx, row, p, a) {
 		return nil, Run{}, ErrNotFound
 	}
 	run, err := runFromRow(row)

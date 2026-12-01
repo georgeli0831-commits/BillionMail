@@ -33,6 +33,8 @@ host nft、guard、域名、Tunnel、Access 都不变；没有公网 agent 路�
 
 **只读清单（封闭，按已启用能力求交集）：** suppression_check、get_task_overview、get_api_overview_stats、get_task_send_count_summary、sourcing_strategies_list/get、sourcing_companies_list/get、sourcing_search_get/results/provider_status/discovery_get、sourcing_ai_get/result/metadata。WhatsApp 读取和 local search 不在内。
 
+**委托只读（AI 任务）：** sourcing_ai_get/result 原本只允许读同一 MCP 客户端建的任务，业主在后台建的任务（principal channel=ui、无 client）读不到。现加一条只给这两个读动作的分支（`authz.DelegatedOwnerRead`）：当前 token 有效未撤销未过期、`okwhip_agent_owner_audit` 里 action=issue 且 token_id 等于当前 token 的那一行的 actor_id 恰好等于任务的业主账号、该业主仍是可签发 token 的有效 admin，三者都满足才可读。其他业主的后台任务、其他 MCP 客户端的任务仍拒绝；cancel 不走这条分支；查库出错即拒绝；无迁移。策略/公司列表与详情、search get/results/discovery_get 本来就能读后台数据（独立审查已核）。
+
 **签发：** 生产模式只能签发两个远程客户端；它们只能取只读 scope，有效期固定 7 天。
 
 **UI metadata：** 生产返回四键 `{clients, agent_address:"unix:/run/okwhip-mcp/agent.sock", available_scopes, profile:"production-ssh-readonly"}`，本地仍是原三键。
