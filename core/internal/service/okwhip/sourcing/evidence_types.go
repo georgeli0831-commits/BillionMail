@@ -13,9 +13,19 @@ type EvidenceInput struct {
 	BasisEvidenceIDs []int64 `json:"basis_evidence_ids"`
 }
 
+type ImportEvidenceSource struct {
+	BatchID     int64  `json:"batch_id"`
+	Row         int    `json:"row"`
+	SourceName  string `json:"source_name"`
+	SourceKind  string `json:"source_kind"`
+	RetrievedAt int64  `json:"retrieved_at"`
+}
+
 type Evidence struct {
-	ID        int64 `json:"id"`
-	CompanyID int64 `json:"company_id"`
+	ImportSources          []ImportEvidenceSource `json:"import_sources,omitempty"`
+	ImportReferenceInvalid bool                   `json:"import_reference_invalid,omitempty"`
+	ID                     int64                  `json:"id"`
+	CompanyID              int64                  `json:"company_id"`
 	EvidenceInput
 	CreatedAt int64 `json:"created_at"`
 	UpdatedAt int64 `json:"updated_at"`

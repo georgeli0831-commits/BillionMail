@@ -5,7 +5,6 @@ import (
 	"context"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -29,9 +28,7 @@ func importEvidenceTx(tx gdb.TX, companyID, batchID int64, row parsedImportRow, 
 		}
 	}
 	sort.Strings(fields)
-	query := `INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES `
-	values := make([]string, 0, len(fields))
-	args := make([]any, 0, len(fields)*4)
+	evidenceInputs := make([]EvidenceInput, 0, len(fields))
 	kind := "open_data_row"
 	if input.SourceKind == "customs" {
 		kind = "customs_shipment"
@@ -49,12 +46,9 @@ func importEvidenceTx(tx gdb.TX, companyID, batchID int64, row parsedImportRow, 
 		if field == "whatsapp_url" {
 			evidence.SourceURL = row.Values["whatsapp_source_url"]
 		}
-		values = append(values, `(?,CAST(? AS JSONB),?,?)`)
-		now := time.Now().Unix()
-		args = append(args, companyID, marshal(evidence), now, now)
+		evidenceInputs = append(evidenceInputs, evidence)
 	}
-	_, err := tx.Exec(query+strings.Join(values, ","), args...)
-	return err
+	return importFactsTx(tx, companyID, batchID, row.Number, evidenceInputs)
 }
 
 func (s *Store) CommitImport(ctx context.Context, input ImportInput, actor Actor) (ImportResult, error) {

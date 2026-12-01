@@ -49,7 +49,7 @@ func selectedTx(ctx context.Context, tx gdb.TX, in Input) (channelcontact.Contac
 	detail.ImportBatches = batches
 	for i := range detail.Evidence {
 		e := &detail.Evidence[i]
-		if e.ImportBatchID > 0 && !valid[sourcing.ImportReferenceKey(e.ImportBatchID, e.ImportRow)] {
+		if e.ImportBatchID > 0 && !valid[sourcing.ImportEvidenceReferenceKey(e.ID, e.ImportBatchID, e.ImportRow)] {
 			e.ImportRow = 0
 		}
 	}

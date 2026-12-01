@@ -1,7 +1,7 @@
 package sourcing
 
 func ImportSchemaStatements() []string {
-	return []string{
+	statements := []string{
 		`CREATE TABLE IF NOT EXISTS okwhip_sourcing_import_members (
  id BIGSERIAL PRIMARY KEY,batch_id BIGINT NOT NULL REFERENCES okwhip_sourcing_imports(id),
  company_id BIGINT NOT NULL REFERENCES okwhip_sourcing_companies(id),source_row INTEGER NOT NULL,
@@ -17,4 +17,5 @@ func ImportSchemaStatements() []string {
  SELECT import_batch_id,id,import_row,'legacy','',created_at,updated_at FROM okwhip_sourcing_companies
  WHERE import_batch_id>0 AND import_row>0 ON CONFLICT(batch_id,source_row) DO NOTHING`,
 	}
+	return append(statements, ImportFactSchemaStatements()...)
 }

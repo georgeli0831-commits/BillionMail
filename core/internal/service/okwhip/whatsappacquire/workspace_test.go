@@ -92,14 +92,14 @@ func TestPostgresImportBatchLinkMustBelongToActualCompany(t *testing.T) {
 	}
 	batch := row["id"].Int64()
 	exec(t, s.DB, `UPDATE okwhip_sourcing_companies SET import_batch_id=?,import_row=2 WHERE id=?`, batch, valid.Company.ID)
+	for _, id := range []int64{valid.Company.ID, forged.Company.ID} {
+		input := sourcing.EvidenceInput{Field: "phone", Value: "+12025550103", Kind: "customs_shipment", Label: "fact", ImportBatchID: batch, ImportRow: 2}
+		exec(t, s.DB, `INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES (?,CAST(? AS JSONB),?,?)`, id, encoded(input), now, now)
+	}
 	// Model startup migration of this legacy owner link before checking the
 	// forged evidence. Only the actual company's source row becomes a member.
 	for _, statement := range sourcing.ImportSchemaStatements() {
 		exec(t, s.DB, statement)
-	}
-	for _, id := range []int64{valid.Company.ID, forged.Company.ID} {
-		input := sourcing.EvidenceInput{Field: "phone", Value: "+12025550103", Kind: "customs_shipment", Label: "fact", ImportBatchID: batch, ImportRow: 2}
-		exec(t, s.DB, `INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES (?,CAST(? AS JSONB),?,?)`, id, encoded(input), now, now)
 	}
 	in := input(strategy)
 	in.ChannelFilters.Provenance = "sourced"

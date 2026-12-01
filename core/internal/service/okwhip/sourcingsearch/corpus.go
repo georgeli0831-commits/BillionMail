@@ -72,7 +72,7 @@ func valueOf(company sourcing.Company, field string) string {
 }
 
 func sourcedFact(evidence sourcing.Evidence) bool {
-	return evidence.Label == "fact" && evidence.RetrievedAt > 0 && (evidence.SourceURL != "" || evidence.ImportBatchID > 0 && evidence.ImportRow >= 2)
+	return !evidence.ImportReferenceInvalid && evidence.Label == "fact" && evidence.RetrievedAt > 0 && (evidence.SourceURL != "" || evidence.ImportBatchID > 0 && evidence.ImportRow >= 2)
 }
 
 func citationOf(evidence sourcing.Evidence) Citation {

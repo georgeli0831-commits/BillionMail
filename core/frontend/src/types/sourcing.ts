@@ -89,6 +89,14 @@ export interface EvidenceInput {
 	basis_evidence_ids: number[]
 }
 export interface Evidence extends EvidenceInput {
+	import_sources?: {
+		batch_id: number
+		row: number
+		source_name: string
+		source_kind: string
+		retrieved_at: number
+	}[]
+	import_reference_invalid?: boolean
 	id: number
 	company_id: number
 	created_at: number

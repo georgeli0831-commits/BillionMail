@@ -2,12 +2,13 @@ package channelcontact
 
 import (
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"reflect"
 	"sort"
 	"strings"
 )
 
 func provenance(e sourcing.Evidence) Provenance {
-	return Provenance{EvidenceID: e.ID, CompanyID: e.CompanyID, Field: e.Field, RawValue: e.Value, SourceURL: e.SourceURL, Quote: e.Excerpt, RetrievedAt: e.RetrievedAt, CreatedAt: e.CreatedAt, ImportBatchID: e.ImportBatchID, ImportRow: e.ImportRow}
+	return Provenance{EvidenceID: e.ID, CompanyID: e.CompanyID, Field: e.Field, RawValue: e.Value, SourceURL: e.SourceURL, Quote: e.Excerpt, ImportSources: e.ImportSources, RetrievedAt: e.RetrievedAt, CreatedAt: e.CreatedAt, ImportBatchID: e.ImportBatchID, ImportRow: e.ImportRow}
 }
 
 func batchReference(detail sourcing.CompanyDetail, e sourcing.Evidence) (sourcing.ImportBatch, bool) {
@@ -26,6 +27,9 @@ func batchReference(detail sourcing.CompanyDetail, e sourcing.Evidence) (sourcin
 }
 
 func source(detail sourcing.CompanyDetail, e sourcing.Evidence, p *Provenance) string {
+	if e.ImportReferenceInvalid {
+		return "invalid_import_reference"
+	}
 	if e.ImportBatchID < 0 || e.ImportRow < 0 || e.ImportBatchID == 0 && e.ImportRow != 0 {
 		return "invalid_import_reference"
 	}
@@ -104,7 +108,7 @@ func Extract(detail sourcing.CompanyDetail) Result {
 		if position, ok := indices[key]; ok {
 			duplicate := false
 			for _, prior := range result.Contacts[position].Provenance {
-				if prior == p {
+				if prior.EvidenceID == p.EvidenceID && reflect.DeepEqual(prior, p) {
 					duplicate = true
 					break
 				}

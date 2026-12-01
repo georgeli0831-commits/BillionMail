@@ -93,7 +93,7 @@ func TestPostgresImportReusedChannelRowsStayCompanyOwned(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		if len(batches) != 2 || !valid[ImportReferenceKey(first.BatchID, 2)] || !valid[ImportReferenceKey(second.BatchID, 2)] || valid[ImportReferenceKey(second.BatchID, 3)] {
+		if len(batches) != 2 || !valid[ImportEvidenceReferenceKey(detail.Evidence[0].ID, first.BatchID, 2)] || !valid[ImportEvidenceReferenceKey(detail.Evidence[0].ID, second.BatchID, 2)] || valid[ImportEvidenceReferenceKey(detail.Evidence[0].ID, second.BatchID, 3)] {
 			t.Error("lost later batch or accepted unrelated source row")
 		}
 		return nil

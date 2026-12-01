@@ -132,7 +132,7 @@ func TestPostgresImportRollbackAlsoRollsBackLedgerNumber(t *testing.T) {
 	if _, err := s.CommitImport(context.Background(), input, actor); err == nil {
 		t.Fatal("audit rollback succeeded")
 	}
-	if count(t, s.DB, "okwhip_customer_batches") != 0 || count(t, s.DB, "okwhip_customer_batch_days") != 0 || count(t, s.DB, "okwhip_sourcing_import_members") != 0 {
+	if count(t, s.DB, "okwhip_customer_batches") != 0 || count(t, s.DB, "okwhip_customer_batch_days") != 0 || count(t, s.DB, "okwhip_sourcing_import_members") != 0 || count(t, s.DB, "okwhip_sourcing_import_fact_keys") != 0 || count(t, s.DB, "okwhip_sourcing_import_evidence_sources") != 0 {
 		t.Fatal("rollback left ledger or number")
 	}
 }
