@@ -35,12 +35,12 @@
 						placeholder="例如 US；未支持的条件会列明"
 						aria-label="临时搜索国家代码"
 				/></n-form-item>
-				<n-form-item label="数量（1–10）"
+				<n-form-item :label="`数量（1–${maxCount}）`"
 					><n-input-number
 						v-model:value="count"
 						:disabled="busy"
 						:min="1"
-						:max="10"
+						:max="maxCount"
 						:precision="0"
 						aria-label="临时搜索数量"
 				/></n-form-item>
@@ -86,6 +86,7 @@ import PreviewResults from './PreviewResults.vue'
 const props = defineProps<{ fixedProvider?: SearchProvider; textOnlyWhatsAppLinks?: boolean }>()
 const selectedProvider = ref<SearchProvider>('brave')
 const provider = computed(() => props.fixedProvider || selectedProvider.value)
+const maxCount = computed(() => (provider.value === 'brave' ? 20 : 10))
 const query = ref(''),
 	domain = ref(''),
 	country = ref(''),
@@ -113,7 +114,7 @@ const canSearch = computed(
 		Number.isInteger(count.value) &&
 		count.value !== null &&
 		count.value >= 1 &&
-		count.value <= 10 &&
+		count.value <= maxCount.value &&
 		/^([A-Za-z]{2})?$/.test(country.value.trim())
 )
 let sequence = 0,
@@ -126,7 +127,14 @@ function clearResults() {
 	error.value = ''
 	busy.value = false
 }
-watch(provider, clearResults, { flush: 'sync' })
+watch(
+	provider,
+	() => {
+		clearResults()
+		if (count.value !== null && count.value > maxCount.value) count.value = maxCount.value
+	},
+	{ flush: 'sync' }
+)
 async function search() {
 	if (!canSearch.value || count.value === null) return
 	const text = query.value.trim(),
