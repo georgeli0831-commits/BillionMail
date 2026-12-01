@@ -48,6 +48,13 @@ func fixture(t *testing.T) (*Store, gdb.DB) {
 		_ = admin.Close(ctx)
 	})
 	statements := []string{
+		// Synthetic account tables: account 1 is an active admin, 2 an operator.
+		`CREATE TABLE account (account_id BIGINT PRIMARY KEY, status INTEGER NOT NULL)`,
+		`CREATE TABLE role (role_id BIGINT PRIMARY KEY, role_name TEXT NOT NULL, status INTEGER NOT NULL)`,
+		`CREATE TABLE account_role (account_id BIGINT NOT NULL, role_id BIGINT NOT NULL)`,
+		`INSERT INTO account VALUES (1,1),(2,1)`,
+		`INSERT INTO role VALUES (1,'admin',1),(2,'operator',1)`,
+		`INSERT INTO account_role VALUES (1,1),(2,2)`,
 		`CREATE TABLE bm_contact_groups (id SERIAL PRIMARY KEY, name TEXT NOT NULL)`,
 		`CREATE TABLE bm_contacts (id SERIAL PRIMARY KEY, email VARCHAR(320) NOT NULL, group_id INTEGER REFERENCES bm_contact_groups(id) ON DELETE SET NULL,
  active INTEGER DEFAULT 1, task_id INTEGER DEFAULT 0, create_time INTEGER NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()), status INTEGER DEFAULT 0,

@@ -6,9 +6,10 @@ Okwhip modification, 2026-12-01. Owner: Claude. Package `core/internal/service/o
 PostgreSQL only: `okwhip_sourcing_companies` (candidates), `okwhip_sourcing_prospects`, `okwhip_sourcing_contacts`, original `bm_contacts`, `okwhip_whatsapp_identities`. Website D1 inquiries are **not** synchronized in this round; the page says so.
 
 ## Runs (snapshot cursor)
-- Create freezes, per kind, `max(id)` and the real `count(*)` in scope. Rows created later are not part of the run.
-- `step` processes one cursor page (500 rows), then pairs key groups (200 per page). The UI repeats until `completed`.
-- Counters: total, processed, skipped (already archived), duplicates, conflicts, reviews, failures, AI calls/failures/tokens.
+- Create freezes the exact ids in scope into `okwhip_customer_audit_scope`. The total is the number of ids frozen. Rows created later are not part of the run.
+- `step` walks the frozen ids, one cursor page (500 rows) at a time, then pairs key groups (200 per page). The UI repeats until `completed`.
+- A frozen row that is deleted, or no longer matches the filter, by the time it is read is counted as `drifted`. It is not counted as scanned data. A run that ends with drift has `error = snapshot_drift`, and the page says so.
+- Counters: total, processed, skipped (already archived), drifted, quality, duplicates, conflicts, reviews, failures, AI calls/failures/tokens.
 - Full = all kinds and no filter. Filters: strategy, import batch (also `okwhip_sourcing_import_members` when that table exists), company status, contact group, created range. A kind that cannot honour a filter is skipped and reported (`filter_not_applicable`); the scope is never widened.
 - One scanning run at a time. Run creation is idempotent per admin.
 
@@ -26,6 +27,13 @@ Deterministic keys first:
   - the same email in different contact groups;
   - a shared WhatsApp phone or user id (different accounts are flagged and never merged).
 - The same member set is reported once, by its strongest key.
+- A key group larger than 50 is split into parts, and each part keeps the lowest id as canonical. Every member is reported and no part is truncated.
+- **quality** (one record each, never archived or linked, dismiss only):
+  - Companies: missing name, missing website, invalid domain, missing country, missing state for a US company, no evidence, evidence with neither a source URL nor an import batch, excluded without a reason, or a contact email whose domain differs from the company website.
+  - Company contacts: invalid email, missing email source, verification marked invalid, email domain differs from the company website, or the company is missing.
+  - Prospects: invalid email, missing email source, or the company is missing.
+  - Original contacts: invalid email or no group.
+  - WhatsApp identities: phone not in international format, blocked without a reason, or the company is missing.
 
 AI (optional): a saved, enabled model in the AI center. At most 10 conflict/review findings per call.
 - Each finding is claimed before the paid call.
@@ -43,11 +51,11 @@ AI (optional): a saved, enabled model in the AI center. At most 10 conflict/revi
   - contacts in different groups or with a different subscription state;
   - copies referenced by a prospect;
   - companies with a prospect or WhatsApp identity.
-- Each write re-checks a live administrator.
+- Each write re-checks a live administrator twice. The controller checks before the call. The Store checks again as the first step of every write transaction (create, step, cancel, decide, undo, auto-clean, and the AI claim). It share-locks the account, role link and role rows, so a deactivation either is seen there or waits for the commit. The admin is checked again before every paid model call. If it was revoked, the unasked claims are released.
 - Order of locks: suppression lock first, then the finding, then the member rows.
-- Every member's live fingerprint must equal the scanned one; otherwise the finding becomes `stale`.
+- Every member's live fingerprint must equal the scanned one; otherwise the finding becomes `stale`. A company's fingerprint also covers its contacts (email, data, update time) and its evidence (count, ids, data). So a contact or evidence row added or edited after the scan makes the finding stale, even when the company version did not change.
 - The finding version must match. Idempotency is per admin key: the same key with a different input is refused.
-- Auto-clean applies open exact findings only, one transaction each, keeping the lowest id. Each finding uses a deterministic key; a rule refusal moves the finding to manual review.
+- Auto-clean applies open exact findings only, one transaction each, keeping the lowest id. It reports `remaining` open exact findings. `done` is true only when none remain, never because a page limit was reached. Each finding uses a deterministic key; a rule refusal moves the finding to manual review.
 - Undo deactivates only that action's archive rows and reopens the finding. Because originals were never written, later edits and opt-outs stay as they are; members changed since the action are reported.
 
 ## How other modules treat archived records
@@ -69,6 +77,14 @@ These stay unchanged:
 - the audit page itself.
 
 After Undo, the record is listed again.
+
+## Request validation
+List fields (`kinds`, `archive_ids`, `finding_ids`) carry no GF `max-length` rule, because GF measures the serialized string, not the list. The service bounds them:
+- kinds: known and distinct;
+- archive ids: at most 50;
+- AI finding ids: at most 10.
+
+A real-HTTP test covers this: `internal/controller/okwhip_customer_audit/http_test.go`.
 
 ## Boundaries
 No MCP tool reaches these routes. The routes are not readonly or public, so neither the 15 read-only tools nor the draft scope can call them. No mail is sent.

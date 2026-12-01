@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/gogf/gf/v2/database/gdb"
 	"io"
 	"net/http"
 	"os"
@@ -154,13 +155,29 @@ func (s *Store) Suggest(ctx context.Context, actor int64, req AIRequest) (AIResu
 		claim = `UPDATE okwhip_customer_audit_findings SET ai_status='running',updated_at=? WHERE id IN (SELECT id FROM okwhip_customer_audit_findings WHERE run_id=? AND status='open' AND class IN('conflict','review') AND ai_status='none' ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING *`
 		args = append(args, req.Limit)
 	}
-	rows, err := s.DB.GetAll(ctx, claim, args...)
+	var rows gdb.Result
+	err = s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := s.checkActor(tx, actor); err != nil {
+			return err
+		}
+		var err error
+		rows, err = tx.GetAll(claim, args...)
+		return err
+	})
 	if err != nil {
 		return AIResult{}, err
 	}
 	result := AIResult{}
-	for _, row := range rows {
+	for index, row := range rows {
 		f := findingFromRow(row)
+		// Re-check the admin before every paid call. If revoked, release the
+		// unasked claims and stop; nothing is retried automatically.
+		if err := s.liveAdmin(ctx, actor); err != nil {
+			for _, rest := range rows[index:] {
+				_, _ = s.DB.Exec(ctx, `UPDATE okwhip_customer_audit_findings SET ai_status='none',updated_at=? WHERE id=? AND ai_status='running'`, s.now(), rest["id"].Int64())
+			}
+			return result, err
+		}
 		suggestion, usage, callErr := s.askModel(ctx, client, model, f)
 		result.InputTokens += int64(usage.PromptTokens)
 		result.OutputTokens += int64(usage.CompletionTokens)

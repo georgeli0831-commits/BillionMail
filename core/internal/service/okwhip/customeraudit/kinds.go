@@ -77,12 +77,29 @@ type kindDef struct {
 }
 
 var kindDefs = map[string]kindDef{
-	KindCompany:        {"okwhip_sourcing_companies", "id,version,strategy_id,strategy_version,name,normalized_name,domain,country,state,entity_role,data,status,exclusion_reason,prospect_id,import_batch_id,updated_at", "created_at"},
-	KindProspect:       {"okwhip_sourcing_prospects", "id,company_id,contact_id,group_id,original_contact_id,email,email_source_url,stage,updated_at", "created_at"},
-	KindCompanyContact: {"okwhip_sourcing_contacts", "id,company_id,email,data,updated_at", "created_at"},
+	KindCompany: {"okwhip_sourcing_companies", "id,version,strategy_id,strategy_version,name,normalized_name,domain,country,state,entity_role,data,status,exclusion_reason,prospect_id,import_batch_id,updated_at," +
+		companyRelatedColumns, "created_at"},
+	KindProspect:       {"okwhip_sourcing_prospects", "id,company_id,contact_id,group_id,original_contact_id,email,email_source_url,stage,updated_at," + companyOf, "created_at"},
+	KindCompanyContact: {"okwhip_sourcing_contacts", "id,company_id,email,data,updated_at," + companyOf, "created_at"},
 	KindContact:        {"bm_contacts", "id,email,group_id,active,status,attribs,last_active_at,task_id", "create_time"},
-	KindWhatsApp:       {"okwhip_whatsapp_identities", "id,version,company_id,account_ref,user_id,phone,display_name,notes,consent_status,consent_source,blocked,block_reason,updated_at", "created_at"},
+	KindWhatsApp:       {"okwhip_whatsapp_identities", "id,version,company_id,account_ref,user_id,phone,display_name,notes,consent_status,consent_source,blocked,block_reason,updated_at," + companyOf, "created_at"},
 }
+
+// companyRelatedColumns summarize what hangs off a company so that its
+// fingerprint, and so the compare-and-set before an archive, also changes when
+// a contact or evidence row is added, edited or removed without a company
+// version bump. The table is always aliased t.
+const companyRelatedColumns = `(SELECT COALESCE(string_agg(lower(trim(rc.email))||'='||md5(rc.data::text)||'@'||rc.updated_at, ',' ORDER BY lower(trim(rc.email)), rc.id),'')
+ FROM okwhip_sourcing_contacts rc WHERE rc.company_id=t.id) AS related_contacts,
+ (SELECT count(*)||':'||COALESCE(max(re.id),0)||':'||COALESCE(max(re.updated_at),0)||':'||COALESCE(md5(string_agg(md5(re.data::text), ',' ORDER BY re.id)),'')
+ FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id) AS related_evidence,
+ (SELECT count(*) FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND COALESCE(re.data->>'source_url','')=''
+ AND COALESCE(re.data->>'import_batch_id','0') IN ('','0')) AS evidence_without_source`
+
+// companyOf is the owning company's domain and whether it still exists, used
+// by the data quality checks of rows that belong to a company.
+const companyOf = `(SELECT count(*) FROM okwhip_sourcing_companies oc WHERE oc.id=t.company_id) AS company_exists,
+ (SELECT COALESCE(max(oc.domain),'') FROM okwhip_sourcing_companies oc WHERE oc.id=t.company_id) AS company_domain`
 
 // filter returns the WHERE fragment (without the snapshot bound) for a kind,
 // or applicable=false when a requested filter does not exist for it. A kind
@@ -203,7 +220,7 @@ func toEntity(kind string, row gdb.Record) entity {
 		data := canonicalJSON(row["data"].Bytes())
 		fields := []string{str(row, "version"), str(row, "strategy_id"), str(row, "strategy_version"), str(row, "name"), str(row, "normalized_name"), str(row, "domain"),
 			str(row, "country"), str(row, "state"), str(row, "entity_role"), data, str(row, "status"), str(row, "exclusion_reason"), str(row, "prospect_id")}
-		e.Fingerprint = hash(append(fields, str(row, "updated_at"))...)
+		e.Fingerprint = hash(append(fields, str(row, "updated_at"), str(row, "related_contacts"), str(row, "related_evidence"))...)
 		for _, name := range []string{"version", "strategy_id", "strategy_version", "name", "domain", "country", "state", "entity_role", "status", "prospect_id", "import_batch_id"} {
 			e.Summary[name] = row[name].Val()
 		}

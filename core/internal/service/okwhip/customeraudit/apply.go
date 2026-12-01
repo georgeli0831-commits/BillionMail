@@ -55,7 +55,7 @@ type FindingQuery struct {
 }
 
 func (s *Store) Findings(ctx context.Context, q FindingQuery) ([]Finding, int, error) {
-	if q.RunID <= 0 || (q.Class != "" && !oneOf(q.Class, "exact", "conflict", "review")) || (q.Status != "" && !oneOf(q.Status, "open", "archived", "linked", "dismissed", "stale")) ||
+	if q.RunID <= 0 || (q.Class != "" && !oneOf(q.Class, "exact", "conflict", "review", "quality")) || (q.Status != "" && !oneOf(q.Status, "open", "archived", "linked", "dismissed", "stale")) ||
 		(q.Kind != "" && !oneOf(q.Kind, AllKinds...)) {
 		return nil, 0, ErrInvalid
 	}
@@ -66,12 +66,12 @@ func (s *Store) Findings(ctx context.Context, q FindingQuery) ([]Finding, int, e
 		q.Page = 1
 	}
 	where, args := []string{"run_id=?"}, []interface{}{q.RunID}
-	for column, value := range map[string]string{"class": q.Class, "status": q.Status, "kind": q.Kind} {
-		if value != "" {
-			where, args = append(where, column+"=?"), append(args, value)
+	// Fixed order: each placeholder is appended together with its value.
+	for _, filter := range []struct{ column, value string }{{"class", q.Class}, {"status", q.Status}, {"kind", q.Kind}} {
+		if filter.value != "" {
+			where, args = append(where, filter.column+"=?"), append(args, filter.value)
 		}
 	}
-	sort.Strings(where[1:])
 	clause := strings.Join(where, " AND ")
 	total, err := s.DB.GetValue(ctx, `SELECT count(*) FROM okwhip_customer_audit_findings WHERE `+clause, args...)
 	if err != nil {
@@ -126,13 +126,16 @@ func (d Decision) inputHash() string {
 // first, then the finding, then each live member row; a member whose live
 // fingerprint differs from the scanned one makes the finding stale.
 func (s *Store) Decide(ctx context.Context, actor int64, d Decision) (ActionResult, error) {
-	if actor <= 0 || d.FindingID <= 0 || !idemPattern.MatchString(d.IdempotencyKey) || !oneOf(d.Decision, "archive", "link", "dismiss") {
+	if actor <= 0 || d.FindingID <= 0 || len(d.ArchiveIDs) > maxMembers || !idemPattern.MatchString(d.IdempotencyKey) || !oneOf(d.Decision, "archive", "link", "dismiss") {
 		return ActionResult{}, ErrInvalid
 	}
 	var out ActionResult
 	stale := false
 	err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if err := suppressionFirst(ctx, tx); err != nil {
+			return err
+		}
+		if err := s.checkActor(tx, actor); err != nil {
 			return err
 		}
 		if replay, ok, err := s.replay(tx, actor, d); err != nil || ok {
@@ -155,6 +158,9 @@ func (s *Store) Decide(ctx context.Context, actor int64, d Decision) (ActionResu
 		}
 		if f.Status != "open" || f.Version != d.FindingVersion {
 			return ErrStale
+		}
+		if f.Class == "quality" && d.Decision != "dismiss" {
+			return refused("数据质量问题只能在原模块修正后标记已处理，不能归档或合并")
 		}
 		ids := memberIDs(f.Members)
 		archive := []int64{}
@@ -283,7 +289,7 @@ func containsID(ids []int64, id int64) bool {
 // lockLive reads and row-locks the members' current values.
 func lockLive(tx gdb.TX, kind string, ids []int64) (map[int64]entity, error) {
 	def := kindDefs[kind]
-	rows, err := tx.GetAll(`SELECT `+def.columns+` FROM `+def.table+` WHERE id IN(?) ORDER BY id FOR UPDATE`, ids)
+	rows, err := tx.GetAll(`SELECT `+def.columns+` FROM `+def.table+` t WHERE id IN(?) ORDER BY id FOR UPDATE OF t`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +366,9 @@ func (s *Store) Undo(ctx context.Context, actor, actionID int64, key string) (Ac
 		if err := suppressionFirst(ctx, tx); err != nil {
 			return err
 		}
+		if err := s.checkActor(tx, actor); err != nil {
+			return err
+		}
 		row, err := tx.GetOne(`SELECT * FROM okwhip_customer_audit_actions WHERE id=? FOR UPDATE`, actionID)
 		if err != nil {
 			return err
@@ -420,7 +429,10 @@ type AutoCleanResult struct {
 	Failed   int      `json:"failed"`
 	Archived int      `json:"archived"`
 	Errors   []string `json:"errors,omitempty"`
-	Done     bool     `json:"done"`
+	// Remaining counts open exact findings still waiting; Done is true only
+	// when none remain, never because a page limit was reached.
+	Remaining int  `json:"remaining"`
+	Done      bool `json:"done"`
 }
 
 // AutoClean archives the open exact findings of a completed run, one finding
@@ -429,6 +441,9 @@ type AutoCleanResult struct {
 func (s *Store) AutoClean(ctx context.Context, actor, runID int64, limit int) (AutoCleanResult, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	if err := s.liveAdmin(ctx, actor); err != nil {
+		return AutoCleanResult{}, err
 	}
 	run, err := s.GetRun(ctx, runID)
 	if err != nil {
@@ -441,7 +456,7 @@ func (s *Store) AutoClean(ctx context.Context, actor, runID int64, limit int) (A
 	if err != nil {
 		return AutoCleanResult{}, err
 	}
-	result := AutoCleanResult{Done: len(rows) < limit}
+	result := AutoCleanResult{}
 	for _, row := range rows {
 		f := findingFromRow(row)
 		ids := memberIDs(f.Members)
@@ -451,6 +466,9 @@ func (s *Store) AutoClean(ctx context.Context, actor, runID int64, limit int) (A
 		case err == nil:
 			result.Applied++
 			result.Archived += len(action.Archived)
+		case errors.Is(err, ErrActor):
+			// Revoked mid-way: stop; earlier findings stay applied and reported.
+			return result, err
 		case errors.Is(err, ErrStale):
 			result.Stale++
 		case errors.Is(err, ErrRefused):
@@ -464,5 +482,11 @@ func (s *Store) AutoClean(ctx context.Context, actor, runID int64, limit int) (A
 			}
 		}
 	}
+	remaining, err := s.DB.GetValue(ctx, `SELECT count(*) FROM okwhip_customer_audit_findings WHERE run_id=? AND class='exact' AND status='open' AND policy_version=?`, runID, PolicyVersion)
+	if err != nil {
+		return result, err
+	}
+	result.Remaining = remaining.Int()
+	result.Done = result.Remaining == 0
 	return result, nil
 }

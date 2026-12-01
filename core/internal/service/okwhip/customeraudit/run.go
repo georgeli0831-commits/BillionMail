@@ -37,6 +37,9 @@ var (
 type Store struct {
 	DB  gdb.DB
 	now func() int64
+	// ActorCheck replaces the live administrator check; nil uses the account
+	// and role tables. Every write transaction calls it before any change.
+	ActorCheck func(tx gdb.TX, actor int64) error
 }
 
 func NewStore(db gdb.DB) *Store {
@@ -71,24 +74,28 @@ type Run struct {
 	Total           int64                   `json:"total"`
 	Processed       int64                   `json:"processed"`
 	SkippedArchived int64                   `json:"skipped_archived"`
-	Duplicates      int64                   `json:"duplicates"`
-	Conflicts       int64                   `json:"conflicts"`
-	Reviews         int64                   `json:"reviews"`
-	Failures        int64                   `json:"failures"`
-	AICalls         int64                   `json:"ai_calls"`
-	AIFailures      int64                   `json:"ai_failures"`
-	AIInputTokens   int64                   `json:"ai_input_tokens"`
-	AIOutputTokens  int64                   `json:"ai_output_tokens"`
-	Error           string                  `json:"error"`
-	CreatedBy       int64                   `json:"created_by"`
-	CreatedAt       int64                   `json:"created_at"`
-	UpdatedAt       int64                   `json:"updated_at"`
-	CompletedAt     int64                   `json:"completed_at"`
+	// Drifted counts snapshot rows deleted or moved out of scope before they
+	// were scanned. Quality counts single-record data quality findings.
+	Drifted        int64  `json:"drifted"`
+	Quality        int64  `json:"quality"`
+	Duplicates     int64  `json:"duplicates"`
+	Conflicts      int64  `json:"conflicts"`
+	Reviews        int64  `json:"reviews"`
+	Failures       int64  `json:"failures"`
+	AICalls        int64  `json:"ai_calls"`
+	AIFailures     int64  `json:"ai_failures"`
+	AIInputTokens  int64  `json:"ai_input_tokens"`
+	AIOutputTokens int64  `json:"ai_output_tokens"`
+	Error          string `json:"error"`
+	CreatedBy      int64  `json:"created_by"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+	CompletedAt    int64  `json:"completed_at"`
 }
 
 func runFromRow(row gdb.Record) Run {
 	r := Run{ID: row["id"].Int64(), Version: row["version"].Int(), PolicyVersion: row["policy_version"].String(), State: row["state"].String(),
-		Total: row["total"].Int64(), Processed: row["processed"].Int64(), SkippedArchived: row["skipped_archived"].Int64(), Duplicates: row["duplicates"].Int64(),
+		Total: row["total"].Int64(), Processed: row["processed"].Int64(), SkippedArchived: row["skipped_archived"].Int64(), Drifted: row["drifted"].Int64(), Quality: row["quality"].Int64(), Duplicates: row["duplicates"].Int64(),
 		Conflicts: row["conflicts"].Int64(), Reviews: row["reviews"].Int64(), Failures: row["failures"].Int64(), AICalls: row["ai_calls"].Int64(),
 		AIFailures: row["ai_failures"].Int64(), AIInputTokens: row["ai_input_tokens"].Int64(), AIOutputTokens: row["ai_output_tokens"].Int64(),
 		Error: row["error"].String(), CreatedBy: row["created_by"].Int64(), CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64(),
@@ -108,6 +115,9 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 	}
 	var out Run
 	err = s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := s.checkActor(tx, actor); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(?)`, runLockID); err != nil {
 			return err
 		}
@@ -135,7 +145,7 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 		}
 		snapshot, total := map[string]kindSnapshot{}, int64(0)
 		for _, kind := range scope.Kinds {
-			where, args, ok := filter(kind, scope)
+			_, _, ok := filter(kind, scope)
 			if !ok {
 				snapshot[kind] = kindSnapshot{SkippedReason: "filter_not_applicable"}
 				continue
@@ -151,19 +161,39 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 			if err != nil {
 				return err
 			}
-			count, err := tx.GetValue(`SELECT count(*) FROM `+def.table+` WHERE id<=? AND `+where, append([]interface{}{maxID.Int64()}, args...)...)
-			if err != nil {
-				return err
-			}
-			snapshot[kind] = kindSnapshot{MaxID: maxID.Int64(), Total: count.Int64(), Applicable: true}
-			total += count.Int64()
+			snapshot[kind] = kindSnapshot{MaxID: maxID.Int64(), Applicable: true}
 		}
 		scopeJSON, _ := json.Marshal(scope)
-		snapJSON, _ := json.Marshal(snapshot)
 		cursorJSON, _ := json.Marshal(runCursor{})
 		now := s.now()
 		row, err := tx.GetOne(`INSERT INTO okwhip_customer_audit_runs(policy_version,scope,snapshot,cursor,state,total,created_by,idempotency_key,created_at,updated_at)
- VALUES(?,?,?,?,'scanning',?,?,?,?,?) RETURNING *`, PolicyVersion, string(scopeJSON), string(snapJSON), string(cursorJSON), total, actor, key, now, now)
+ VALUES(?,?,'{}',?,'scanning',0,?,?,?,?) RETURNING *`, PolicyVersion, string(scopeJSON), string(cursorJSON), actor, key, now, now)
+		if err != nil {
+			return err
+		}
+		runID := row["id"].Int64()
+		// Freeze the exact ids in scope; the total is the real number frozen.
+		for _, kind := range scope.Kinds {
+			snap := snapshot[kind]
+			if !snap.Applicable {
+				continue
+			}
+			where, args, _ := filter(kind, scope)
+			result, err := tx.Exec(`INSERT INTO okwhip_customer_audit_scope(run_id,kind,entity_id) SELECT ?,?,id FROM `+kindDefs[kind].table+` WHERE id<=? AND `+where,
+				append([]interface{}{runID, kind, snap.MaxID}, args...)...)
+			if err != nil {
+				return err
+			}
+			n, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			snap.Total = n
+			snapshot[kind] = snap
+			total += n
+		}
+		snapJSON, _ := json.Marshal(snapshot)
+		row, err = tx.GetOne(`UPDATE okwhip_customer_audit_runs SET snapshot=?,total=? WHERE id=? RETURNING *`, string(snapJSON), total, runID)
 		if err != nil {
 			return err
 		}
@@ -211,6 +241,9 @@ func (s *Store) Runs(ctx context.Context, limit int) ([]Run, error) {
 func (s *Store) Cancel(ctx context.Context, actor, id int64) (Run, error) {
 	var out Run
 	err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := s.checkActor(tx, actor); err != nil {
+			return err
+		}
 		row, err := tx.GetOne(`SELECT * FROM okwhip_customer_audit_runs WHERE id=? FOR UPDATE`, id)
 		if err != nil {
 			return err
@@ -238,6 +271,9 @@ func (s *Store) Cancel(ctx context.Context, actor, id int64) (Run, error) {
 func (s *Store) Step(ctx context.Context, actor, id int64) (Run, error) {
 	var out Run
 	err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := s.checkActor(tx, actor); err != nil {
+			return err
+		}
 		row, err := tx.GetOne(`SELECT * FROM okwhip_customer_audit_runs WHERE id=? FOR UPDATE`, id)
 		if err != nil {
 			return err
@@ -264,10 +300,14 @@ func (s *Store) Step(ctx context.Context, actor, id int64) (Run, error) {
 		completed := int64(0)
 		if run.State == "completed" {
 			completed = s.now()
+			if run.Drifted > 0 && run.Error == "" {
+				// Honest status: some frozen rows changed before they were read.
+				run.Error = "snapshot_drift"
+			}
 		}
-		row, err = tx.GetOne(`UPDATE okwhip_customer_audit_runs SET state=?,cursor=?,processed=?,skipped_archived=?,duplicates=?,conflicts=?,reviews=?,failures=?,
- version=version+1,updated_at=?,completed_at=? WHERE id=? RETURNING *`, run.State, string(cursorJSON), run.Processed, run.SkippedArchived, run.Duplicates,
-			run.Conflicts, run.Reviews, run.Failures, s.now(), completed, id)
+		row, err = tx.GetOne(`UPDATE okwhip_customer_audit_runs SET state=?,cursor=?,processed=?,skipped_archived=?,drifted=?,quality=?,duplicates=?,conflicts=?,reviews=?,failures=?,
+ error=?,version=version+1,updated_at=?,completed_at=? WHERE id=? RETURNING *`, run.State, string(cursorJSON), run.Processed, run.SkippedArchived, run.Drifted, run.Quality, run.Duplicates,
+			run.Conflicts, run.Reviews, run.Failures, run.Error, s.now(), completed, id)
 		if err != nil {
 			return err
 		}
@@ -287,9 +327,12 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 		}
 		where, args, _ := filter(kind, run.Scope)
 		def := kindDefs[kind]
-		rows, err := tx.GetAll(`SELECT `+def.columns+`, EXISTS(SELECT 1 FROM okwhip_customer_audit_archive a WHERE a.kind=? AND a.entity_id=t.id AND a.active) AS archived
- FROM `+def.table+` t WHERE id>? AND id<=? AND `+where+` ORDER BY id LIMIT ?`,
-			append(append([]interface{}{kind, cursor.LastID, snap.MaxID}, args...), scanBatch)...)
+		// Walk the frozen ids. A row deleted or moved out of scope since the
+		// snapshot is counted as drifted, never as scanned data.
+		rows, err := tx.GetAll(`SELECT s.entity_id AS scope_id, `+def.columns+`, (t.id IS NOT NULL AND (`+where+`)) AS in_scope,
+ EXISTS(SELECT 1 FROM okwhip_customer_audit_archive a WHERE a.kind=? AND a.entity_id=s.entity_id AND a.active) AS archived
+ FROM okwhip_customer_audit_scope s LEFT JOIN `+def.table+` t ON t.id=s.entity_id WHERE s.run_id=? AND s.kind=? AND s.entity_id>? ORDER BY s.entity_id LIMIT ?`,
+			append(append([]interface{}{}, args...), kind, run.ID, kind, cursor.LastID, scanBatch)...)
 		if err != nil {
 			return err
 		}
@@ -298,8 +341,12 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 			continue
 		}
 		for _, row := range rows {
-			cursor.LastID = row["id"].Int64()
+			cursor.LastID = row["scope_id"].Int64()
 			run.Processed++
+			if !row["in_scope"].Bool() {
+				run.Drifted++
+				continue
+			}
 			if row["archived"].Bool() {
 				run.SkippedArchived++
 				continue
@@ -308,6 +355,9 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 			if e.Fingerprint == "" {
 				run.Failures++
 				continue
+			}
+			if err := s.recordQuality(tx, run, e, qualityIssues(kind, row)); err != nil {
+				return err
 			}
 			summary, _ := json.Marshal(e.Summary)
 			if _, err := tx.Exec(`INSERT INTO okwhip_customer_audit_entities(run_id,kind,entity_id,fingerprint,summary) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`,
@@ -404,11 +454,32 @@ func memberSig(members []Member) string {
 	return strings.Join(ids, ",")
 }
 
+// makeFinding reports one key group. A group larger than maxMembers is split
+// into parts that each keep the lowest id as canonical, so every member is
+// reported and no part is cut short.
 func (s *Store) makeFinding(tx gdb.TX, run *Run, keyType, keyValue, kind string, ids []int64) error {
-	truncated := len(ids) > maxMembers
-	if truncated {
-		ids = ids[:maxMembers]
+	if len(ids) <= maxMembers {
+		return s.makeFindingPart(tx, run, keyType, keyValue, kind, ids)
 	}
+	for part, start := 1, 1; start < len(ids); part, start = part+1, start+maxMembers-1 {
+		end := start + maxMembers - 1
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := append([]int64{ids[0]}, ids[start:end]...)
+		value := keyValue
+		if part > 1 {
+			value = keyValue + "#part-" + itoa(int64(part))
+		}
+		if err := s.makeFindingPart(tx, run, keyType, value, kind, chunk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) makeFindingPart(tx gdb.TX, run *Run, keyType, keyValue, kind string, ids []int64) error {
+	truncated := false
 	members, err := s.loadMembers(tx, run.ID, kind, ids)
 	if err != nil || len(members) < 2 {
 		return err

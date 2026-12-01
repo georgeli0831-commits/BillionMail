@@ -13,6 +13,7 @@ export const classLabels: Record<AuditFinding['class'], string> = {
 	exact: '确定重复（可自动清理）',
 	conflict: '冲突（需人工）',
 	review: '待审（仅建议）',
+	quality: '数据质量（单条记录）',
 }
 
 export const statusLabels: Record<AuditFinding['status'], string> = {
@@ -53,6 +54,23 @@ const reasonText: Record<string, string> = {
 	same_name_and_location: '同名同地区',
 	similar_name: '名称相近',
 	auto_refused: '自动清理时规则拒绝，转人工',
+	missing_name: '缺少名称',
+	missing_website: '缺少官网/域名',
+	invalid_domain: '域名格式不正确',
+	missing_country: '缺少国家',
+	missing_state: '美国公司缺少州',
+	no_evidence: '没有任何证据',
+	evidence_without_source: '有证据缺少来源网址或导入批次',
+	excluded_without_reason: '已排除但没有原因',
+	contact_domain_mismatch: '联系人邮箱域名与公司官网不一致',
+	invalid_email: '邮箱格式不正确',
+	missing_email_source: '邮箱缺少来源',
+	verification_invalid: '邮箱验证结果为无效',
+	email_domain_mismatch: '邮箱域名与所属公司官网不一致',
+	missing_company: '所属公司不存在',
+	missing_group: '没有所属分组',
+	invalid_phone: '电话不是国际格式（+国家码）',
+	blocked_without_reason: '已屏蔽但没有原因',
 }
 
 export const reasonLabel = (reason: string) =>
@@ -73,6 +91,8 @@ export const newKey = (prefix: string) => {
 /** Which actions a finding offers; the server re-checks every rule. */
 export const allowedDecisions = (finding: AuditFinding): ('archive' | 'link' | 'dismiss')[] => {
 	if (finding.status !== 'open') return []
+	// Quality issues are fixed in the owning module; here they can only be marked handled.
+	if (finding.class === 'quality') return ['dismiss']
 	if (finding.kind === 'whatsapp_identity' || finding.kind === 'prospect') return ['link', 'dismiss']
 	if (finding.reasons.includes('same_email_in_different_groups_never_auto')) return ['link', 'dismiss']
 	return ['archive', 'link', 'dismiss']

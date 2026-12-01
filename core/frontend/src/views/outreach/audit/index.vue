@@ -43,12 +43,17 @@
 				<n-tag>快照总量 {{ run.total }}</n-tag>
 				<n-tag>已处理 {{ run.processed }}</n-tag>
 				<n-tag v-if="run.skipped_archived">跳过已归档 {{ run.skipped_archived }}</n-tag>
+				<n-tag v-if="run.drifted" type="warning">快照后已变化 {{ run.drifted }}</n-tag>
+				<n-tag :type="run.quality ? 'warning' : 'default'">数据质量问题 {{ run.quality }}</n-tag>
 				<n-tag type="success">确定重复 {{ run.duplicates }}</n-tag>
 				<n-tag type="warning">冲突 {{ run.conflicts }}</n-tag>
 				<n-tag type="info">待审 {{ run.reviews }}</n-tag>
 				<n-tag :type="run.failures ? 'error' : 'default'">失败 {{ run.failures }}</n-tag>
 				<n-tag>AI 调用 {{ run.ai_calls }}（失败 {{ run.ai_failures }}）· token {{ run.ai_input_tokens }}/{{ run.ai_output_tokens }}</n-tag>
 			</n-space>
+			<n-alert v-if="run.error === 'snapshot_drift'" type="warning" class="mt-8px">
+				有 {{ run.drifted }} 条快照内记录在读取前被删除或已不在筛选范围内，未计入结果；如需覆盖它们，请新建审查。
+			</n-alert>
 			<n-space v-if="skippedKinds.length" class="mt-8px">
 				<n-text depth="3">已跳过：{{ skippedKinds.join('、') }}</n-text>
 			</n-space>
@@ -70,7 +75,7 @@
 				<n-collapse-item v-for="f in findings" :key="f.id" :name="f.id">
 					<template #header>
 						<n-space align="center">
-							<n-tag size="small" :type="f.class === 'exact' ? 'success' : f.class === 'conflict' ? 'warning' : 'info'">{{ classLabels[f.class] }}</n-tag>
+							<n-tag size="small" :type="f.class === 'exact' ? 'success' : f.class === 'conflict' || f.class === 'quality' ? 'warning' : 'info'">{{ classLabels[f.class] }}</n-tag>
 							<span>{{ kindLabels[f.kind] }} · {{ f.members.length }} 条{{ f.truncated ? '（仅显示前 50）' : '' }}</span>
 							<n-tag size="small">{{ statusLabels[f.status] }}</n-tag>
 							<n-tag v-if="f.ai_status === 'suggested'" size="small" type="info">AI：{{ f.ai_suggestion.decision }}</n-tag>
@@ -276,14 +281,17 @@ const autoClean = async () => {
 	cleaning.value = true
 	let applied = 0
 	let archived = 0
+	let remaining = 0
 	try {
 		for (;;) {
 			const res = await autoCleanAudit(run.value.id)
 			applied += res.applied
 			archived += res.archived
+			remaining = res.remaining
 			if (res.done || res.applied + res.stale + res.refused + res.failed === 0) break
 		}
-		message.success(`已清理 ${applied} 组，逻辑归档 ${archived} 条（可撤销）`)
+		const left = remaining ? `，仍有 ${remaining} 组未处理，请查看结果` : ''
+		message.success(`已清理 ${applied} 组，逻辑归档 ${archived} 条（可撤销）${left}`)
 	} catch (err) {
 		fail(err)
 	} finally {

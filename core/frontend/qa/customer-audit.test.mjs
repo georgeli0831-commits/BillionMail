@@ -65,3 +65,12 @@ test('company detail hides archived duplicate contacts from the list and the app
 	assert.ok(template.includes('listedContacts.map(contact =>'))
 	assert.ok(!template.includes('detail.contacts'), 'no view of contacts may bypass the archive filter')
 })
+
+test('quality findings can only be dismissed and every reason has a label', async () => {
+	const labels = await moduleAt('outreach/audit/labels.ts', {})
+	assert.deepEqual([...labels.allowedDecisions({ status: 'open', reasons: ['invalid_email'], kind: 'company', class: 'quality' })], ['dismiss'])
+	for (const reason of ['missing_website', 'no_evidence', 'invalid_email', 'invalid_phone', 'email_domain_mismatch']) {
+		assert.notEqual(labels.reasonLabel(reason), reason)
+	}
+	assert.ok(labels.classLabels.quality)
+})

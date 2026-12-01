@@ -19,7 +19,7 @@ package customeraudit
 
 // PolicyVersion is stored on every run, finding and action. A finding made
 // under another policy cannot be applied; it has to be rescanned.
-const PolicyVersion = "customer-audit-2026-12-01.1"
+const PolicyVersion = "customer-audit-2026-12-01.2"
 
 // SchemaStatements is run by startup initialization, never by a request.
 func SchemaStatements() []string {
@@ -49,9 +49,19 @@ func SchemaStatements() []string {
  ai_status TEXT NOT NULL DEFAULT 'none', ai_suggestion JSONB NOT NULL DEFAULT '{}'::jsonb,
  decided_by BIGINT NOT NULL DEFAULT 0, action_id BIGINT NOT NULL DEFAULT 0,
  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE(run_id,key_type,key_value,kind),
- CHECK(class IN ('exact','conflict','review')),
+ CHECK(class IN ('exact','conflict','review','quality')),
  CHECK(status IN ('open','archived','linked','dismissed','stale')),
  CHECK(ai_status IN ('none','running','suggested','failed')))`,
+		// Earlier test installs created the class check without 'quality'.
+		`ALTER TABLE okwhip_customer_audit_findings DROP CONSTRAINT IF EXISTS okwhip_customer_audit_findings_class_check`,
+		`ALTER TABLE okwhip_customer_audit_findings ADD CONSTRAINT okwhip_customer_audit_findings_class_check CHECK(class IN ('exact','conflict','review','quality'))`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS drifted BIGINT NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS quality BIGINT NOT NULL DEFAULT 0`,
+		// The frozen id list of a run: rows that later leave the scope or are
+		// deleted are counted as drifted instead of silently disappearing.
+		`CREATE TABLE IF NOT EXISTS okwhip_customer_audit_scope (
+ run_id BIGINT NOT NULL REFERENCES okwhip_customer_audit_runs(id), kind TEXT NOT NULL, entity_id BIGINT NOT NULL,
+ PRIMARY KEY(run_id,kind,entity_id))`,
 		`CREATE INDEX IF NOT EXISTS okwhip_customer_audit_findings_run ON okwhip_customer_audit_findings(run_id,status,class,id)`,
 		`CREATE TABLE IF NOT EXISTS okwhip_customer_audit_actions (
  id BIGSERIAL PRIMARY KEY, finding_id BIGINT NOT NULL REFERENCES okwhip_customer_audit_findings(id),

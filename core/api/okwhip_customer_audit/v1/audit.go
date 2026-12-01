@@ -18,8 +18,10 @@ type OverviewRes struct {
 }
 
 type RunCreateReq struct {
-	g.Meta         `path:"/okwhip/customer-audit/runs/create" method:"post" tags:"客户数据审查" summary:"Create an audit run over a frozen snapshot"`
-	Kinds          []string `json:"kinds" v:"required|max-length:5"`
+	g.Meta `path:"/okwhip/customer-audit/runs/create" method:"post" tags:"客户数据审查" summary:"Create an audit run over a frozen snapshot"`
+	// Slices are bounded in the service; GF's max-length would measure the
+	// serialized string and reject valid lists such as ["company"].
+	Kinds          []string `json:"kinds"`
 	StrategyID     int64    `json:"strategy_id"`
 	ImportBatchID  int64    `json:"import_batch_id"`
 	CompanyStatus  string   `json:"company_status" v:"max-length:16"`
@@ -71,7 +73,7 @@ type DecideReq struct {
 	FindingVersion int     `json:"finding_version" v:"required|min:1"`
 	Decision       string  `json:"decision" v:"required|in:archive,link,dismiss"`
 	CanonicalID    int64   `json:"canonical_id"`
-	ArchiveIDs     []int64 `json:"archive_ids" v:"max-length:50"`
+	ArchiveIDs     []int64 `json:"archive_ids"` // at most 50, checked by the service
 	IdempotencyKey string  `json:"idempotency_key" v:"required|max-length:80"`
 }
 type ActionRes struct {
@@ -85,7 +87,7 @@ type SuggestReq struct {
 	Supplier   string  `json:"supplier" v:"required|max-length:64"`
 	Model      string  `json:"model" v:"required|max-length:200"`
 	Limit      int     `json:"limit"`
-	FindingIDs []int64 `json:"finding_ids" v:"max-length:10"`
+	FindingIDs []int64 `json:"finding_ids"` // at most 10, checked by the service
 }
 type SuggestRes struct {
 	api_v1.StandardRes

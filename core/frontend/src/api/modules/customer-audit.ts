@@ -32,6 +32,10 @@ export interface AuditRun {
 	total: number
 	processed: number
 	skipped_archived: number
+	/** Frozen rows deleted or moved out of scope before they were read. */
+	drifted: number
+	/** Single-record data quality findings. */
+	quality: number
 	duplicates: number
 	conflicts: number
 	reviews: number
@@ -60,7 +64,7 @@ export interface AuditFinding {
 	run_id: number
 	version: number
 	kind: AuditKind
-	class: 'exact' | 'conflict' | 'review'
+	class: 'exact' | 'conflict' | 'review' | 'quality'
 	key_type: string
 	members: AuditMember[]
 	reasons: string[]
@@ -128,8 +132,8 @@ export const suggestAudit = (payload: { run_id: number; supplier: string; model:
 
 export const autoCleanAudit = (run_id: number, limit = 50) =>
 	instance.post<
-		{ applied: number; stale: number; refused: number; failed: number; archived: number; done: boolean; errors?: string[] },
-		{ applied: number; stale: number; refused: number; failed: number; archived: number; done: boolean; errors?: string[] }
+		{ applied: number; stale: number; refused: number; failed: number; archived: number; remaining: number; done: boolean; errors?: string[] },
+		{ applied: number; stale: number; refused: number; failed: number; archived: number; remaining: number; done: boolean; errors?: string[] }
 	>('/okwhip/customer-audit/runs/auto-clean', { run_id, limit }, write)
 
 export const undoAuditAction = (action_id: number, idempotency_key: string) =>

@@ -22,6 +22,14 @@ func NewV1() *ControllerV1 { return &ControllerV1{} }
 
 var store = func() *customeraudit.Store { return customeraudit.NewStore(g.DB()) }
 
+// liveAdmin is the request-time role check. The Store re-checks the same
+// account inside every write transaction, so a revocation between this check
+// and the commit still blocks the write.
+var liveAdmin = func(ctx context.Context, accountID int64) bool {
+	roles, err := authz.ActiveRoles(ctx, g.DB(), accountID)
+	return err == nil && authz.HasRole(roles, "admin")
+}
+
 var errAdmin = errors.New("仅管理员可以使用客户数据审查")
 
 type result interface{ SetError(error) }
@@ -37,8 +45,7 @@ func guard(ctx context.Context, res result, write bool) (int64, bool) {
 		res.SetError(errAdmin)
 		return 0, false
 	}
-	roles, err := authz.ActiveRoles(ctx, g.DB(), accountID)
-	if err != nil || !authz.HasRole(roles, "admin") || (write && !jsonPost(r)) {
+	if !liveAdmin(ctx, accountID) || (write && !jsonPost(r)) {
 		res.SetError(errAdmin)
 		return 0, false
 	}
@@ -61,7 +68,7 @@ func jsonPost(r *ghttp.Request) bool {
 // publicError keeps reviewer-facing rule errors and hides storage details.
 func publicError(err error) error {
 	for _, known := range []error{customeraudit.ErrInvalid, customeraudit.ErrNotFound, customeraudit.ErrBusy, customeraudit.ErrIdempotency,
-		customeraudit.ErrStale, customeraudit.ErrPolicy, customeraudit.ErrModel, customeraudit.ErrRefused} {
+		customeraudit.ErrStale, customeraudit.ErrPolicy, customeraudit.ErrModel, customeraudit.ErrRefused, customeraudit.ErrActor} {
 		if errors.Is(err, known) {
 			var refused *customeraudit.RefusedError
 			if errors.As(err, &refused) {

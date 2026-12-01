@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/whatsapp"
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -58,6 +59,8 @@ func TestArchivedRecordsAreHiddenInOtherModulesUntilUndo(t *testing.T) {
 	}
 	ids := seed(t, db)
 	ctx := context.Background()
+	// Two company contacts that differ only in email case are exact copies.
+	exec(t, db, `INSERT INTO okwhip_sourcing_contacts(company_id,email,data,created_at,updated_at) VALUES(?,'Buyer@cedar.example','{"email":"buyer@cedar.example"}',1,1),(?,'buyer@cedar.example','{"email":"buyer@cedar.example"}',1,1)`, ids["c1"], ids["c1"])
 	if !listedCompanies(t, db)[ids["a2"]] || visibleContacts(t, db) != 3 {
 		t.Fatal("nothing is hidden before an archive")
 	}
@@ -67,7 +70,7 @@ func TestArchivedRecordsAreHiddenInOtherModulesUntilUndo(t *testing.T) {
 	}
 	run = complete(t, s, run.ID)
 	before := originals(t, db)
-	if result, err := s.AutoClean(ctx, 1, run.ID, 50); err != nil || result.Archived != 2 {
+	if result, err := s.AutoClean(ctx, 1, run.ID, 50); err != nil || result.Archived != 3 {
 		t.Fatalf("auto clean: %+v %v", result, err)
 	}
 	listed := listedCompanies(t, db)
@@ -80,6 +83,15 @@ func TestArchivedRecordsAreHiddenInOtherModulesUntilUndo(t *testing.T) {
 	// Reads by id still work: the record is hidden, not removed.
 	if _, err := sourcing.NewStore(db).GetCompany(ctx, ids["a2"]); err != nil {
 		t.Fatalf("archived company must stay readable by id: %v", err)
+	}
+	// Company detail keeps every contact for write paths and flags the copy.
+	cedar, err := sourcing.NewStore(db).GetCompany(ctx, ids["c1"])
+	if err != nil || len(cedar.Contacts) != 2 || cedar.Contacts[0].AuditArchived || !cedar.Contacts[1].AuditArchived {
+		t.Fatalf("company detail contacts: %+v %v", cedar.Contacts, err)
+	}
+	// Prospects are never archived, so no module has a prospect to hide.
+	if err := archiveAllowed(nil, KindProspect, entity{}, []int64{1}, nil); !errors.Is(err, ErrRefused) {
+		t.Fatalf("prospect archive must be refused: %v", err)
 	}
 
 	// A WhatsApp identity archived directly: hidden while open, but shown
@@ -116,8 +128,11 @@ func TestArchivedRecordsAreHiddenInOtherModulesUntilUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if undone != 2 {
-		t.Fatalf("expected two archive actions, undid %d", undone)
+	if undone != 3 {
+		t.Fatalf("expected three archive actions, undid %d", undone)
+	}
+	if cedar, _ := sourcing.NewStore(db).GetCompany(ctx, ids["c1"]); cedar.Contacts[1].AuditArchived {
+		t.Fatal("undo must clear the contact flag")
 	}
 	if !listedCompanies(t, db)[ids["a2"]] {
 		t.Fatal("undo must make the company listed again")
