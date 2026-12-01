@@ -59,9 +59,17 @@ jobs:
 
       - name: Image (unchanged Dockerfile, linux/amd64)
         run: |
+          # Context as in docs/okwhip/BM4-VALIDATION.md: the helper files the
+          # Dockerfile names, plus the binary and the five core asset trees.
+          ctx="$RUNNER_TEMP/core-context"
+          mkdir -p "$ctx/core"
+          cp Dockerfiles/core/stop-supervisor.sh Dockerfiles/core/core.sh Dockerfiles/core/restart_fail2ban.sh \
+            Dockerfiles/core/supervisord.conf Dockerfiles/core/fail2ban.conf "$ctx/"
+          cp core/billionmail-amd64 "$ctx/core/"
+          cp -R core/manifest core/languages core/public core/resource core/template "$ctx/core/"
           docker buildx build --platform linux/amd64 --build-arg TARGETARCH=amd64 \
             -f Dockerfiles/core/Dockerfile \
-            -t "okwhip-core:${GITHUB_SHA}" --load .
+            -t "okwhip-core:${GITHUB_SHA}" --load "$ctx"
           # The runner's default docker driver cannot export a tar directly.
           docker save -o okwhip-core-amd64.tar "okwhip-core:${GITHUB_SHA}"
           sha256sum okwhip-core-amd64.tar > okwhip-core-amd64.tar.sha256
