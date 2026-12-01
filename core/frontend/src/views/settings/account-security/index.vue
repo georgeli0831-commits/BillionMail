@@ -45,7 +45,7 @@
 							<template #description>
 								<span v-if="!state.loaded">未读取</span>
 								<span v-else-if="!item.configured"
-									>尚未配置（需在本机部署配置中填写后才能启用）</span
+									>尚未配置（管理员可在下方“登录方式配置”中填写并启用）</span
 								>
 								<span v-else-if="item.bound">已绑定{{ item.email ? `：${item.email}` : '' }}</span>
 								<span v-else>未绑定</span>
@@ -74,6 +74,7 @@
 				</n-list>
 			</n-card>
 		</n-spin>
+		<sso-settings-card class="mt-16px" @saved="load" />
 		<n-modal
 			v-model:show="confirmVisible"
 			preset="dialog"
@@ -107,6 +108,7 @@ import {
 	type BoundIdentity,
 } from '@/api/modules/okwhip-auth'
 import { initialSecurityState, loadErrorText, loadSecurity } from './state'
+import SsoSettingsCard from './sso-settings.vue'
 
 type Provider = BoundIdentity['provider']
 type Action = 'bind' | 'unbind' | 'email'

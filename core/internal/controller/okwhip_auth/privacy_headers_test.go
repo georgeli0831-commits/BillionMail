@@ -41,7 +41,7 @@ func TestEveryHandlerSetsPrivacyHeaders(t *testing.T) {
 			t.Errorf("%s does not set no-store/no-referrer headers", fn.Name.Name)
 		}
 	}
-	if handlers != 12 {
-		t.Fatalf("expected 12 auth handlers, found %d", handlers)
+	if handlers != 14 {
+		t.Fatalf("expected 14 auth handlers, found %d", handlers)
 	}
 }

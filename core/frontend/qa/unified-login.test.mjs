@@ -117,12 +117,104 @@ test('session-issuing calls send the login header; Access uses top-level navigat
 	assert.match(api.signInErrorText('anything-else'), /重试/)
 })
 
-for (const path of ['src/views/login/index.vue', 'src/views/settings/account-security/index.vue']) {
+test('owner settings: read is a GET, save is a header-carrying POST with the current password', async () => {
+	const calls = []
+	const api = await authModule(calls, {})
+	await api.getSsoSettings()
+	await api.saveSsoSettings({ google_enabled: false, password: 'synthetic-current-password' })
+	assert.deepEqual(
+		calls.map(call => [call.method, call.url]),
+		[
+			['get', '/okwhip/auth/settings'],
+			['post', '/okwhip/auth/settings/save'],
+		]
+	)
+	assert.equal(calls[1].rest[1].headers['X-Okwhip-Login'], '1')
+	assert.equal(calls[1].rest[0].password, 'synthetic-current-password')
+	assert.match(api.signInErrorText('not_allowed'), /允许登录/)
+})
+
+async function ssoForm() {
+	const source = await fs.readFile(
+		new URL('src/views/settings/account-security/sso-form.ts', root),
+		'utf8'
+	)
+	const output = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText
+	const exports = {}
+	vm.runInNewContext(output, { exports, require: () => ({}) })
+	return exports
+}
+
+test('owner settings form: secret is write-only and never prefilled', async () => {
+	const { emptySsoForm, formFromSettings, savePayload, allowedList, sourceText } = await ssoForm()
+	const view = {
+		google: {
+			source: 'saved',
+			enabled: true,
+			client_id: 'id.apps.googleusercontent.com',
+			has_secret: true,
+			redirect_url: 'x',
+			available: true,
+		},
+		access: {
+			source: 'deployment',
+			enabled: true,
+			team_domain: 'deploy.cloudflareaccess.com',
+			aud: 'a'.repeat(64),
+			login_path: 'y',
+			available: true,
+		},
+		allowed_emails: ['owner@example.org', '@example.org'],
+		public_url: 'https://console.example.org',
+		updated_at: 1,
+	}
+	const form = formFromSettings(view)
+	assert.equal(form.googleSecret, '', 'secret field always starts empty')
+	assert.equal(form.googleClientId, 'id.apps.googleusercontent.com')
+	assert.equal(form.accessTeamDomain, '', 'deployment values are not copied into saved settings')
+	assert.equal(form.accessEnabled, false)
+	assert.equal(form.allowedEmails, 'owner@example.org\n@example.org')
+	let payload = savePayload(form, 'pw')
+	assert.equal('google_client_secret' in payload, false, 'empty secret keeps the stored one')
+	assert.equal('clear_google_secret' in payload, false)
+	assert.deepEqual([...payload.allowed_emails], ['owner@example.org', '@example.org'])
+	payload = savePayload({ ...form, googleSecret: '  new-secret-value ' }, 'pw')
+	assert.equal(payload.google_client_secret, 'new-secret-value')
+	payload = savePayload({ ...form, clearGoogleSecret: true }, 'pw')
+	assert.equal(payload.clear_google_secret, true)
+	assert.deepEqual(
+		[...allowedList(' A@Example.org,\n\n@Example.org ； b@x.io ')],
+		['a@example.org', '@example.org', 'b@x.io']
+	)
+	assert.equal(emptySsoForm().googleEnabled, false, 'default is unconfigured and disabled')
+	assert.equal(emptySsoForm().accessEnabled, false)
+	assert.match(sourceText('none', false), /尚未配置/)
+	assert.match(sourceText('saved', false), /未启用/)
+	assert.match(sourceText('deployment', true), /部署/)
+})
+
+for (const path of [
+	'src/views/login/index.vue',
+	'src/views/settings/account-security/index.vue',
+	'src/views/settings/account-security/sso-settings.vue',
+]) {
 	test(`${path} compiles and keeps the original password form`, async () => {
 		const source = await fs.readFile(new URL(path, root), 'utf8')
 		const parsed = parse(source, { filename: path })
 		assert.deepEqual(parsed.errors, [])
 		compileScript(parsed.descriptor, { id: path, inlineTemplate: true })
+		if (path.includes('sso-settings')) {
+			assert.doesNotMatch(
+				source,
+				/has_secret \?[^:]*google\.secret|v-model:value="view/,
+				'secret is never bound from a read'
+			)
+			assert.match(source, /form.googleSecret = ''/)
+			assert.match(source, /saveSsoSettings\(savePayload\(form, current\)\)/)
+			return
+		}
 		if (path.includes('login')) {
 			assert.match(source, /path="username"/)
 			assert.match(source, /path="password"/)

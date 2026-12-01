@@ -17,6 +17,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -48,8 +49,19 @@ var (
 	sidPattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// Enabled is the production single password sign-in mode.
-func Enabled() bool { return sso.PasswordOnly() }
+// Enabled is the production shared workspace session (2026-12-01): one
+// console entrance whose session is shared with the N2O admin. It is tied to
+// the production profile only; which sign-in methods exist is decided by the
+// sso package (password always, Google/Access once configured), and every
+// method ends in Begin.
+func Enabled() bool { return os.Getenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE") == "production-v1" }
+
+// Abandon revokes a freshly issued pair whose workspace session could not be
+// started, so a failed sign-in never leaves usable tokens behind.
+func Abandon(session service.Session) {
+	_ = revoke(session.Token)
+	_ = revoke(session.RefreshToken)
+}
 
 // EffectiveSafePath is the console safe path in force. In the production
 // single password sign-in the bare console and /login open directly; API

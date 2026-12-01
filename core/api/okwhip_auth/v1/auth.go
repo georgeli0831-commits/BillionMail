@@ -94,3 +94,29 @@ type LoginEmailRes struct {
 
 type LoginRes = rbacv1.LoginRes
 type StandardRes struct{ api_v1.StandardRes }
+
+// SettingsReq returns the owner's optional sign-in configuration. The Google
+// client secret is never included, only whether one is stored.
+type SettingsReq struct {
+	g.Meta `path:"/okwhip/auth/settings" method:"get" tags:"Authentication" summary:"Optional sign-in configuration (no secrets)"`
+}
+type SettingsRes struct {
+	api_v1.StandardRes
+	Data sso.SettingsView `json:"data"`
+}
+
+// SettingsSaveReq stores the optional sign-in configuration after the current
+// administrator's password is re-checked. An empty google_client_secret keeps
+// the stored secret.
+type SettingsSaveReq struct {
+	g.Meta            `path:"/okwhip/auth/settings/save" method:"post" tags:"Authentication" summary:"Save optional sign-in configuration"`
+	GoogleEnabled     bool     `json:"google_enabled"`
+	GoogleClientID    string   `json:"google_client_id" v:"max-length:128"`
+	GoogleSecret      string   `json:"google_client_secret" v:"max-length:4096"`
+	ClearGoogleSecret bool     `json:"clear_google_secret"`
+	AccessEnabled     bool     `json:"access_enabled"`
+	AccessTeamDomain  string   `json:"access_team_domain" v:"max-length:253"`
+	AccessAUD         string   `json:"access_aud" v:"max-length:64"`
+	AllowedEmails     []string `json:"allowed_emails"`
+	Password          string   `json:"password" v:"required|max-length:256"`
+}

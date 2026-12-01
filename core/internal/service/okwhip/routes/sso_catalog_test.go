@@ -6,7 +6,8 @@ import (
 )
 
 // Okwhip modification, 2026-11-30: six unauthenticated sign-in
-// entry points (each verifies its own credential) and six JWT-protected routes.
+// entry points (each verifies its own credential) and JWT-protected routes,
+// including the owner's optional sign-in settings (2026-12-01).
 func TestUnifiedSignInRoutesAreExactAndClassified(t *testing.T) {
 	t.Setenv("BILLIONMAIL_OKWHIP_BM4_ENABLED", "true")
 	catalog, err := authz.FromControllers(Controllers()...)
@@ -18,7 +19,8 @@ func TestUnifiedSignInRoutesAreExactAndClassified(t *testing.T) {
 		{Method: "GET", Path: "/api/okwhip/auth/cf/login"}, {Method: "GET", Path: "/api/okwhip/auth/cf/bind"}}
 	protected := []authz.Endpoint{{Method: "POST", Path: "/api/okwhip/auth/google/bind"}, {Method: "POST", Path: "/api/okwhip/auth/access/prepare"},
 		{Method: "GET", Path: "/api/okwhip/auth/identities"}, {Method: "POST", Path: "/api/okwhip/auth/unbind"},
-		{Method: "POST", Path: "/api/okwhip/auth/bind/commit"}, {Method: "POST", Path: "/api/okwhip/auth/email"}}
+		{Method: "POST", Path: "/api/okwhip/auth/bind/commit"}, {Method: "POST", Path: "/api/okwhip/auth/email"},
+		{Method: "GET", Path: "/api/okwhip/auth/settings"}, {Method: "POST", Path: "/api/okwhip/auth/settings/save"}}
 	for _, e := range public {
 		if !catalog.Contains(e.Method, e.Path) || !authz.Exempt(e.Method, e.Path) {
 			t.Fatalf("sign-in entry point missing or not public: %+v", e)

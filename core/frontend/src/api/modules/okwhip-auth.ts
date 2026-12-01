@@ -74,6 +74,50 @@ export const unbindIdentity = (provider: BoundIdentity['provider'], password: st
 		{ ...signIn, fetchOptions: { successMessage: true } }
 	)
 
+// Okwhip modification, 2026-12-01: owner-managed optional sign-in settings.
+// The Google client secret is write-only: reads report has_secret only.
+export interface SsoSettings {
+	google: {
+		source: 'none' | 'saved' | 'deployment'
+		enabled: boolean
+		client_id: string
+		has_secret: boolean
+		redirect_url: string
+		available: boolean
+	}
+	access: {
+		source: 'none' | 'saved' | 'deployment'
+		enabled: boolean
+		team_domain: string
+		aud: string
+		login_path: string
+		available: boolean
+	}
+	allowed_emails: string[]
+	public_url: string
+	updated_at: number
+}
+
+export interface SsoSettingsSave {
+	google_enabled: boolean
+	google_client_id: string
+	google_client_secret?: string
+	clear_google_secret?: boolean
+	access_enabled: boolean
+	access_team_domain: string
+	access_aud: string
+	allowed_emails: string[]
+	password: string
+}
+
+export const getSsoSettings = () => instance.get<SsoSettings, SsoSettings>('/okwhip/auth/settings')
+
+export const saveSsoSettings = (payload: SsoSettingsSave) =>
+	instance.post<SsoSettings, SsoSettings>('/okwhip/auth/settings/save', payload, {
+		...signIn,
+		fetchOptions: { successMessage: true },
+	})
+
 type TicketHolder = { __okwhipSsoTicket?: string; __okwhipBindTicket?: string }
 
 /** Single-use ticket captured and removed from the address bar by index.html. */
@@ -104,6 +148,8 @@ export const signInErrorText = (code: string | null): string => {
 			return '绑定须由发起绑定的同一管理员账号在同一浏览器完成。'
 		case 'already_bound':
 			return '该第三方身份已绑定其他账号，或本账号已绑定同类身份。'
+		case 'not_allowed':
+			return '该第三方身份不在“允许登录的身份”名单中。'
 		default:
 			return '第三方登录未完成或已过期，请重试。'
 	}
@@ -126,7 +172,9 @@ export const logoutWorkspaceSession = async (): Promise<'ok' | 'disabled' | 'fai
 		if (response.status === 404) return 'disabled'
 		if (!response.ok) return 'failed'
 		const body = await response.json()
-		return body && body.success === true && body.data && body.data.logged_out === true ? 'ok' : 'failed'
+		return body && body.success === true && body.data && body.data.logged_out === true
+			? 'ok'
+			: 'failed'
 	} catch {
 		return 'failed'
 	}
@@ -153,7 +201,9 @@ export const restoreWorkspaceSession = async (): Promise<RestoredSession | null>
 		if (!response.ok) return null
 		const body = await response.json()
 		const data = body && body.success === true && body.code === 0 ? body.data : null
-		return data && typeof data.token === 'string' && data.token && typeof data.ttl === 'number' ? data : null
+		return data && typeof data.token === 'string' && data.token && typeof data.ttl === 'number'
+			? data
+			: null
 	} catch {
 		return null
 	}

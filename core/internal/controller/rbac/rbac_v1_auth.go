@@ -96,6 +96,7 @@ func (c *ControllerV1) Login(ctx context.Context, req *v1.LoginReq) (res *v1.Log
 	}
 	if workspace.Enabled() {
 		if err := workspace.Begin(g.RequestFromCtx(ctx), session); err != nil {
+			workspace.Abandon(session)
 			res.SetError(gerror.New("Failed to start session"))
 			return res, nil
 		}

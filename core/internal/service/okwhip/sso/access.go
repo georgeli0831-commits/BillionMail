@@ -26,6 +26,10 @@ func verifyAccess(ctx context.Context, assertion string) (AccessConfig, *Claims,
 	if claims.Email == "" {
 		return cfg, nil, ErrInvalid
 	}
+	// Access only issues assertions for identities its IdP authenticated.
+	if err := identityAllowed(claims.Email, true); err != nil {
+		return cfg, nil, err
+	}
 	return cfg, claims, nil
 }
 
