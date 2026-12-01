@@ -53,6 +53,8 @@ type Identity struct {
 	Principal authz.Principal
 	TokenID   int64
 	ClientID  string
+	CreatedAt int64
+	ExpiresAt int64
 }
 type TokenMetadata struct {
 	ID         int64    `json:"id"`

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -34,6 +35,21 @@ func Start(ctx context.Context, db gdb.DB) (*Runtime, error) {
 	if err := agent.ValidateConfig(); err != nil {
 		return nil, err
 	}
+	// Production never opens a TCP listener: only the remote read-only Unix
+	// socket reached by the SSH forced-command relay.
+	if os.Getenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE") != "" {
+		if !agent.RemoteEnabled() {
+			return nil, errors.New("production MCP requires " + agent.RemoteModeEnv + "=" + agent.RemoteMode)
+		}
+		listener, err := listenSocket(socketPath)
+		if err != nil {
+			return nil, err
+		}
+		return serve(ctx, listener, SocketHandler(db)), nil
+	}
+	if agent.RemoteEnabled() {
+		return nil, errors.New(agent.RemoteModeEnv + " is only valid in the production profile")
+	}
 	address, err := AddressFromEnv()
 	if err != nil {
 		return nil, err
@@ -42,14 +58,14 @@ func Start(ctx context.Context, db gdb.DB) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	runtime := serve(ctx, db, listener)
+	runtime := serve(ctx, listener, Handler(db, listener.Addr().String()))
 	return runtime, nil
 }
 
-func serve(ctx context.Context, db gdb.DB, listener net.Listener) *Runtime {
+func serve(ctx context.Context, listener net.Listener, handler http.Handler) *Runtime {
 	child, cancel := context.WithCancel(ctx)
 	runtime := &Runtime{cancel: cancel, done: make(chan struct{})}
-	runtime.server = &http.Server{Handler: Handler(db, listener.Addr().String()), BaseContext: func(net.Listener) context.Context { return child }, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(safeDiagnostic{}, "", 0)}
+	runtime.server = &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return child }, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(safeDiagnostic{}, "", 0)}
 	go func() {
 		defer close(runtime.done)
 		defer cancel()
@@ -87,6 +103,22 @@ func (r *Runtime) Stop(ctx context.Context) error {
 
 func Handler(db gdb.DB, address string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveAgent(w, r, db, func(r *http.Request) error {
+			peer, _, err := net.SplitHostPort(r.RemoteAddr)
+			origins := r.Header.Values("Origin")
+			if err != nil || peer != "127.0.0.1" || r.Host != address || len(origins) > 1 || (len(origins) == 1 && origins[0] != "http://"+address) {
+				return agent.ErrForbidden
+			}
+			return nil
+		}, nil)
+	})
+}
+
+// serveAgent is the one request path of both the loopback listener and the
+// remote read-only gate. admit runs before any token lookup; accept, when set,
+// runs after the token is verified and before the catalog or any tool call.
+func serveAgent(w http.ResponseWriter, r *http.Request, db gdb.DB, admit func(*http.Request) error, accept func(context.Context, agent.Identity) error) {
+	{
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
@@ -97,10 +129,8 @@ func Handler(db gdb.DB, address string) http.Handler {
 			fail(w, agent.ErrDisabled)
 			return
 		}
-		peer, _, err := net.SplitHostPort(r.RemoteAddr)
-		origins := r.Header.Values("Origin")
-		if err != nil || peer != "127.0.0.1" || r.Host != address || len(origins) > 1 || (len(origins) == 1 && origins[0] != "http://"+address) {
-			fail(w, agent.ErrForbidden)
+		if err := admit(r); err != nil {
+			fail(w, err)
 			return
 		}
 		if r.URL.RawQuery != "" || r.URL.RawPath != "" {
@@ -121,6 +151,12 @@ func Handler(db gdb.DB, address string) http.Handler {
 		if err != nil {
 			fail(w, err)
 			return
+		}
+		if accept != nil {
+			if err := accept(r.Context(), identity); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		if r.URL.Path == CatalogPath {
 			tools := []Tool{}
@@ -154,7 +190,7 @@ func Handler(db gdb.DB, address string) http.Handler {
 			return
 		}
 		write(w, http.StatusOK, map[string]interface{}{"result": result})
-	})
+	}
 }
 
 type safeDiagnostic struct{}

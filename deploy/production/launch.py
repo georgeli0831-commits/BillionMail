@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 import state as profile
-from validate import base_command, compose_env, origin_handshake, sso_files, validate
+from validate import base_command, compose_env, mcp_socket_dir, origin_handshake, sso_files, validate
 
 
 def execute(args, env, timeout=60):
@@ -116,10 +116,12 @@ def main():
                                "health": x["State"].get("Health", {}).get("Status")} for x in items]))
         return
     sso_files(values, state_dir)
+    mcp_socket_dir()
     origin_handshake(state_dir, values["CONSOLE_HOST"])
     base, config = rendered(values, state_dir, env)
     preflight(config, values, subnets, env)
-    print("Production profile validated: no host ports, tunnel-only origin, mail delivery disabled, MCP off.")
+    mcp = "MCP remote read-only over SSH socket" if values.get("BILLIONMAIL_OKWHIP_MCP_ENABLED") == "true" else "MCP off"
+    print("Production profile validated: no host ports, tunnel-only origin, mail delivery disabled, " + mcp + ".")
     if action == "up":
         execute(base + ["up", "-d", "--force-recreate", "--wait", "--wait-timeout", "180"], env, timeout=240)
         print("Production services healthy. Check the remote tunnel ingress and Access applications with check_remote.py before announcing the URL.")

@@ -58,7 +58,7 @@ func TestUMRuntimeParentCancelsBlockedQuery(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	runtime := serve(ctx, f.db, listener)
+	runtime := serve(ctx, listener, Handler(f.db, listener.Addr().String()))
 	defer func() {
 		stop, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()

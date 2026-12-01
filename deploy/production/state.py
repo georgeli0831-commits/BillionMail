@@ -34,7 +34,6 @@ FIXED = {
     "DBNAME": "billionmail", "DBUSER": "billionmail", "HTTP_PORT": "80", "HTTPS_PORT": "443",
     "FAIL2BAN_INIT": "n", "IP_WHITELIST_ENABLE": "false",
     "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false", "BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED": "true",
-    "BILLIONMAIL_OKWHIP_MCP_ENABLED": "false",
     # Selects the exact HTTPS host/origin policy in core instead of loopback-only.
     "BILLIONMAIL_OKWHIP_DEPLOY_PROFILE": "production-v1",
     # BM4 initialization never rewrites an existing administrator; the legacy
@@ -47,7 +46,13 @@ FIXED = {
 }
 SSO_SECRET_FILE = "/run/secrets/okwhip-sso/google-client-secret"
 OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE",
-            "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6"}
+            "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6",
+            "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE"}
+# Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
+# a Unix socket in this host directory, created at boot by tmpfiles.
+MCP_SOCKET_DIR = "/run/okwhip-mcp"
+MCP_GROUP = "okwhip-mcp"
+MCP_MODE = "remote-readonly"
 GENERATED = {"DBPASS", "REDISPASS", "SafePath", "OWNER_ID"}
 REQUIRED = (set(FIXED) | GENERATED | {
     "CORE_IMAGE", "BROKER_IMAGE", "GUARD_IMAGE", "PG_IMAGE", "REDIS_IMAGE", "CLOUDFLARED_IMAGE",
@@ -112,7 +117,7 @@ def init(path, core_image, console_host):
     path.mkdir(mode=0o700)
     for name, mode in DIRECTORIES.items():
         (path / name).mkdir(mode=mode)
-    values = {**FIXED, **default_addresses(), "CORE_IMAGE": core_image, "CONSOLE_HOST": console_host,
+    values = {**FIXED, "BILLIONMAIL_OKWHIP_MCP_ENABLED": "false", **default_addresses(), "CORE_IMAGE": core_image, "CONSOLE_HOST": console_host,
               "BILLIONMAIL_HOSTNAME": console_host, "BILLIONMAIL_OKWHIP_PUBLIC_URL": "https://" + console_host,
               "ADMIN_USERNAME": "owner", "TZ": "Asia/Singapore",
               "OWNER_ID": os.urandom(16).hex(), "SafePath": os.urandom(12).hex()}
@@ -195,6 +200,7 @@ def load(path, check_owner_files=True):
     if values["BILLIONMAIL_AI_BROKER_URL"] != "http://" + values["BROKER_IPV4"] + ":8088":
         raise ValueError("exact internal broker endpoint required")
     _sso(values)
+    _mcp(values)
     if check_owner_files:
         files(path, state)
     return values, subnets
@@ -216,6 +222,15 @@ def _sso(values):
         raise ValueError("invalid Access team domain")
     if access[1] and not re.fullmatch("[a-f0-9]{64}", access[1]):
         raise ValueError("invalid Access AUD")
+
+
+def _mcp(values):
+    """MCP is off unless the remote read-only mode is complete; no other mode exists in production."""
+    enabled, mode = values.get("BILLIONMAIL_OKWHIP_MCP_ENABLED", "false"), values.get("BILLIONMAIL_OKWHIP_MCP_MODE")
+    if enabled == "false" and mode is None:
+        return
+    if enabled != "true" or mode != MCP_MODE or values.get("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true":
+        raise ValueError("MCP needs BILLIONMAIL_OKWHIP_MCP_ENABLED=true, BILLIONMAIL_OKWHIP_MCP_MODE=remote-readonly and U1")
 
 
 def files(path, state):
