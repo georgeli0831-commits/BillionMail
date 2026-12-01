@@ -154,3 +154,22 @@ func TestCreateRunOverHTTPRechecksAdminBeforeCommit(t *testing.T) {
 		t.Fatal("a run was committed for a revoked admin")
 	}
 }
+
+// ③ D4 conditions sent by the browser reach the run scope: both fixture
+// companies have no recorded country, so none is in scope and both are
+// counted as unrecorded; an invalid D4 value is refused by the service.
+func TestCreateRunOverHTTPCarriesD4Conditions(t *testing.T) {
+	db, post := httpFixture(t)
+	liveAdmin = func(context.Context, int64) bool { return true }
+	ok, raw := post("/okwhip/customer-audit/runs/create", `{"kinds":["company"],"countries":["US"],"company_type_labels":["Pastry supply"],"products":["cream chargers"],"idempotency_key":"http-run-key-d4-0001"}`)
+	if !ok {
+		t.Fatalf("D4 create was rejected: %s", raw)
+	}
+	row, _ := db.GetOne(context.Background(), `SELECT total,scope->'recorded'->>'countries' AS countries,snapshot->'company'->>'recorded_unknown' AS unknown FROM okwhip_customer_audit_runs`)
+	if row["total"].Int() != 0 || row["countries"].String() != `["US"]` || row["unknown"].Int() != 2 {
+		t.Fatalf("D4 conditions not applied: %v", row.Map())
+	}
+	if ok, raw := post("/okwhip/customer-audit/runs/create", `{"kinds":["company"],"company_types":["not_a_type"],"idempotency_key":"http-run-key-d4-0002"}`); ok {
+		t.Fatalf("invalid company type accepted: %s", raw)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	v1 "billionmail-core/api/okwhip_customer_audit/v1"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/customeraudit"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
 	"billionmail-core/internal/service/okwhip/sso"
 	"context"
 	"errors"
@@ -102,7 +103,9 @@ func (c *ControllerV1) RunCreate(ctx context.Context, req *v1.RunCreateReq) (*v1
 		return res, nil
 	}
 	run, err := store().CreateRun(ctx, actor, customeraudit.Scope{Kinds: req.Kinds, StrategyID: req.StrategyID, ImportBatchID: req.ImportBatchID,
-		CompanyStatus: req.CompanyStatus, GroupID: req.GroupID, CreatedFrom: req.CreatedFrom, CreatedTo: req.CreatedTo}, req.IdempotencyKey)
+		CompanyStatus: req.CompanyStatus, GroupID: req.GroupID, CreatedFrom: req.CreatedFrom, CreatedTo: req.CreatedTo,
+		Recorded: &sourcingsearch.RecordedFilters{Countries: req.Countries, States: req.States, CompanyTypes: req.CompanyTypes, CompanyTypeLabels: req.CompanyTypeLabels,
+			Industries: req.Industries, SizeBands: req.SizeBands, Products: req.Products, HSCodes: req.HSCodes}}, req.IdempotencyKey)
 	if err != nil {
 		res.SetError(publicError(err))
 		return res, nil

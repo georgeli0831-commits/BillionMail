@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
+
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
@@ -33,6 +36,11 @@ type Scope struct {
 	GroupID       int64    `json:"group_id,omitempty"`
 	CreatedFrom   int64    `json:"created_from,omitempty"`
 	CreatedTo     int64    `json:"created_to,omitempty"`
+	// Recorded reuses the D4 conditions on a company's own recorded fields
+	// (country, state, company type code or manual label, industry, size band,
+	// purchase products, HS codes) with the search's own comparison. Only companies that match
+	// are in scope; a missing field is not a match and is counted, not added.
+	Recorded *sourcingsearch.RecordedFilters `json:"recorded,omitempty"`
 	// ImportMembers is set by the server when the multi-source import table
 	// exists: a batch then also matches companies linked through it.
 	ImportMembers bool `json:"import_members,omitempty"`
@@ -60,6 +68,17 @@ func (s Scope) normalized() (Scope, error) {
 	if s.CompanyStatus != "" && !oneOf(s.CompanyStatus, "candidate", "review", "excluded", "approved") {
 		return Scope{}, ErrInvalid
 	}
+	if s.Recorded != nil {
+		r := *s.Recorded
+		if !validRecorded(r) {
+			return Scope{}, ErrInvalid
+		}
+		if r.Empty() {
+			s.Recorded = nil
+		} else {
+			s.Recorded = &r
+		}
+	}
 	s.Kinds = kinds
 	s.ImportMembers = false // decided by the server, never by the request
 	return s, nil
@@ -67,7 +86,23 @@ func (s Scope) normalized() (Scope, error) {
 
 // Full reports whether the scope covers every kind with no filter.
 func (s Scope) Full() bool {
-	return len(s.Kinds) == len(AllKinds) && s.StrategyID == 0 && s.ImportBatchID == 0 && s.CompanyStatus == "" && s.GroupID == 0 && s.CreatedFrom == 0 && s.CreatedTo == 0
+	return len(s.Kinds) == len(AllKinds) && s.StrategyID == 0 && s.ImportBatchID == 0 && s.CompanyStatus == "" && s.GroupID == 0 && s.CreatedFrom == 0 && s.CreatedTo == 0 && s.Recorded == nil
+}
+
+// validRecorded applies the D4 strategy filter validation to the reused
+// fields, so the audit accepts exactly what a strategy accepts.
+func validRecorded(r sourcingsearch.RecordedFilters) bool {
+	nonNil := func(v []string) []string {
+		if v == nil {
+			return []string{}
+		}
+		return v
+	}
+	f := sourcing.Filters{SchemaVersion: 2, Website: "any", PublicEmail: "any", IncludeAll: []sourcing.Keyword{}, IncludeAny: []sourcing.Keyword{},
+		Exclude: []sourcing.Keyword{}, States: nonNil(r.States), SizeBands: nonNil(r.SizeBands), Countries: nonNil(r.Countries), CompanyTypes: nonNil(r.CompanyTypes),
+		CompanyTypeLabels: nonNil(r.CompanyTypeLabels), Industries: nonNil(r.Industries),
+		Purchase: sourcing.PurchaseFilters{Products: nonNil(r.Products), HSCodes: nonNil(r.HSCodes)}}
+	return sourcing.ValidateFilters(f) == nil
 }
 
 type kindDef struct {
@@ -139,7 +174,7 @@ func filter(kind string, s Scope) (where string, args []interface{}, applicable 
 		}
 		companyFilter("company_id")
 	case KindContact:
-		if s.StrategyID > 0 || s.ImportBatchID > 0 || s.CompanyStatus != "" {
+		if s.StrategyID > 0 || s.ImportBatchID > 0 || s.CompanyStatus != "" || s.Recorded != nil {
 			return "", nil, false
 		}
 		if s.GroupID > 0 {

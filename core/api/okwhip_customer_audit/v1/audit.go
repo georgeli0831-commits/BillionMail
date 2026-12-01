@@ -21,14 +21,23 @@ type RunCreateReq struct {
 	g.Meta `path:"/okwhip/customer-audit/runs/create" method:"post" tags:"客户数据审查" summary:"Create an audit run over a frozen snapshot"`
 	// Slices are bounded in the service; GF's max-length would measure the
 	// serialized string and reject valid lists such as ["company"].
-	Kinds          []string `json:"kinds"`
-	StrategyID     int64    `json:"strategy_id"`
-	ImportBatchID  int64    `json:"import_batch_id"`
-	CompanyStatus  string   `json:"company_status" v:"max-length:16"`
-	GroupID        int64    `json:"group_id"`
-	CreatedFrom    int64    `json:"created_from"`
-	CreatedTo      int64    `json:"created_to"`
-	IdempotencyKey string   `json:"idempotency_key" v:"required|max-length:80"`
+	Kinds         []string `json:"kinds"`
+	StrategyID    int64    `json:"strategy_id"`
+	ImportBatchID int64    `json:"import_batch_id"`
+	CompanyStatus string   `json:"company_status" v:"max-length:16"`
+	GroupID       int64    `json:"group_id"`
+	CreatedFrom   int64    `json:"created_from"`
+	CreatedTo     int64    `json:"created_to"`
+	// D4 recorded-field conditions, validated exactly like a strategy's.
+	Countries         []string `json:"countries"`
+	States            []string `json:"states"`
+	CompanyTypes      []string `json:"company_types"`
+	CompanyTypeLabels []string `json:"company_type_labels"`
+	Industries        []string `json:"industries"`
+	SizeBands         []string `json:"size_bands"`
+	Products          []string `json:"products"`
+	HSCodes           []string `json:"hs_codes"`
+	IdempotencyKey    string   `json:"idempotency_key" v:"required|max-length:80"`
 }
 type RunRes struct {
 	api_v1.StandardRes

@@ -28,7 +28,30 @@
 					<n-input-number v-model:value="importBatchId" :min="1" clearable placeholder="导入批次 ID" style="width: 160px" />
 					<n-select v-model:value="companyStatus" :options="companyStatuses" clearable placeholder="公司状态" style="width: 140px" />
 					<n-input-number v-model:value="groupId" :min="1" clearable placeholder="联系人分组 ID" style="width: 160px" />
+					<n-button :disabled="!strategyId" :loading="loadingStrategy" @click="copyStrategyFilters">带入该策略的 D4 筛选条件</n-button>
 				</n-space>
+				<template v-if="mode === 'filtered'">
+					<n-text strong>沿用 D4 筛选条件（按公司已记录字段比较，与策略搜索同一套规则）</n-text>
+					<div class="audit-d4-grid">
+						<n-form-item v-for="(label, key) in recordedFieldLabels" :key="key" :label="label" :show-feedback="false">
+							<n-select
+								v-if="key === 'company_types'"
+								v-model:value="recorded.company_types"
+								multiple
+								clearable
+								:options="companyTypeOptions.filter(item => FILTER_COMPANY_TYPES.includes(item.value))"
+							/>
+							<n-dynamic-tags v-else v-model:value="recorded[key]" :max="20" />
+						</n-form-item>
+					</div>
+					<n-text depth="3">
+						国家、州、行业、规模忽略大小写；标准企业类型与自定义企业类型（手动值）任一符合即可；采购产品按整词短语匹配。公司没有记录某个字段时不算符合，不会纳入，结果里会注明数量。这些条件只作用于候选公司及其线索、公司联系人、WhatsApp 身份；邮件联系人没有所属公司，会被跳过。
+					</n-text>
+					<n-alert type="warning" :show-icon="false">
+						未支持、不会沿用的 D4 条件：{{ unsupportedD4Labels.join('、') }}。它们需要读取证据或联系人，本审查不按它们筛选。
+						<template v-if="strategySkipped.length"><br />刚带入的策略设置了以下未支持条件，已忽略：{{ strategySkipped.join('、') }}。</template>
+					</n-alert>
+				</template>
 				<n-text depth="3">筛选条件不适用的类型会被跳过并在结果里注明，不会扩大范围。</n-text>
 				<n-space>
 					<n-button type="primary" :loading="running" :disabled="!canStart" @click="start">开始审查</n-button>
@@ -54,6 +77,9 @@
 			<n-alert v-if="run.error === 'snapshot_drift'" type="warning" class="mt-8px">
 				有 {{ run.drifted }} 条快照内记录在读取前被删除或已不在筛选范围内，未计入结果；如需覆盖它们，请新建审查。
 			</n-alert>
+			<n-text v-if="recordedUnknown" depth="3" class="mt-8px" tag="div">
+				{{ recordedUnknown }} 家公司因未记录所选 D4 字段而未纳入本次审查。
+			</n-text>
 			<n-space v-if="skippedKinds.length" class="mt-8px">
 				<n-text depth="3">已跳过：{{ skippedKinds.join('、') }}</n-text>
 			</n-space>
@@ -164,6 +190,7 @@ import {
 	type AuditFinding,
 	type AuditKind,
 	type AuditOverview,
+	type AuditRecordedFilters,
 	type AuditRun,
 } from '@/api/modules/customer-audit'
 import {
@@ -179,7 +206,14 @@ import {
 	defaultModelKey,
 	runStateLabels,
 	statusLabels,
+	recordedFieldLabels,
+	recordedFromStrategy,
+	recordedPayload,
+	unsupportedD4Labels,
 } from './labels'
+import { getStrategy } from '@/api/modules/sourcing'
+import { FILTER_COMPANY_TYPES } from '@/types/sourcing-schema'
+import { companyTypeOptions } from '../sourcing/state'
 
 const message = useMessage()
 const overview = ref<AuditOverview | null>(null)
@@ -190,6 +224,33 @@ const strategyId = ref<number | null>(null)
 const importBatchId = ref<number | null>(null)
 const companyStatus = ref<string | null>(null)
 const groupId = ref<number | null>(null)
+const recorded = reactive<Required<AuditRecordedFilters>>({
+	countries: [],
+	states: [],
+	company_types: [],
+	company_type_labels: [],
+	industries: [],
+	size_bands: [],
+	products: [],
+	hs_codes: [],
+})
+const strategySkipped = ref<string[]>([])
+const loadingStrategy = ref(false)
+const copyStrategyFilters = async () => {
+	if (!strategyId.value) return
+	loadingStrategy.value = true
+	try {
+		const strategy = await getStrategy(strategyId.value)
+		const copied = recordedFromStrategy(strategy.config.filters)
+		for (const key of Object.keys(recorded) as (keyof AuditRecordedFilters)[]) recorded[key] = copied.recorded[key] || []
+		strategySkipped.value = copied.skipped
+		message.success('已带入策略的 D4 条件')
+	} catch (e: any) {
+		message.error(e?.message || '读取策略失败')
+	} finally {
+		loadingStrategy.value = false
+	}
+}
 const run = ref<AuditRun | null>(null)
 const running = ref(false)
 const cleaning = ref(false)
@@ -235,6 +296,9 @@ watch(
 	{ immediate: true }
 )
 const canStart = computed(() => !running.value && (mode.value === 'full' || kinds.value.length > 0))
+const recordedUnknown = computed(() =>
+	Math.max(0, ...Object.values(run.value?.snapshot || {}).map(item => item.recorded_unknown || 0))
+)
 const skippedKinds = computed(() =>
 	Object.entries(run.value?.snapshot || {})
 		.filter(([, s]) => !s.applicable)
@@ -294,6 +358,7 @@ const start = async () => {
 					import_batch_id: importBatchId.value || undefined,
 					company_status: companyStatus.value || undefined,
 					group_id: groupId.value || undefined,
+					...recordedPayload(recorded),
 			  }
 	try {
 		run.value = await createAuditRun(scope, newKey('run'))
@@ -433,6 +498,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.audit-d4-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 8px 16px;
+}
 .cited td {
 	background: var(--color-fill-2, rgba(32, 128, 240, 0.06));
 }

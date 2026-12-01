@@ -1,5 +1,6 @@
 // Plain-language labels and helpers for the customer data audit page.
-import type { AuditAIBudget, AuditFinding, AuditImportSource, AuditKind, AuditRun } from '@/api/modules/customer-audit'
+import type { AuditAIBudget, AuditFinding, AuditImportSource, AuditKind, AuditRecordedFilters, AuditRun } from '@/api/modules/customer-audit'
+import type { SourcingFilters } from '@/types/sourcing'
 
 export const kindLabels: Record<AuditKind, string> = {
 	company: '候选公司',
@@ -126,3 +127,59 @@ export const budgetText = (b: AuditAIBudget) =>
 /** The saved choice when it is still enabled, else the first enabled model, else none. */
 export const defaultModelKey = (enabled: string[], saved: string | null) =>
 	saved && enabled.includes(saved) ? saved : enabled[0] ?? null
+
+// D4 conditions the audit scope reuses, and those it does not. The second
+// list is shown on the page so a filtered run never claims more than it does.
+export const recordedFieldLabels: Record<keyof AuditRecordedFilters, string> = {
+	countries: '国家 / 地区',
+	states: '州 / 省',
+	company_types: '企业类型',
+	company_type_labels: '自定义企业类型（手动值）',
+	industries: '行业',
+	size_bands: '企业规模',
+	products: '相关采购产品',
+	hs_codes: 'HS 编码',
+}
+export const unsupportedD4Labels = [
+	'关键词（必须全部包含 / 至少包含一项 / 排除）',
+	'网站有无',
+	'公开企业邮箱有无',
+	'最低证据完整度',
+	'采购日期区间',
+	'最少出货次数',
+]
+
+const cleanList = (values?: string[]) => (values || []).map(v => v.trim()).filter(Boolean)
+
+// Only non-empty lists are sent; an empty object means no D4 condition.
+export const recordedPayload = (f: AuditRecordedFilters): AuditRecordedFilters => {
+	const out: AuditRecordedFilters = {}
+	for (const key of Object.keys(recordedFieldLabels) as (keyof AuditRecordedFilters)[]) {
+		const list = cleanList(f[key])
+		if (list.length) out[key] = list
+	}
+	return out
+}
+
+// Copies a strategy's D4 filters: the reused ones, plus the names of the set
+// conditions that the audit cannot reuse and therefore did not copy.
+export const recordedFromStrategy = (filters: SourcingFilters) => {
+	const recorded = recordedPayload({
+		countries: filters.countries,
+		states: filters.states,
+		company_types: filters.company_types,
+		company_type_labels: filters.company_type_labels,
+		industries: filters.industries,
+		size_bands: filters.size_bands,
+		products: filters.purchase?.products,
+		hs_codes: filters.purchase?.hs_codes,
+	})
+	const skipped: string[] = []
+	if (filters.include_all?.length || filters.include_any?.length || filters.exclude?.length) skipped.push(unsupportedD4Labels[0])
+	if (filters.website && filters.website !== 'any') skipped.push(unsupportedD4Labels[1])
+	if (filters.public_email && filters.public_email !== 'any') skipped.push(unsupportedD4Labels[2])
+	if (filters.min_evidence_completeness > 0) skipped.push(unsupportedD4Labels[3])
+	if (filters.purchase?.from || filters.purchase?.to) skipped.push(unsupportedD4Labels[4])
+	if (filters.purchase?.min_shipments > 0) skipped.push(unsupportedD4Labels[5])
+	return { recorded, skipped }
+}

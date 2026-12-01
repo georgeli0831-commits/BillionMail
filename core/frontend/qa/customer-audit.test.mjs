@@ -99,3 +99,34 @@ test('AI model defaults to an enabled choice and the page links to model setting
 	assert.ok(source.includes('<router-link to="/settings/ai-model">模型设置</router-link>'))
 	assert.ok(source.includes('defaultModelKey('))
 })
+
+test('the filtered scope reuses D4 recorded-field filters and names the unsupported ones', async () => {
+	const labels = await moduleAt('outreach/audit/labels.ts', {})
+	const strategy = {
+		schema_version: 2,
+		include_all: [{ term: 'cream', match: 'exact' }],
+		include_any: [],
+		exclude: [],
+		countries: ['US'],
+		states: [],
+		company_types: ['bakery'],
+		company_type_labels: ['Pastry supply'],
+		industries: ['Food service'],
+		size_bands: [],
+		purchase: { from: '2026-01-01', to: '', products: ['cream chargers'], hs_codes: [], min_shipments: 0 },
+		website: 'required',
+		public_email: 'any',
+		min_evidence_completeness: 0,
+	}
+	const { recorded, skipped } = labels.recordedFromStrategy(strategy)
+	assert.deepEqual(
+		{ ...recorded },
+		{ countries: ['US'], company_types: ['bakery'], company_type_labels: ['Pastry supply'], industries: ['Food service'], products: ['cream chargers'] }
+	)
+	assert.deepEqual([...skipped], [labels.unsupportedD4Labels[0], labels.unsupportedD4Labels[1], labels.unsupportedD4Labels[4]])
+	assert.deepEqual({ ...labels.recordedPayload({ countries: [' ', 'CA '], products: [] }) }, { countries: ['CA'] })
+	// The page shows the unsupported list and sends the D4 fields.
+	const page = await fs.readFile(fileURLToPath(new URL('../src/views/outreach/audit/index.vue', import.meta.url)), 'utf8')
+	assert.match(page, /未支持、不会沿用的 D4 条件/)
+	assert.match(page, /\.\.\.recordedPayload\(recorded\)/)
+})

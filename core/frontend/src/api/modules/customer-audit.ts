@@ -9,9 +9,23 @@ export interface KindSnapshot {
 	total: number
 	applicable: boolean
 	skipped_reason?: string
+	recorded_unknown?: number
 }
 
-export interface AuditScope {
+// D4 conditions on a company's own recorded fields, compared server side
+// exactly as the strategy search compares them.
+export interface AuditRecordedFilters {
+	countries?: string[]
+	states?: string[]
+	company_types?: string[]
+	company_type_labels?: string[]
+	industries?: string[]
+	size_bands?: string[]
+	products?: string[]
+	hs_codes?: string[]
+}
+
+export interface AuditScope extends AuditRecordedFilters {
 	kinds: AuditKind[]
 	strategy_id?: number
 	import_batch_id?: number

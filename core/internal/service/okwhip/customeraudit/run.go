@@ -51,6 +51,9 @@ type kindSnapshot struct {
 	Total         int64  `json:"total"`
 	Applicable    bool   `json:"applicable"`
 	SkippedReason string `json:"skipped_reason,omitempty"`
+	// RecordedUnknown counts companies left out of a D4-filtered scope only
+	// because a compared field is not recorded (never silently included).
+	RecordedUnknown int64 `json:"recorded_unknown,omitempty"`
 }
 
 type runCursor struct {
@@ -145,6 +148,13 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 		} else if busy.Int() > 0 {
 			return ErrBusy
 		}
+		var recordedIDs []int64
+		var recordedUnknown int64
+		if scope.Recorded != nil {
+			if recordedIDs, recordedUnknown, err = recordedCompanies(tx, scope.Recorded); err != nil {
+				return err
+			}
+		}
 		snapshot, total := map[string]kindSnapshot{}, int64(0)
 		for _, kind := range scope.Kinds {
 			_, _, ok := filter(kind, scope)
@@ -181,6 +191,11 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 				continue
 			}
 			where, args, _ := filter(kind, scope)
+			if scope.Recorded != nil {
+				where += " AND " + recordedColumn(kind) + "=ANY(CAST(? AS bigint[]))"
+				args = append(args, idArray(recordedIDs))
+				snap.RecordedUnknown = recordedUnknown
+			}
 			result, err := tx.Exec(`INSERT INTO okwhip_customer_audit_scope(run_id,kind,entity_id) SELECT ?,?,id FROM `+kindDefs[kind].table+` WHERE id<=? AND `+where,
 				append([]interface{}{runID, kind, snap.MaxID}, args...)...)
 			if err != nil {
@@ -329,9 +344,13 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 		}
 		where, args, _ := filter(kind, run.Scope)
 		def := kindDefs[kind]
+		recordedCol := ""
+		if run.Scope.Recorded != nil && kind != KindCompany {
+			recordedCol = `(SELECT oc.data FROM okwhip_sourcing_companies oc WHERE oc.id=t.company_id) AS recorded_company, `
+		}
 		// Walk the frozen ids. A row deleted or moved out of scope since the
 		// snapshot is counted as drifted, never as scanned data.
-		rows, err := tx.GetAll(`SELECT s.entity_id AS scope_id, `+def.columns+`, (t.id IS NOT NULL AND (`+where+`)) AS in_scope,
+		rows, err := tx.GetAll(`SELECT s.entity_id AS scope_id, `+recordedCol+def.columns+`, (t.id IS NOT NULL AND (`+where+`)) AS in_scope,
  EXISTS(SELECT 1 FROM okwhip_customer_audit_archive a WHERE a.kind=? AND a.entity_id=s.entity_id AND a.active) AS archived
  FROM okwhip_customer_audit_scope s LEFT JOIN `+def.table+` t ON t.id=s.entity_id WHERE s.run_id=? AND s.kind=? AND s.entity_id>? ORDER BY s.entity_id LIMIT ?`,
 			append(append([]interface{}{}, args...), kind, run.ID, kind, cursor.LastID, scanBatch)...)
@@ -345,7 +364,7 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 		for _, row := range rows {
 			cursor.LastID = row["scope_id"].Int64()
 			run.Processed++
-			if !row["in_scope"].Bool() {
+			if !row["in_scope"].Bool() || run.Scope.Recorded != nil && !recordedStillMatches(kind, row, run.Scope.Recorded) {
 				run.Drifted++
 				continue
 			}
