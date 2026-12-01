@@ -28,6 +28,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Build the PR head itself so the revision label names real content.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -57,7 +59,11 @@ jobs:
           go build -trimpath -ldflags="-s -w" -o billionmail-amd64 main.go
           file billionmail-amd64 | grep -q 'x86-64'
 
-      - name: Image (unchanged Dockerfile, linux/amd64)
+      - uses: docker/setup-buildx-action@v3
+
+      - name: OCI image (unchanged Dockerfile, linux/amd64, release labels)
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           # Context as in docs/okwhip/BM4-VALIDATION.md: the helper files the
           # Dockerfile names, plus the binary and the five core asset trees.
@@ -67,25 +73,68 @@ jobs:
             Dockerfiles/core/supervisord.conf Dockerfiles/core/fail2ban.conf "$ctx/"
           cp core/billionmail-amd64 "$ctx/core/"
           cp -R core/manifest core/languages core/public core/resource core/template "$ctx/core/"
+          # Labels the production validator requires (validate.py), set here
+          # so the original Dockerfile stays unchanged. One amd64 manifest,
+          # no attestation manifests in the index.
           docker buildx build --platform linux/amd64 --build-arg TARGETARCH=amd64 \
             -f Dockerfiles/core/Dockerfile \
-            -t "okwhip-core:${GITHUB_SHA}" --load "$ctx"
-          # The runner's default docker driver cannot export a tar directly.
-          docker save -o okwhip-core-amd64.tar "okwhip-core:${GITHUB_SHA}"
-          sha256sum okwhip-core-amd64.tar > okwhip-core-amd64.tar.sha256
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.okwhip.local-ai.profile=local-ai-v1" \
+            --label "org.okwhip.core.trusted-proxy=v1" \
+            --provenance=false --sbom=false \
+            --output "type=oci,dest=okwhip-core-amd64.oci.tar" "$ctx"
+          mkdir oci && tar -xf okwhip-core-amd64.oci.tar -C oci
+          test "$(jq '.manifests | length' oci/index.json)" = 1
+          manifest=$(jq -r '.manifests[0].digest' oci/index.json)
+          blob() { echo "oci/blobs/sha256/${1#sha256:}"; }
+          test "sha256:$(sha256sum "$(blob "$manifest")" | cut -d' ' -f1)" = "$manifest"
+          config=$(jq -r '.config.digest' "$(blob "$manifest")")
+          jq -e --arg rev "$REVISION" '.os == "linux" and .architecture == "amd64"
+            and .config.Labels["org.opencontainers.image.revision"] == $rev
+            and .config.Labels["org.okwhip.local-ai.profile"] == "local-ai-v1"
+            and .config.Labels["org.okwhip.core.trusted-proxy"] == "v1"' "$(blob "$config")"
+          echo "MANIFEST_DIGEST=$manifest" >> "$GITHUB_ENV"
+          echo "CONFIG_DIGEST=$config" >> "$GITHUB_ENV"
+          echo "REVISION=$REVISION" >> "$GITHUB_ENV"
+
+      - name: Load acceptance through a throwaway local registry
+        run: |
+          # The artifact itself is copied with its digests preserved, then
+          # pulled by digest, so RepoDigests must equal repo@<manifest digest>.
+          docker run -d --rm --name ci-registry -p 127.0.0.1:5000:5000 registry:2.8.3
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 1; done
+          skopeo copy --preserve-digests --dest-tls-verify=false \
+            oci-archive:okwhip-core-amd64.oci.tar "docker://127.0.0.1:5000/okwhip-core:$REVISION"
+          ref="127.0.0.1:5000/okwhip-core@$MANIFEST_DIGEST"
+          docker pull "$ref"
+          docker image inspect "$ref" > inspect.json
+          jq -e --arg ref "$ref" --arg rev "$REVISION" '.[0] | .Os == "linux" and .Architecture == "amd64"
+            and (.RepoDigests | index($ref) != null)
+            and .Config.Labels["org.opencontainers.image.revision"] == $rev
+            and .Config.Labels["org.okwhip.local-ai.profile"] == "local-ai-v1"
+            and .Config.Labels["org.okwhip.core.trusted-proxy"] == "v1"' inspect.json
+          docker run --rm --entrypoint /bin/sh "$ref" -c \
+            'test -x /opt/billionmail/core/billionmail && test -f /opt/billionmail/core/public/dist/index.html'
+          docker stop ci-registry
+
+      - name: Hashes and receipt
+        run: |
+          sha256sum okwhip-core-amd64.oci.tar > okwhip-core-amd64.oci.tar.sha256
           (cd core && sha256sum billionmail-amd64) > billionmail-amd64.sha256
           (cd core/public/dist && find . -type f -print0 | sort -z | xargs -0 sha256sum) > frontend-dist.sha256
-          printf '{"source_sha":"%s","ref":"%s","run_id":"%s","image_tag":"okwhip-core:%s","admin_return_url":"%s"}\n' \
-            "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$BILLIONMAIL_ADMIN_RETURN_URL" > build-receipt.json
+          jq -n --arg rev "$REVISION" --arg ref "$GITHUB_REF" --arg run "$GITHUB_RUN_ID" \
+            --arg manifest "$MANIFEST_DIGEST" --arg config "$CONFIG_DIGEST" --arg url "$BILLIONMAIL_ADMIN_RETURN_URL" \
+            '{source_sha:$rev, ref:$ref, run_id:$run, platform:"linux/amd64", manifest_digest:$manifest,
+              config_digest:$config, admin_return_url:$url}' > build-receipt.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: okwhip-core-amd64-${{ github.sha }}
+          name: okwhip-core-amd64-${{ env.REVISION }}
           retention-days: 14
           if-no-files-found: error
           path: |
-            okwhip-core-amd64.tar
-            okwhip-core-amd64.tar.sha256
+            okwhip-core-amd64.oci.tar
+            okwhip-core-amd64.oci.tar.sha256
             billionmail-amd64.sha256
             frontend-dist.sha256
             build-receipt.json
