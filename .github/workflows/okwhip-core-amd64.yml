@@ -61,8 +61,9 @@ jobs:
         run: |
           docker buildx build --platform linux/amd64 --build-arg TARGETARCH=amd64 \
             -f Dockerfiles/core/Dockerfile \
-            -t "okwhip-core:${GITHUB_SHA}" \
-            --output "type=docker,dest=okwhip-core-amd64.tar" .
+            -t "okwhip-core:${GITHUB_SHA}" --load .
+          # The runner's default docker driver cannot export a tar directly.
+          docker save -o okwhip-core-amd64.tar "okwhip-core:${GITHUB_SHA}"
           sha256sum okwhip-core-amd64.tar > okwhip-core-amd64.tar.sha256
           (cd core && sha256sum billionmail-amd64) > billionmail-amd64.sha256
           (cd core/public/dist && find . -type f -print0 | sort -z | xargs -0 sha256sum) > frontend-dist.sha256
