@@ -74,6 +74,8 @@ def envelope(raw):
     if type(data) is not dict or data.get("version") != 1 or type(data.get("version")) is not int:
         raise Refused()
     operation = data.get("operation")
+    if type(operation) is not str:
+        raise Refused()
     keys = {"version", "operation", "authorization"} | ({"tool", "arguments"} if operation == "call" else set())
     if operation not in PATHS or set(data) != keys:
         raise Refused()

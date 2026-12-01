@@ -158,17 +158,17 @@ class StateTests(Fixture):
         self.addCleanup(setattr, profile, "MCP_GROUP", original)
         directory = self.socket_dir
         os.chown(directory, 0, group.gr_gid)
-        os.chmod(directory, 0o2770)
+        os.chmod(directory, 0o2750)
         validate.mcp_socket_dir(directory)
         validate.mcp_socket_dir()  # the patched default
-        for owner, gid, mode in ((0, group.gr_gid, 0o770), (0, group.gr_gid, 0o2775), (0, 0, 0o2770), (1234, group.gr_gid, 0o2770), (0, group.gr_gid, 0o3770)):
+        for owner, gid, mode in ((0, group.gr_gid, 0o750), (0, group.gr_gid, 0o2770), (0, group.gr_gid, 0o2755), (0, 0, 0o2750), (1234, group.gr_gid, 0o2750), (0, group.gr_gid, 0o3750)):
             with self.subTest(owner=owner, gid=gid, mode=oct(mode)):
                 os.chown(directory, owner, gid)
                 os.chmod(directory, mode)
                 with self.assertRaises(ValueError):
                     validate.mcp_socket_dir(directory)
         os.chown(directory, 0, group.gr_gid)
-        os.chmod(directory, 0o2770)
+        os.chmod(directory, 0o2750)
         link = self.root / "linked"
         link.symlink_to(directory)
         with self.assertRaises(ValueError):
@@ -408,7 +408,7 @@ class EntryTests(unittest.TestCase):
 
     def test_host_files_for_mcp(self):
         tmpfiles = (REPO / "deploy/production/mcp/okwhip-mcp.tmpfiles.conf").read_text().split("\n")
-        self.assertIn("d /run/okwhip-mcp 2770 root okwhip-mcp - -", tmpfiles)
+        self.assertIn("d /run/okwhip-mcp 2750 root okwhip-mcp - -", tmpfiles)
         sshd = (REPO / "deploy/production/mcp/okwhip-mcp.sshd.conf").read_text()
         for line in ("Match User okwhip-mcp", "AuthenticationMethods publickey", "PermitTTY no", "AllowTcpForwarding no",
                      "X11Forwarding no", "AllowAgentForwarding no", "PermitTunnel no", "PermitUserRC no", "AllowStreamLocalForwarding no"):

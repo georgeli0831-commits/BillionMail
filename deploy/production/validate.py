@@ -272,7 +272,7 @@ def origin_handshake(state_dir, host):
 
 
 def mcp_socket_dir(directory=None):
-    """Host directory for the remote MCP socket: root-owned, setgid 2770,
+    """Host directory for the remote MCP socket: root-owned, setgid 2750,
     group okwhip-mcp, a real directory (tmpfiles recreates it at boot)."""
     import grp
     path = Path(directory or profile.MCP_SOCKET_DIR)
@@ -281,8 +281,8 @@ def mcp_socket_dir(directory=None):
         group = grp.getgrnam(profile.MCP_GROUP).gr_gid
     except (OSError, KeyError):
         fail("MCP socket directory or okwhip-mcp group missing; install the reviewed tmpfiles entry first")
-    if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != 0 or meta.st_gid != group or group == 0 or stat.S_IMODE(meta.st_mode) != 0o2770:
-        fail("MCP socket directory must be a real root:okwhip-mcp 2770 directory")
+    if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != 0 or meta.st_gid != group or group == 0 or stat.S_IMODE(meta.st_mode) != 0o2750:
+        fail("MCP socket directory must be a real root:okwhip-mcp 2750 directory")
 
 
 def sso_files(values, state_dir):

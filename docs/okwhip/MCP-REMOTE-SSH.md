@@ -41,7 +41,7 @@ host nft、guard、域名、Tunnel、Access 都不变；没有公网 agent 路�
 
 - runtime.env：`BILLIONMAIL_OKWHIP_MCP_ENABLED=true`、`BILLIONMAIL_OKWHIP_MCP_MODE=remote-readonly`、`BILLIONMAIL_OKWHIP_U1_ENABLED=true`。缺任何一项，或只设一部分，launcher 和 core_entry 都拒绝；不设则为关闭。
 - compose：core 多一个可写 bind，`/run/okwhip-mcp`，`create_host_path: false`。validate 拒绝任何其他可写 bind，也拒绝把这个目录挂给别的服务。
-- launcher 每次都校验宿主目录：真实目录、root:okwhip-mcp、2770。所以本版本上线前必须先装好 tmpfiles（即使 MCP 关闭）。
+- launcher 每次都校验宿主目录：真实目录、root:okwhip-mcp、2750（组只有 rx，不能删除或替换 socket）。所以本版本上线前必须先装好 tmpfiles（即使 MCP 关闭）。
 - Go 启动时再校验一次：目录归属和权限；只删除自己留下的旧 socket；新建 socket 必须是 0660，并通过 setgid 继承组（不需要 CAP_CHOWN）。
 
 ## 宿主文件（`deploy/production/mcp/`）

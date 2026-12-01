@@ -35,8 +35,8 @@ try:
             raise ValueError("production MCP never opens a TCP port")
         socket_dir = Path("/run/okwhip-mcp")
         meta = socket_dir.lstat()
-        if socket_dir.is_symlink() or not socket_dir.is_dir() or meta.st_uid != 0 or meta.st_gid == 0 or (meta.st_mode & 0o7777) != 0o2770:
-            raise ValueError("MCP socket directory must be root-owned setgid 2770 with the okwhip-mcp group")
+        if socket_dir.is_symlink() or not socket_dir.is_dir() or meta.st_uid != 0 or meta.st_gid == 0 or (meta.st_mode & 0o7777) != 0o2750:
+            raise ValueError("MCP socket directory must be root-owned setgid 2750 with the okwhip-mcp group")
     if not os.getenv("BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS") or not os.getenv("BILLIONMAIL_OKWHIP_PUBLIC_URL", "").startswith("https://"):
         raise ValueError("exact HTTPS console origin and connector trust required")
     ready = guard("core")

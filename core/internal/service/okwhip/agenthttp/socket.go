@@ -18,9 +18,10 @@ import (
 //
 // In the production profile the agent API listens only on a Unix socket in a
 // host directory mounted into core. The directory is root-owned, setgid and
-// group-shared with the unprivileged okwhip-mcp SSH user; nothing else can
-// connect. The SSH forced-command relay builds every request itself and
-// states the client fixed by the authorized key line. Each request must name
+// readable by the okwhip-mcp group (2750): the SSH user can connect to the
+// socket (0660) but cannot create, remove or replace anything in it. The SSH
+// forced-command relay builds every request itself and states the client
+// fixed by the authorized key line. Each request must name
 // a remote client, carry a token of that same client holding only read-only
 // scopes and issued for at most seven days.
 
@@ -33,7 +34,7 @@ const (
 // socketPath is replaced only by tests.
 var socketPath = SocketDir + "/agent.sock"
 
-var errSocket = errors.New("remote MCP socket directory must be a root-owned 2770 directory with a non-root group")
+var errSocket = errors.New("remote MCP socket directory must be a root-owned setgid 2750 directory with a non-root group")
 
 func ownership(info fs.FileInfo) (uid, gid uint32, ok bool) {
 	stat, ok := info.Sys().(*syscall.Stat_t)
@@ -52,7 +53,7 @@ func listenSocket(path string) (net.Listener, error) {
 		return nil, errSocket
 	}
 	dir, err := os.Lstat(dirPath)
-	if err != nil || !dir.IsDir() || dir.Mode()&fs.ModeSymlink != 0 || dir.Mode()&(fs.ModePerm|fs.ModeSetgid|fs.ModeSetuid|fs.ModeSticky) != fs.ModeSetgid|0o770 {
+	if err != nil || !dir.IsDir() || dir.Mode()&fs.ModeSymlink != 0 || dir.Mode()&(fs.ModePerm|fs.ModeSetgid|fs.ModeSetuid|fs.ModeSticky) != fs.ModeSetgid|0o750 {
 		return nil, errSocket
 	}
 	uid, gid, ok := ownership(dir)

@@ -22,7 +22,7 @@ var readOnlyBasics = []string{"suppression_check", "get_task_overview", "get_api
 
 const testGroup = 4242
 
-// socketDir builds the production directory shape: root-owned, setgid 2770,
+// socketDir builds the production directory shape: root-owned, setgid 2750,
 // non-root group. Ownership changes need root, as on the host.
 func socketDir(t *testing.T) string {
 	t.Helper()
@@ -36,7 +36,7 @@ func socketDir(t *testing.T) string {
 	if err := os.Chown(dir, 0, testGroup); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, os.ModeSetgid|0o770); err != nil {
+	if err := os.Chmod(dir, os.ModeSetgid|0o750); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -55,6 +55,25 @@ func TestListenSocketShape(t *testing.T) {
 	_, gid, _ := ownership(info)
 	if info.Mode().Type() != os.ModeSocket || info.Mode().Perm() != 0o660 || gid != testGroup {
 		t.Fatalf("socket must be 0660 with the inherited group: %v gid=%d", info.Mode(), gid)
+	}
+	// The unprivileged SSH user (group member, not owner) can connect but can
+	// neither remove the socket nor create an entry beside it.
+	for parent := filepath.Dir(dir); parent != "/" && strings.HasPrefix(parent, os.TempDir()); parent = filepath.Dir(parent) {
+		_ = os.Chmod(parent, 0o711)
+	}
+	probe := exec.Command("/usr/bin/python3", "-I", "-c", `import os, socket, sys
+p = sys.argv[1]
+s = socket.socket(socket.AF_UNIX); s.connect(p); s.close()
+for attempt in (lambda: os.unlink(p), lambda: open(os.path.join(os.path.dirname(p), "planted"), "w")):
+    try:
+        attempt()
+    except PermissionError:
+        continue
+    sys.exit("unprivileged user changed the socket directory")
+print("ok")`, path)
+	probe.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: testGroup}}
+	if out, err := probe.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "ok" {
+		t.Fatalf("group member access is not connect-only: %v %s", err, out)
 	}
 	_ = listener.Close()
 	// A stale socket left by a crash is replaced.
@@ -91,7 +110,7 @@ func TestListenSocketShape(t *testing.T) {
 		return path
 	})
 	_ = os.Remove(path)
-	for name, mode := range map[string]os.FileMode{"no setgid": 0o770, "world readable": os.ModeSetgid | 0o775, "group write missing": os.ModeSetgid | 0o750, "sticky": os.ModeSetgid | os.ModeSticky | 0o770} {
+	for name, mode := range map[string]os.FileMode{"no setgid": 0o750, "world readable": os.ModeSetgid | 0o755, "group writable": os.ModeSetgid | 0o770, "group read missing": os.ModeSetgid | 0o710, "sticky": os.ModeSetgid | os.ModeSticky | 0o750} {
 		refuse(name, func() string {
 			if err := os.Chmod(dir, mode); err != nil {
 				t.Fatal(err)
@@ -99,25 +118,25 @@ func TestListenSocketShape(t *testing.T) {
 			return path
 		})
 	}
-	_ = os.Chmod(dir, os.ModeSetgid|0o770)
+	_ = os.Chmod(dir, os.ModeSetgid|0o750)
 	refuse("root group", func() string {
 		if err := os.Chown(dir, 0, 0); err != nil {
 			t.Fatal(err)
 		}
-		_ = os.Chmod(dir, os.ModeSetgid|0o770)
+		_ = os.Chmod(dir, os.ModeSetgid|0o750)
 		return path
 	})
 	_ = os.Chown(dir, 0, testGroup)
-	_ = os.Chmod(dir, os.ModeSetgid|0o770)
+	_ = os.Chmod(dir, os.ModeSetgid|0o750)
 	refuse("foreign owner", func() string {
 		if err := os.Chown(dir, 1234, testGroup); err != nil {
 			t.Fatal(err)
 		}
-		_ = os.Chmod(dir, os.ModeSetgid|0o770)
+		_ = os.Chmod(dir, os.ModeSetgid|0o750)
 		return path
 	})
 	_ = os.Chown(dir, 0, testGroup)
-	_ = os.Chmod(dir, os.ModeSetgid|0o770)
+	_ = os.Chmod(dir, os.ModeSetgid|0o750)
 	refuse("symlinked directory", func() string {
 		link := filepath.Join(filepath.Dir(dir), "linked")
 		if err := os.Symlink(dir, link); err != nil {

@@ -128,6 +128,8 @@ class RelayTest(unittest.TestCase):
             {"version": 1, "operation": "catalog", "authorization": TOKEN, "headers": {"Host": "x"}},
             {"version": 1, "operation": "catalog", "authorization": TOKEN, "url": "http://evil"},
             {"version": 1, "operation": "delete", "authorization": TOKEN},
+            {"version": 1, "operation": {}, "authorization": TOKEN}, {"version": 1, "operation": [], "authorization": TOKEN},
+            {"version": 1, "operation": None, "authorization": TOKEN}, {"version": 1, "operation": 1, "authorization": TOKEN},
             {"version": 1, "operation": "catalog", "authorization": "Basic abc"},
             {"version": 1, "operation": "catalog", "authorization": TOKEN + "\r\nX-Okwhip-Remote-Client: codex-remote"},
             {**call, "tool": "Bad-Tool"}, {**call, "tool": "a" * 65}, {**call, "arguments": []}, {**call, "arguments": "x"},
