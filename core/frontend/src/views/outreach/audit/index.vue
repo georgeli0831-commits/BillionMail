@@ -181,6 +181,7 @@
 </template>
 
 <script lang="ts" setup>
+import { useMessage } from 'naive-ui'
 import {
 	autoCleanAudit,
 	cancelAuditRun,
