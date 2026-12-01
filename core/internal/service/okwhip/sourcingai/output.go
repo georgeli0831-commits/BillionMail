@@ -20,6 +20,9 @@ type modelOutput struct {
 	Findings []modelFinding `json:"findings"`
 }
 
+var companyTypeValues = []string{"importer", "distributor_wholesale", "foodservice_supplier", "bakery", "cafe", "restaurant_group", "dairy_dessert", "other_food", "unknown"}
+var entityRoleValues = []string{"buyer", "forwarder", "broker", "unknown"}
+
 func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
 	return validateOutputForTarget(raw, pages, "", "")
 }
@@ -72,10 +75,10 @@ func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domai
 		if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
 			return nil, ErrInvalid
 		}
-		if item.Field == "company_type" && !includes([]string{"importer", "distributor_wholesale", "foodservice_supplier", "bakery", "cafe", "restaurant_group", "dairy_dessert", "other_food", "unknown"}, item.Value) {
+		if item.Field == "company_type" && !includes(companyTypeValues, item.Value) {
 			return nil, ErrInvalid
 		}
-		if item.Field == "entity_role" && !includes([]string{"buyer", "forwarder", "broker", "unknown"}, item.Value) {
+		if item.Field == "entity_role" && !includes(entityRoleValues, item.Value) {
 			return nil, ErrInvalid
 		}
 		if item.Field == "email" && item.Label != "fact" {

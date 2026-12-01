@@ -80,3 +80,31 @@ func TestRepeatedPagesKeepOneFindingPerField(t *testing.T) {
 		}
 	}
 }
+
+func TestResearchPromptPublishesTheValidatedClassificationContract(t *testing.T) {
+	page := sourcingweb.Page{SourceURL: "https://example.com/", Text: "We distribute supplies to cafes.", RetrievedAt: 100}
+	request := modelPrompt("Example", []sourcingweb.Page{page}, 4096)
+	instructions := request.Messages[0].Content
+	for _, item := range []struct{ field, value string }{
+		{"company_type", "importer"}, {"company_type", "distributor_wholesale"},
+		{"company_type", "foodservice_supplier"}, {"company_type", "bakery"},
+		{"company_type", "cafe"}, {"company_type", "restaurant_group"},
+		{"company_type", "dairy_dessert"}, {"company_type", "other_food"},
+		{"entity_role", "buyer"}, {"entity_role", "forwarder"}, {"entity_role", "broker"},
+	} {
+		if !strings.Contains(instructions, item.value) {
+			t.Fatal("model cannot see a valid coded classification", item)
+		}
+		finding := modelFinding{Field: item.field, Value: item.value, Label: "inference", Quote: page.Text, SourceURL: page.SourceURL}
+		if _, err := validateOutput(outputJSON(finding), []sourcingweb.Page{page}); err != nil {
+			t.Fatal("published classification contract and validator differ", item, err)
+		}
+	}
+	if !strings.Contains(instructions, "food_fit_reason and purchase_signal_reason use label inference") || !strings.Contains(instructions, "at most one finding per field") {
+		t.Fatal("label and cardinality contract missing")
+	}
+	invalid := modelFinding{Field: "company_type", Value: "wholesale distributor", Label: "inference", Quote: page.Text, SourceURL: page.SourceURL}
+	if _, err := validateOutput(outputJSON(invalid), []sourcingweb.Page{page}); err == nil {
+		t.Fatal("natural-language category was silently accepted")
+	}
+}
