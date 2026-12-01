@@ -33,3 +33,9 @@ GF 文件 session 只在请求结束时把该请求的副本整体写回，所�
 `UM_TEST_POSTGRES=true BM1_TEST_REDIS=true go test ./internal/controller/rbac/ -run TestWorkspace`（PG 25439、Redis 26389）：固定 id 被替换、inspect 不泄露 token、重复/伪造/header/格式错误/浏览器来源拒绝、refresh 与 API token 不算 access、过期 access 拒绝、restore 轮换、停用与去 admin 失效、存储失败 503、撤销失败 logout 503 且会话保留、双向退出后 token 失效、非生产 404；8 个并发 restore 只成功 1 个；restore 在签发后、记录后、最终检查后三个点暂停时插入 logout，均不留有效 token 和可用 session；`TestWorkspaceLegacyPaths`/`TestWorkspaceLogoutDuringLegacyRefresh` 覆盖旧 refresh 并发只成功 1 次、新 token 随 logout 撤销、logout 后旧 refresh 拒绝、refresh 与 logout 竞争不留 token、外来 SignedToken 拒绝、logout 后写回旧快照仍拒绝；`TestWorkspaceLegacyRefreshStrict` 覆盖缺映射/未绑定 refresh 拒绝、存储失败 503、记录失败 503 且新 token 已撤销。前端 `qa/admin-return.test.mjs` 覆盖 return_to 白名单。
 
 **本 PR 改了前端源码，未重建已提交的 `core/public/dist`；本次 normal build 必须重新构建前端。**
+
+## 控制台退出
+- `workspace/logout` 同时接受服务端调用（Pages）和严格同源 JSON（Origin=控制台、Sec-Fetch-Site 空或 same-origin、application/json、`X-Okwhip-Login: 1`）。
+- 控制台退出先走这条只靠 session cookie 的路径，不依赖可能已被另一标签页轮换掉的 Bearer。404（非生产）才走原 `/api/logout`；503 或网络失败提示"未能确认已退出"，不清本地登录、不跳转。
+- `TestWorkspaceConsoleLogoutWithStaleBearer`：另一标签页 restore 后，旧 Bearer 的 `/api/logout` 被拦；外来 Origin、缺头、cross-site 均 403 且会话保留；同源退出后两代 token 全失效、cookie 清除，restore/inspect 均 401。
+

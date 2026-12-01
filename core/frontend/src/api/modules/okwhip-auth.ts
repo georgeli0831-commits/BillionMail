@@ -109,6 +109,29 @@ export const signInErrorText = (code: string | null): string => {
 	}
 }
 
+/**
+ * Ends the shared workspace session using only the session cookie, so a stale
+ * Bearer token (rotated by another tab) cannot block sign-out.
+ * 'disabled' means the mode is off (404) and the original logout applies;
+ * 'failed' means the server could not confirm revocation.
+ */
+export const logoutWorkspaceSession = async (): Promise<'ok' | 'disabled' | 'failed'> => {
+	try {
+		const response = await fetch('/api/okwhip/auth/workspace/logout', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'Content-Type': 'application/json', 'X-Okwhip-Login': '1' },
+			body: '{}',
+		})
+		if (response.status === 404) return 'disabled'
+		if (!response.ok) return 'failed'
+		const body = await response.json()
+		return body && body.success === true && body.data && body.data.logged_out === true ? 'ok' : 'failed'
+	} catch {
+		return 'failed'
+	}
+}
+
 export interface RestoredSession {
 	token: string
 	refreshToken: string

@@ -89,8 +89,11 @@ func restore(r *ghttp.Request) result {
 	return result{status: http.StatusOK, data: res.Data}
 }
 
+// logout accepts the N2O admin server and the console front end. The console
+// path relies only on the session cookie, so another tab having rotated the
+// Bearer token cannot stop a real sign-out.
 func logout(r *ghttp.Request) result {
-	if !serverCall(r) {
+	if !serverCall(r) && !sameOriginJSON(r) {
 		return result{status: http.StatusForbidden}
 	}
 	if singleSession(r) {

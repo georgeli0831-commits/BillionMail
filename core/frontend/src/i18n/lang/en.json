@@ -133,6 +133,7 @@
 	},
 	"user": {
 		"logout": {
+			"failed": "Sign-out could not be confirmed. Please try again.",
 			"title": "Tips",
 			"content": "Are you sure you want to logout?"
 		},

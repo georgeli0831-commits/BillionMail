@@ -757,3 +757,52 @@ func TestWorkspaceLegacyRefreshStrict(t *testing.T) {
 		t.Fatalf("revocations after failed recording: %d, want 3", got)
 	}
 }
+
+// Another tab restored (rotating the Bearer token), so this tab's original
+// /api/logout is stopped by the JWT middleware before it can end the session.
+// The console then signs out with the session cookie alone: the session ends,
+// every token is revoked and auto-restore cannot sign it back in.
+func TestWorkspaceConsoleLogoutWithStaleBearer(t *testing.T) {
+	f := newWorkspaceFixture(t)
+	sid, stale, _ := f.login(t, "")
+	r := f.restore(t, sid)
+	if r.status != 200 {
+		t.Fatalf("restore: %d %s", r.status, r.raw)
+	}
+	fresh := r.body["data"].(map[string]any)["token"].(string)
+	old := f.do(t, "POST", "/api/logout", map[string]string{"Authorization": "Bearer " + stale, "Cookie": workspace.SessionName + "=" + sid, "Content-Type": "application/json"}, "{}")
+	if old.body["code"] == float64(0) {
+		t.Fatalf("stale Bearer logout unexpectedly passed: %s", old.raw)
+	}
+	console := map[string]string{"Cookie": workspace.SessionName + "=" + sid, "Origin": f.base, "Content-Type": "application/json", "X-Okwhip-Login": "1"}
+	for name, h := range map[string]map[string]string{
+		"foreign origin":  {"Cookie": console["Cookie"], "Origin": "https://evil.example", "Content-Type": "application/json", "X-Okwhip-Login": "1"},
+		"no login header": {"Cookie": console["Cookie"], "Origin": f.base, "Content-Type": "application/json"},
+		"cross-site":      {"Cookie": console["Cookie"], "Origin": f.base, "Content-Type": "application/json", "X-Okwhip-Login": "1", "Sec-Fetch-Site": "cross-site"},
+	} {
+		if got := f.do(t, "POST", workspace.LogoutPath, h, "{}"); got.status != 403 {
+			t.Fatalf("%s: console logout %d", name, got.status)
+		}
+	}
+	if got := f.inspect(t, sidCookie(sid)); got.status != 200 {
+		t.Fatalf("refused logouts ended the session: %d", got.status)
+	}
+	out := f.do(t, "POST", workspace.LogoutPath, console, "{}")
+	if out.status != 200 || out.body["data"].(map[string]any)["logged_out"] != true {
+		t.Fatalf("console logout: %d %s", out.status, out.raw)
+	}
+	if c := out.cookies[workspace.CookieName]; c == nil || c.MaxAge >= 0 {
+		t.Fatalf("console logout did not clear the shared cookie: %v", out.cookies)
+	}
+	for _, tok := range []string{stale, fresh} {
+		if _, err := service.JWT().ParseToken(tok); err == nil {
+			t.Fatal("a token survived console logout")
+		}
+	}
+	if got := f.restore(t, sid); got.status != 401 {
+		t.Fatalf("auto-restore signed back in after logout: %d", got.status)
+	}
+	if got := f.inspect(t, sidCookie(sid)); got.status != 401 {
+		t.Fatalf("session live after console logout: %d", got.status)
+	}
+}
