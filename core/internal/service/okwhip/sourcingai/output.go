@@ -29,8 +29,14 @@ func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
 
 func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domain string) ([]Finding, error) {
 	var output modelOutput
-	if len(raw) > 64<<10 || strictjson.DecodeNested([]byte(raw), &output) != nil || len(output.Findings) > 8 {
-		return nil, ErrInvalid
+	if len(raw) > 64<<10 {
+		return nil, invalidOutput(OutputSize)
+	}
+	if strictjson.DecodeNested([]byte(raw), &output) != nil {
+		return nil, invalidOutput(diagnoseOutputJSON([]byte(raw)))
+	}
+	if len(output.Findings) > 8 {
+		return nil, invalidOutput(OutputFindingLimit)
 	}
 	sources := map[string]sourcingweb.Page{}
 	for _, page := range pages {
@@ -43,46 +49,76 @@ func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domai
 		allowed = append(allowed, "phone", "whatsapp_url")
 	}
 	for _, item := range output.Findings {
-		if !includes(allowed, item.Field) || seen[item.Field] || !bounded(item.Value, 0, 1000) || !bounded(item.Quote, 0, 1000) || !includes([]string{"fact", "inference", "unknown"}, item.Label) {
-			return nil, ErrInvalid
+		if !includes(allowed, item.Field) {
+			return nil, invalidOutput(OutputField)
+		}
+		if seen[item.Field] {
+			return nil, invalidOutput(OutputDuplicateField)
+		}
+		if !bounded(item.Value, 0, 1000) {
+			return nil, invalidOutput(OutputValueBounds)
+		}
+		if !bounded(item.Quote, 0, 1000) {
+			return nil, invalidOutput(OutputQuoteBounds)
+		}
+		if !includes([]string{"fact", "inference", "unknown"}, item.Label) {
+			return nil, invalidOutput(OutputLabel)
 		}
 		seen[item.Field] = true
 		contact := item.Field == "phone" || item.Field == "whatsapp_url"
 		if contact && item.Label != "fact" {
-			return nil, ErrInvalid
+			return nil, invalidOutput(OutputContactLabel)
 		}
 		finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
 		if item.Label == "unknown" {
 			if item.Value != "" || item.Quote != "" || item.SourceURL != "" {
-				return nil, ErrInvalid
+				return nil, invalidOutput(OutputUnknownValue)
 			}
 			findings = append(findings, finding)
 			continue
 		}
 		page, ok := sources[item.SourceURL]
-		if !ok || item.Quote == "" || item.Value == "" || !strings.Contains(page.Text, item.Quote) {
-			return nil, ErrInvalid
+		if !ok {
+			return nil, invalidOutput(OutputSource)
+		}
+		if item.Quote == "" {
+			return nil, invalidOutput(OutputQuoteEmpty)
+		}
+		if item.Value == "" {
+			return nil, invalidOutput(OutputValueEmpty)
+		}
+		if !strings.Contains(page.Text, item.Quote) {
+			return nil, invalidOutput(OutputQuoteNotVerbatim)
 		}
 		finding.RetrievedAt = page.RetrievedAt
 		if contact {
-			if !strings.Contains(item.Quote, item.Value) || !contactCompanySite(item.SourceURL, domain) || page.RetrievedAt <= 0 || page.RetrievedAt > time.Now().Add(5*time.Minute).Unix() || !validContactValue(item.Field, item.Value) {
-				return nil, ErrInvalid
+			if !strings.Contains(item.Quote, item.Value) {
+				return nil, invalidOutput(OutputContactQuote)
+			}
+			if !contactCompanySite(item.SourceURL, domain) {
+				return nil, invalidOutput(OutputContactSource)
+			}
+			if page.RetrievedAt <= 0 || page.RetrievedAt > time.Now().Add(5*time.Minute).Unix() {
+				return nil, invalidOutput(OutputContactTime)
+			}
+			if !validContactValue(item.Field, item.Value) {
+				return nil, invalidOutput(OutputContactValue)
 			}
 		}
 		if item.Label == "fact" && !strings.Contains(strings.ToLower(item.Quote), strings.ToLower(item.Value)) {
-			return nil, ErrInvalid
+			return nil, invalidOutput(OutputFactNotVerbatim)
 		}
 		if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
-			return nil, ErrInvalid
+			return nil, invalidOutput(OutputInferenceLabel)
 		}
 		if item.Field == "company_type" && !includes(companyTypeValues, item.Value) {
-			return nil, ErrInvalid
+			return nil, invalidOutput(OutputCompanyType)
 		}
 		if item.Field == "entity_role" && !includes(entityRoleValues, item.Value) {
-			return nil, ErrInvalid
+			return nil, invalidOutput(OutputEntityRole)
 		}
 		if item.Field == "email" && item.Label != "fact" {
-			return nil, ErrInvalid
+			return nil, invalidOutput(OutputEmailLabel)
 		}
 		findings = append(findings, finding)
 	}

@@ -111,19 +111,24 @@ func (s *Store) process(parent context.Context, j job) {
 	monitorDone := make(chan struct{})
 	go func() { defer close(monitorDone); s.monitor(ctx, cancelCause, j) }()
 	status, code := "success", ""
+	var reason OutputErrorReason
 	for _, company := range j.Companies {
 		if err := s.alive(ctx, j); err != nil {
 			status, code = "failed", safeCode(err)
+			reason = outputErrorReason(err)
 			break
 		}
 		result, err := s.researchCompany(ctx, j, company)
 		if err != nil {
 			result.Status = "failed"
 			result.ErrorCode = safeCode(err)
+			result.OutputErrorReason = outputErrorReason(err)
 			status, code = "partial", result.ErrorCode
+			reason = result.OutputErrorReason
 		}
 		if persistErr := s.saveResult(ctx, j, result); persistErr != nil {
 			status, code = "failed", safeCode(persistErr)
+			reason = outputErrorReason(persistErr)
 			break
 		}
 		if err != nil && (errors.Is(err, ErrBudget) || errors.Is(err, ErrUsage) || ctx.Err() != nil) {
@@ -132,6 +137,7 @@ func (s *Store) process(parent context.Context, j job) {
 	}
 	if ctx.Err() != nil && parent.Err() == nil {
 		status, code = "failed", safeCode(context.Cause(ctx))
+		reason = outputErrorReason(context.Cause(ctx))
 	}
 	cancel()
 	<-monitorDone
@@ -140,10 +146,12 @@ func (s *Store) process(parent context.Context, j job) {
 	row, err := s.DB.GetOne(finishCtx, `SELECT cancel_requested FROM okwhip_sourcing_ai_runs WHERE id=?`, j.Run.ID)
 	if err == nil && row["cancel_requested"].Bool() {
 		status, code = "cancelled", "CANCELLED"
+		reason = ""
 	} else if parent.Err() != nil {
 		status, code = "interrupted", "INTERRUPTED"
+		reason = ""
 	}
-	_ = s.finish(finishCtx, j, status, code)
+	_ = s.finish(finishCtx, j, status, code, reason)
 }
 func (s *Store) monitor(ctx context.Context, cancel context.CancelCauseFunc, j job) {
 	ticker := time.NewTicker(500 * time.Millisecond)

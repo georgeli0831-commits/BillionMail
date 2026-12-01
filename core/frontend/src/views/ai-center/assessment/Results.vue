@@ -30,7 +30,10 @@
 			<n-alert v-if="item.screening.excluded" type="warning" class="my-12px"
 				>已排除：{{ item.screening.exclusion_reason || '请核实候选资料' }}</n-alert
 			>
-			<p v-if="item.error_code">有未完成项目：{{ item.error_code }}。请查看已保存依据后重试。</p>
+			<p v-if="item.error_code">有未完成项目：{{ item.error_code }}。请先核对已保存结果；不会自动重试。</p>
+			<output-diagnostic
+				v-if="item.error_code === 'MODEL_OUTPUT_INVALID'"
+				:reason="item.output_error_reason" />
 			<p>
 				尝试网页 {{ item.pages_used }}；来源与研究上下文未变化而跳过重复调用
 				{{ item.unchanged_pages }} 页。
@@ -127,6 +130,7 @@ import { safeSource, timeText } from '@/views/outreach/sourcing/state'
 import { aiStatusLabel, findingLabel } from './state'
 import ScoreCard from './ScoreCard.vue'
 import FilterResult from './FilterResult.vue'
+import OutputDiagnostic from './OutputDiagnostic.vue'
 import { sourceReferenceURL } from '@/views/whatsapp/acquisition/filter-state'
 withDefaults(defineProps<{ companies: AICompanyResult[]; textOnlyWhatsAppLinks?: boolean }>(), {
 	textOnlyWhatsAppLinks: false,

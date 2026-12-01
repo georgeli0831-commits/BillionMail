@@ -50,6 +50,9 @@
 		<n-alert v-if="run.error_code" type="warning" class="mb-12px"
 			>任务有未完成项目，请展开结果核实。错误标识：{{ run.error_code }}</n-alert
 		>
+		<output-diagnostic
+			v-if="run.error_code === 'MODEL_OUTPUT_INVALID'"
+			:reason="run.output_error_reason" />
 		<n-alert v-if="run.status === 'interrupted'" type="warning" class="mb-12px"
 			>执行已中断，不会自动重跑或再次消耗额度。请查看已完成结果后决定是否新建任务。</n-alert
 		>
@@ -72,6 +75,7 @@ import type { AIRun } from '@/types/sourcing-ai'
 import { timeText } from '@/views/outreach/sourcing/state'
 import { aiStatusLabel, terminalStatuses } from './state'
 import FilterSnapshot from '../research/FilterSnapshot.vue'
+import OutputDiagnostic from './OutputDiagnostic.vue'
 const props = defineProps<{ run: AIRun; busy: boolean; polling: boolean }>()
 const emit = defineEmits<{ cancel: [] }>()
 const percent = computed(() =>
