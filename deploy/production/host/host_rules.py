@@ -219,6 +219,17 @@ def _egress(config):
     return out
 
 
+def _host_sources(gw6):
+    """Host-side ND addresses on an egress bridge: its gateway and its link-local.
+    Linux sends a solicitation for a forwarded packet from the bridge's
+    link-local address, and that address follows the bridge MAC, which can
+    change when Docker or the host restarts. Rules loaded at boot must not pin
+    it: the link-local side is the prefix, while the bridge, the gateway, the
+    container address and the target stay exact. (The bound address in
+    HOST_LL is still validated and recorded, never trusted as stable.)"""
+    return [gw6, str(LINK_LOCAL)]
+
+
 def host_input(config):
     """Rule bodies for the lean input chain, ahead of its container drop. IPv6
     ND only (needs an IPv6 WAN): a container resolving its gateway, and a
@@ -227,7 +238,7 @@ def host_input(config):
         return []
     rules_ = []
     for role, bridge, _, ep6, gw6, _ in _egress(config):
-        host = [gw6] + ([config["HOST_LL"][role]] if config["HOST_LL"][role] else [])
+        host = _host_sources(gw6)
         where = f'iifname "{bridge}"'
         solicit, _advert = _nd([ep6, str(LINK_LOCAL)], gw6, [], where)
         _solicit, advert = _nd(host, ep6, host, where)
@@ -243,7 +254,7 @@ def host_output(config):
     for role, bridge, ep4, ep6, gw6, _ports in _egress(config):
         where = f'oifname "{bridge}"'
         if config["WAN6"]:
-            host = [gw6] + ([config["HOST_LL"][role]] if config["HOST_LL"][role] else [])
+            host = _host_sources(gw6)
             _solicit, advert = _nd([ep6, str(LINK_LOCAL)], gw6, [ep6, str(LINK_LOCAL)], where)
             solicit, _advert = _nd(host, ep6, [], where)
             rules_ += [solicit.replace("accept", "counter accept"), advert.replace("accept", "counter accept")]
