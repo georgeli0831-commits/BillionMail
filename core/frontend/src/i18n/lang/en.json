@@ -1776,6 +1776,8 @@
 			"lastUsedAt": "Last successful call",
 			"neverUsed": "No successful calls",
 			"agentAddress": "Local agent address",
+			"draftManagementHelp": "Existing server read-only connections remain fixed to 7 days. A separate 1-day email draft connection is explicitly enabled: only its own drafts, no delivery, secrets or paid AI/search. Issue each purpose separately.",
+			"draftPresetHelp": "Draft-only connection, fixed to 1 day: create, read and conditionally update this client’s drafts. No delivery, secrets, contacts or paid AI/search calls.",
 			"remotePresetHelp": "Server connections are read-only and valid for exactly 7 days. They can read authorized customer, search and assessment records, but cannot modify customer data or send email. Issue and revoke each desktop client's credential separately.",
 			"remoteValidDays": "Valid days (server read-only connections: 7 days)",
 			"configurationUnknown": "Desktop configuration is unknown; the owner must enter and verify it",
@@ -1797,6 +1799,8 @@
 			"retryRevoke": "Retry same revocation",
 			"writeFailed": "The operation result could not be confirmed. Retry the same operation to reuse its idempotency key. You can also close this window and refresh the records.",
 			"clients": {
+				"codex-drafts": "Codex · Email draft authoring",
+				"claude-drafts": "Claude · Email draft authoring",
 				"codex-desktop": "Codex desktop",
 				"claude-desktop": "Claude desktop",
 				"codex-search": "Codex search only (separate credential)",
@@ -1805,6 +1809,9 @@
 				"claude-remote": "Claude desktop · server read-only"
 			},
 			"scopes": {
+				"email_draft_create": "Create HTML email draft",
+				"email_draft_get": "Read this client’s email draft",
+				"email_draft_update": "Conditionally update email draft",
 				"suppression_check": "Check do-not-contact",
 				"suppression_add": "Add do-not-contact",
 				"get_task_overview": "Read task overview",

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"billionmail-core/internal/service/email_template"
 	"billionmail-core/internal/service/okwhip/authz"
 	"context"
 	"github.com/gogf/gf/v2/database/gdb"
@@ -13,7 +14,7 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_owner_audit(id BIGSERIAL PRIMARY KEY,actor_id BIGINT NOT NULL,idempotency_key VARCHAR(128) NOT NULL,input_hash CHAR(64) NOT NULL,action VARCHAR(24) NOT NULL,token_id BIGINT NOT NULL,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,UNIQUE(actor_id,idempotency_key))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_calls(id BIGSERIAL PRIMARY KEY,client_id VARCHAR(32) NOT NULL,token_id BIGINT NOT NULL,tool VARCHAR(64) NOT NULL,input_hash CHAR(64) NOT NULL,status VARCHAR(24) NOT NULL,result_ref VARCHAR(128) NOT NULL DEFAULT '',created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,completed_at BIGINT NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS okwhip_agent_limits(id BIGSERIAL PRIMARY KEY,client_id VARCHAR(32) NOT NULL,window_start BIGINT NOT NULL,request_count INT NOT NULL DEFAULT 0,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,UNIQUE(client_id,window_start))`,
-	}, SearchSchemaStatements()...)
+	}, append(SearchSchemaStatements(), email_template.MCPDraftSchemaStatements()...)...)
 }
 
 // InitializeTx creates storage and least-privilege role metadata only. No account

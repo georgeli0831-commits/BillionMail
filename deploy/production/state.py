@@ -47,7 +47,7 @@ FIXED = {
 SSO_SECRET_FILE = "/run/secrets/okwhip-sso/google-client-secret"
 OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE",
             "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6",
-            "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE"}
+            "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE", "BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING"}
 # Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
 # a Unix socket in this host directory, created at boot by tmpfiles.
 MCP_SOCKET_DIR = "/run/okwhip-mcp"
@@ -227,6 +227,9 @@ def _sso(values):
 def _mcp(values):
     """MCP is off unless the remote read-only mode is complete; no other mode exists in production."""
     enabled, mode = values.get("BILLIONMAIL_OKWHIP_MCP_ENABLED", "false"), values.get("BILLIONMAIL_OKWHIP_MCP_MODE")
+    drafts = values.get("BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING", "false")
+    if drafts not in ("false", "true") or (drafts == "true" and enabled != "true"):
+        raise ValueError("MCP draft authoring must be explicitly true/false and needs MCP")
     if enabled == "false" and mode is None:
         return
     if enabled != "true" or mode != MCP_MODE or values.get("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true":

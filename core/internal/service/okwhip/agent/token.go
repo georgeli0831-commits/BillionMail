@@ -38,11 +38,14 @@ func normalizeIssue(input IssueInput) (IssueInput, error) {
 	}
 	if input.ValidDays == 0 {
 		input.ValidDays = 30
+		if authz.IsDraftClient(input.ClientID) {
+			input.ValidDays = DraftValidDays
+		}
 		if IsRemoteClient(input.ClientID) {
 			input.ValidDays = RemoteValidDays
 		}
 	}
-	if input.ValidDays < 1 || input.ValidDays > 90 || (IsRemoteClient(input.ClientID) && input.ValidDays != RemoteValidDays) || (ProductionRemote() && !IsRemoteClient(input.ClientID)) {
+	if input.ValidDays < 1 || input.ValidDays > 90 || (authz.IsDraftClient(input.ClientID) && input.ValidDays != DraftValidDays) || (IsRemoteClient(input.ClientID) && input.ValidDays != RemoteValidDays) || (ProductionRemote() && !IsSocketClient(input.ClientID)) {
 		return input, ErrInvalid
 	}
 	seen := map[string]bool{}
@@ -182,6 +185,9 @@ func (s *Store) Authenticate(ctx context.Context, raw string) (Identity, error) 
 		}
 	}
 	if !authz.ValidAgentScopeProfile(meta.ClientID, meta.Scopes) {
+		return Identity{}, ErrUnauthorized
+	}
+	if authz.IsDraftClient(meta.ClientID) && !DraftTokenAllowed(meta.ClientID, meta.Scopes, meta.CreatedAt, meta.ExpiresAt) {
 		return Identity{}, ErrUnauthorized
 	}
 	p := authz.Principal{Channel: "mcp", AccountID: meta.AccountID, ClientID: meta.ClientID, TokenID: meta.ID, Scopes: meta.Scopes}

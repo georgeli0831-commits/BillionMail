@@ -74,7 +74,7 @@ func localSearchWith(ctx context.Context, db gdb.DB, p authz.Principal, call age
 		return map[string]any{"providers": states, "local_budget": budget, "provider_account_balance": "unknown", "provider_network_requests": 0}, nil
 	}
 	var args localSearchPreviewArgs
-	if strict(raw, &args) != nil || !args.Confirm || !localSearchProvider(args.Provider) || args.Count < 1 || args.Count > 10 || len(args.Query) > 512 || len(args.Domain) > 253 || len(args.Country) > 2 || len(args.SearchLang) > 16 || strings.ContainsAny(args.Query+args.Domain, "\x00\r\n") || (args.ContactChannel != "" && args.ContactChannel != "any" && args.ContactChannel != "email" && args.ContactChannel != "whatsapp") {
+	if strict(raw, &args) != nil || !args.Confirm || !localSearchProvider(args.Provider) || args.Count < 1 || args.Count > localSearchCountLimit(args.Provider) || len(args.Query) > 512 || len(args.Domain) > 253 || len(args.Country) > 2 || len(args.SearchLang) > 16 || strings.ContainsAny(args.Query+args.Domain, "\x00\r\n") || (args.ContactChannel != "" && args.ContactChannel != "any" && args.ContactChannel != "email" && args.ContactChannel != "whatsapp") {
 		return nil, agent.ErrInvalid
 	}
 	if (args.Provider == "hunter" && strings.TrimSpace(args.Domain) == "") || (args.Provider != "hunter" && strings.TrimSpace(args.Query) == "") {
@@ -104,6 +104,13 @@ func localSearchWith(ctx context.Context, db gdb.DB, p authz.Principal, call age
 		return nil, err
 	}
 	return map[string]any{"preview": result, "local_budget": budget, "may_charge": true, "automatic_retry": false, "billing_after_cancel": "unknown"}, nil
+}
+
+func localSearchCountLimit(provider string) int {
+	if provider == "brave" {
+		return 20
+	}
+	return 10
 }
 
 func localSearchProvider(provider string) bool {

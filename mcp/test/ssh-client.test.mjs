@@ -29,6 +29,11 @@ test('SSH profile accepts only explicit targets, restricted account/client and c
   assert.deepEqual(readSSHProfile(file), profile);
   assert.ok(Object.isFrozen(sshProfile(profile)));
   assert.doesNotThrow(() => sshProfile({ ...profile, host: 'mcp.example.com', client_id: 'claude-remote' }));
+  for (const client_id of ['codex-drafts', 'claude-drafts']) {
+    const draft = sshProfile({ ...profile, client_id });
+    assert.equal(draft.client_id, client_id);
+    assert.deepEqual(sshArgs(draft), sshArgs(profile));
+  }
   for (const patch of [{ version: 2 }, { host: '-oProxyCommand=evil' }, { host: '192.168.001.2' }, { host: '::1' }, { host: 'host name.example' }, { host: 'x;sh.example' }, { host: 'example.com.' }, { host: 'localhost' }, { port: 0 }, { port: 65536 }, { port: '22' }, { user: 'root' }, { client_id: 'codex-desktop' }, { identity_file: '/a/../key' }, { identity_file: '/a/%h' }, { identity_file: '/a/a b' }, { known_hosts_file: profile.identity_file }, { command: '/bin/sh' }, { headers: {} }, { docker_host: 'unix:///socket' }]) {
     assert.throws(() => sshProfile({ ...profile, ...patch }), /refused/);
   }

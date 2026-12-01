@@ -98,13 +98,13 @@ func SocketHandler(db gdb.DB) http.Handler {
 		var client string
 		serveAgent(w, r, db, func(r *http.Request) error {
 			clients := r.Header.Values(RemoteHeader)
-			if r.Host != SocketHost || len(r.Header.Values("Origin")) != 0 || len(clients) != 1 || !agent.IsRemoteClient(clients[0]) {
+			if r.Host != SocketHost || len(r.Header.Values("Origin")) != 0 || len(clients) != 1 || !agent.IsSocketClient(clients[0]) {
 				return agent.ErrForbidden
 			}
 			client = clients[0]
 			return nil
 		}, func(_ context.Context, identity agent.Identity) error {
-			if identity.ClientID != client || !agent.RemoteTokenAllowed(identity.ClientID, identity.Principal.Scopes, identity.CreatedAt, identity.ExpiresAt) {
+			if identity.ClientID != client || !agent.SocketTokenAllowed(identity) {
 				return agent.ErrUnauthorized
 			}
 			return nil

@@ -74,7 +74,8 @@ func (c *ControllerV1) List(ctx context.Context, req *v1.ListReq) (*v1.Response,
 	}
 	// Production keeps the legacy three keys and adds exactly one profile key.
 	if agent.ProductionRemote() {
-		return response(g.Map{"clients": clients, "agent_address": "unix:" + agenthttp.SocketDir + "/agent.sock", "available_scopes": agent.RemoteAvailableActions(), "profile": agent.RemoteProfile}, nil), nil
+		profile, scopes := agent.RemoteManagementProfile()
+		return response(g.Map{"clients": clients, "agent_address": "unix:" + agenthttp.SocketDir + "/agent.sock", "available_scopes": scopes, "profile": profile}, nil), nil
 	}
 	address, err := agenthttp.AddressFromEnv()
 	if err != nil {

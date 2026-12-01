@@ -34,6 +34,10 @@ type httpFixture struct {
 }
 
 func newHTTPFixture(t *testing.T) *httpFixture {
+	return newHTTPFixturePrefix(t, "um_http")
+}
+
+func newHTTPFixturePrefix(t *testing.T, prefix string) *httpFixture {
 	t.Helper()
 	if os.Getenv("UM_TEST_POSTGRES") != "true" {
 		t.Skip("isolated PG opt-in required")
@@ -47,7 +51,7 @@ func newHTTPFixture(t *testing.T) *httpFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := fmt.Sprintf("um_http_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
 	if _, err = admin.Exec(ctx, `CREATE SCHEMA "`+schema+`"`); err != nil {
 		t.Fatal(err)
 	}

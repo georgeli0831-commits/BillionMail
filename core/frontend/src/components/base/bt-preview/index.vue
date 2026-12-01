@@ -1,5 +1,6 @@
 <template>
 	<iframe
+		sandbox="allow-same-origin"
 		width="100%"
 		:height="height"
 		:srcdoc="value"

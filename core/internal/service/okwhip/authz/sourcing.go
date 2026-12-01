@@ -43,6 +43,9 @@ func IsSourcingAction(action Action) bool {
 func AvailableAgentActions() []Action {
 	actions := []Action{}
 	for _, action := range AgentActions() {
+		if IsDraftAction(action) && !DraftAuthoringAvailable() {
+			continue
+		}
 		if IsLocalSearchAction(action) && !LocalSearchAvailable() {
 			continue
 		}

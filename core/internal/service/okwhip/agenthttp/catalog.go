@@ -46,6 +46,9 @@ func Tools() []Tool {
 		{Name: string(authz.APIOverviewStats), Description: "读取API发送汇总。默认近七天，单次最多31天；查询失败明确报错。", InputSchema: times(false), Annotations: read},
 		{Name: string(authz.TaskSendCountSummary), Description: "读取已知任务的发送总数、速率和禁发拦截数，不返回分钟明细或收件人。", InputSchema: times(true), Annotations: read},
 	}
+	if authz.DraftAuthoringAvailable() {
+		tools = append(tools, draftTools()...)
+	}
 	if sourcing.Enabled() {
 		tools = append(tools, sourcingTools()...)
 	}

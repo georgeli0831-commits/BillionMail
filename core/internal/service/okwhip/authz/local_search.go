@@ -31,6 +31,9 @@ func LocalSearchAvailable() bool {
 // remain valid even on a colliding client name; no row/scopes are rewritten.
 // Any collection containing a new scope must be exclusively the new profile.
 func ValidAgentScopeProfile(client string, scopes []string) bool {
+	if IsDraftClient(client) || UsesDraftScopes(scopes) {
+		return ValidDraftProfile(client, scopes)
+	}
 	if len(scopes) == 0 {
 		return false
 	}
