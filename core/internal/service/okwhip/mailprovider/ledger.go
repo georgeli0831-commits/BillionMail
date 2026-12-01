@@ -169,7 +169,9 @@ func finish(db gdb.DB, key string, attempt int, idempotencyKey, outcome, provide
 	defer cancel()
 	allowed := "state='sending'"
 	if outcome == "accepted" {
-		allowed = "state IN ('sending','unknown')"
+		// Explicit acceptance of this exact attempt/key outranks an earlier
+		// rejection or unknown from a concurrent call; accepted stays terminal.
+		allowed = "state IN ('sending','unknown','rejected')"
 	}
 	_, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state=?,provider_id=?,error_code=?,updated_at=? WHERE dispatch_key=? AND attempt=? AND idempotency_key=? AND `+allowed,
 		outcome, providerID, code, ledgerNow().Unix(), key, attempt, idempotencyKey)

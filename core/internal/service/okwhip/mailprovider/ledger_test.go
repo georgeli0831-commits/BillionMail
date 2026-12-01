@@ -270,3 +270,36 @@ func TestLedgerAcceptedDispatchCannotConfirmChangedIdentity(t *testing.T) {
 		t.Fatalf("same identity must still replay acceptance: %+v %v calls=%d", result, err, len(c.keys))
 	}
 }
+
+func TestLedgerAcceptanceOutranksConcurrentRejectionForTheSameAttempt(t *testing.T) {
+	db, _ := ledgerFixture(t)
+	ctx := context.Background()
+	if _, err := ReserveMessageID(ctx, db, "campaign:7:42", func() string { return "<1.second@example.com>" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state='sending',attempt=1,idempotency_key='dk-a',payload='{}',first_attempt_at=? WHERE dispatch_key='campaign:7:42'`, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	// A finishes 429/rejected first, then B (same attempt and key) gets 200+id.
+	if err := finish(db, "campaign:7:42", 1, "dk-a", "rejected", "", "http_429"); err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(db, "campaign:7:42", 1, "dk-a", "accepted", "synthetic-email-id", ""); err != nil {
+		t.Fatal(err)
+	}
+	if state, attempt, key, provider := ledgerRow(t, db); state != "accepted" || attempt != 1 || key != "dk-a" || provider != "synthetic-email-id" {
+		t.Fatalf("explicit acceptance dropped after rejection: %s %d %s %s", state, attempt, key, provider)
+	}
+	_ = finish(db, "campaign:7:42", 1, "dk-a", "rejected", "", "late")
+	if state, _, _, _ := ledgerRow(t, db); state != "accepted" {
+		t.Fatalf("late rejection overwrote acceptance: %s", state)
+	}
+	// A stale acceptance for an older attempt cannot promote a newer rejected attempt.
+	if _, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state='rejected',attempt=2,idempotency_key='dk-b',provider_id='' WHERE dispatch_key='campaign:7:42'`); err != nil {
+		t.Fatal(err)
+	}
+	_ = finish(db, "campaign:7:42", 1, "dk-a", "accepted", "old-id", "")
+	if state, attempt, _, provider := ledgerRow(t, db); state != "rejected" || attempt != 2 || provider != "" {
+		t.Fatalf("old attempt promoted the newer one: %s %d %s", state, attempt, provider)
+	}
+}
