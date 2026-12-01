@@ -1,0 +1,80 @@
+# okwhip: build the core amd64 image in GitHub and hand it over as an
+# artifact. No secrets, no registry push, no deploy: the existing local
+# release executor downloads the artifact, checks its SHA-256 and applies it.
+name: okwhip core amd64
+
+on:
+  push:
+    branches: [okwhip/main]
+  pull_request:
+    branches: [okwhip/main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: okwhip-core-amd64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Non-secret build setting (docs/okwhip/ADMIN-RETURN.md).
+      BILLIONMAIL_ADMIN_RETURN_URL: https://okwhipwholesale.com/admin/overview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Frontend build (normal, with admin return URL)
+        working-directory: core/frontend
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+          node build-for-git.js
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Go vet and static amd64 binary
+        working-directory: core
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go vet ./...
+          go build -trimpath -ldflags="-s -w" -o billionmail-amd64 main.go
+          file billionmail-amd64 | grep -q 'x86-64'
+
+      - name: Image (unchanged Dockerfile, linux/amd64)
+        run: |
+          docker buildx build --platform linux/amd64 --build-arg TARGETARCH=amd64 \
+            -f Dockerfiles/core/Dockerfile \
+            -t "okwhip-core:${GITHUB_SHA}" \
+            --output "type=docker,dest=okwhip-core-amd64.tar" .
+          sha256sum okwhip-core-amd64.tar > okwhip-core-amd64.tar.sha256
+          (cd core && sha256sum billionmail-amd64) > billionmail-amd64.sha256
+          (cd core/public/dist && find . -type f -print0 | sort -z | xargs -0 sha256sum) > frontend-dist.sha256
+          printf '{"source_sha":"%s","ref":"%s","run_id":"%s","image_tag":"okwhip-core:%s","admin_return_url":"%s"}\n' \
+            "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$BILLIONMAIL_ADMIN_RETURN_URL" > build-receipt.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: okwhip-core-amd64-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            okwhip-core-amd64.tar
+            okwhip-core-amd64.tar.sha256
+            billionmail-amd64.sha256
+            frontend-dist.sha256
+            build-receipt.json
