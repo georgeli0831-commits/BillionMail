@@ -172,6 +172,13 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 		return
 	}
 
+	// A workspace refresh token is consumed once and stays bound to its session.
+	guard, guardErr := workspace.BeginRefresh(ctx, claims)
+	if guardErr != nil {
+		res.SetError(gerror.New("Invalid or expired refresh token"))
+		return
+	}
+
 	// Generate new JWT token
 	token, _, err := service.JWT().GenerateToken(claims.AccountId, claims.Username, []string{})
 	if err != nil {
@@ -186,7 +193,11 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 		return
 	}
 
-	workspace.Update(g.RequestFromCtx(ctx), claims.AccountId, token, refreshToken)
+	if err = guard.Finish(g.RequestFromCtx(ctx), token, refreshToken); err != nil {
+		err = nil
+		res.SetError(gerror.New("Invalid or expired refresh token"))
+		return
+	}
 
 	// Prepare response
 	res.Success = true

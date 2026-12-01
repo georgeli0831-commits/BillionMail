@@ -15,7 +15,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -106,13 +105,16 @@ func cookieAge() int { return int(service.JWT().RefreshExpiry.Seconds()) }
 //     new tokens and then re-checks the mark, so either it sees the mark and
 //     revokes its own tokens, or logout sees and revokes them.
 const (
-	endedPrefix  = "OKWHIP_WORKSPACE_ENDED:"
-	issuedPrefix = "OKWHIP_WORKSPACE_ISSUED:"
+	endedPrefix   = "OKWHIP_WORKSPACE_ENDED:"
+	issuedPrefix  = "OKWHIP_WORKSPACE_ISSUED:"
+	refreshPrefix = "OKWHIP_WORKSPACE_REFRESH:"
 )
 
 func stateTTL() time.Duration { return service.JWT().RefreshExpiry + time.Hour }
 
-// record adds the token ids of a session to its issued list.
+// record adds the token ids of a session to its issued set (id -> expiry).
+// A refresh token also maps back to its session id, so the legacy refresh
+// endpoint keeps a workspace chain bound to the same session.
 func record(ctx context.Context, sid string, tokens ...string) error {
 	key := issuedPrefix + sid
 	for _, token := range tokens {
@@ -120,14 +122,28 @@ func record(ctx context.Context, sid string, tokens ...string) error {
 		if err != nil || claims.ExpiresAt == nil || claims.ID == "" {
 			return ErrUnavailable
 		}
-		if _, err := g.Redis().Do(ctx, "RPUSH", key, fmt.Sprintf("%s|%d", claims.ID, claims.ExpiresAt.Unix())); err != nil {
+		if _, err := g.Redis().Do(ctx, "HSET", key, claims.ID, claims.ExpiresAt.Unix()); err != nil {
 			return ErrUnavailable
+		}
+		if claims.Subject == "refresh_token" {
+			if _, err := g.Redis().Do(ctx, "SET", refreshPrefix+claims.ID, sid, "PX", stateTTL().Milliseconds()); err != nil {
+				return ErrUnavailable
+			}
 		}
 	}
 	if _, err := g.Redis().Do(ctx, "PEXPIRE", key, stateTTL().Milliseconds()); err != nil {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// issued reports whether a token id was issued for this session id.
+func issued(ctx context.Context, sid, id string) (bool, error) {
+	value, err := g.Redis().Do(ctx, "HEXISTS", issuedPrefix+sid, id)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return value.Int() == 1, nil
 }
 
 func ended(ctx context.Context, sid string) (bool, error) {
@@ -152,13 +168,12 @@ func blacklistID(ctx context.Context, id string, expiresAt int64) error {
 
 // revokeIssued revokes every token recorded for the session id.
 func revokeIssued(ctx context.Context, sid string) error {
-	value, err := g.Redis().Do(ctx, "LRANGE", issuedPrefix+sid, 0, -1)
+	value, err := g.Redis().Do(ctx, "HGETALL", issuedPrefix+sid)
 	if err != nil {
 		return ErrUnavailable
 	}
-	for _, entry := range value.Strings() {
-		id, exp, ok := strings.Cut(entry, "|")
-		if !ok || id == "" {
+	for id, exp := range value.MapStrStr() {
+		if id == "" {
 			return ErrUnavailable
 		}
 		if err := blacklistID(ctx, id, g.NewVar(exp).Int64()); err != nil {
@@ -203,17 +218,68 @@ func Begin(r *ghttp.Request, session service.Session) error {
 	return nil
 }
 
-// Update keeps the stored tokens current after a token refresh of the same
-// workspace account; other sessions are untouched. The new tokens are
-// recorded so a later logout revokes them too.
-func Update(r *ghttp.Request, accountID int64, access, refresh string) {
-	if !Enabled() || r.Session.MustGet(keyAccount, 0).Int64() != accountID || accountID <= 0 {
-		return
+// Refresh guards the original /api/refresh-token endpoint. A refresh token
+// that belongs to a workspace session is consumed atomically and the new pair
+// is recorded under the same session id and re-checked against its ended
+// mark, exactly like Restore. Tokens outside any workspace session keep the
+// original behaviour. Call Begin before issuing and Finish after.
+type Refresh struct {
+	sid string
+}
+
+func BeginRefresh(ctx context.Context, claims *service.JWTCustomClaims) (*Refresh, error) {
+	if !Enabled() || claims == nil || claims.ID == "" || claims.ExpiresAt == nil {
+		return &Refresh{}, nil
 	}
-	if record(r.Context(), r.Session.MustId(), access, refresh) != nil {
-		return
+	value, err := g.Redis().Do(ctx, "GET", refreshPrefix+claims.ID)
+	if err != nil {
+		return nil, ErrUnavailable
 	}
-	_ = r.Session.SetMap(map[string]interface{}{keyAccess: access, keyRefresh: refresh})
+	if value.IsNil() || value.String() == "" {
+		return &Refresh{}, nil
+	}
+	sid := value.String()
+	if done, err := ended(ctx, sid); err != nil {
+		return nil, err
+	} else if done {
+		return nil, ErrNoSession
+	}
+	if spent, err := consume(ctx, claims); err != nil {
+		return nil, err
+	} else if !spent {
+		return nil, ErrNoSession
+	}
+	return &Refresh{sid: sid}, nil
+}
+
+// Finish records the new pair; on any failure or a concurrent logout it
+// revokes the pair and reports an error. The caller's own session copy is
+// updated only when it is that workspace session.
+func (f *Refresh) Finish(r *ghttp.Request, access, refresh string) error {
+	if f == nil || f.sid == "" {
+		return nil
+	}
+	ctx := r.Context()
+	discard := func(cause error) error {
+		_ = revoke(access)
+		_ = revoke(refresh)
+		return cause
+	}
+	if err := record(ctx, f.sid, access, refresh); err != nil {
+		return discard(err)
+	}
+	if RestoreHook != nil {
+		RestoreHook("refresh-recorded")
+	}
+	if done, err := ended(ctx, f.sid); err != nil {
+		return discard(err)
+	} else if done {
+		return discard(ErrNoSession)
+	}
+	if r.Cookie.GetSessionId() == f.sid {
+		_ = r.Session.SetMap(map[string]interface{}{keyAccess: access, keyRefresh: refresh})
+	}
+	return nil
 }
 
 // singleSession requires exactly one console session cookie with the strong
@@ -299,6 +365,13 @@ func Inspect(r *ghttp.Request) (Identity, error) {
 	} else if revoked {
 		return Identity{}, ErrNoSession
 	}
+	// Only a token issued for this session id counts; the original JWT
+	// middleware may store any valid access token in the session.
+	if mine, err := issued(ctx, r.Session.MustId(), claims.ID); err != nil {
+		return Identity{}, err
+	} else if !mine {
+		return Identity{}, ErrNoSession
+	}
 	row, err := liveAdmin(ctx, account)
 	if err != nil {
 		return Identity{}, err
@@ -336,6 +409,11 @@ func Restore(r *ghttp.Request) (service.Session, error) {
 	}
 	claims, err := service.JWT().ParseRefreshToken(refresh)
 	if err != nil || claims.AccountId != account || claims.ApiToken || claims.ID == "" || claims.ExpiresAt == nil {
+		return service.Session{}, ErrNoSession
+	}
+	if mine, err := issued(ctx, sid, claims.ID); err != nil {
+		return service.Session{}, err
+	} else if !mine {
 		return service.Session{}, ErrNoSession
 	}
 	row, err := liveAdmin(ctx, account)

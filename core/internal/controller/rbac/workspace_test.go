@@ -530,3 +530,163 @@ func TestWorkspaceLogoutDuringRestore(t *testing.T) {
 		}
 	}
 }
+
+func (f *wsFixture) legacyRefresh(t *testing.T, refresh string) wsResponse {
+	t.Helper()
+	return f.do(t, "POST", "/api/refresh-token", map[string]string{"Content-Type": "application/json"}, `{"refreshToken":"`+refresh+`"}`)
+}
+
+func refreshed(res wsResponse) (access, refresh string, ok bool) {
+	data, _ := res.body["data"].(map[string]any)
+	if res.status != 200 || res.body["code"] != float64(0) || data == nil {
+		return "", "", false
+	}
+	access, _ = data["token"].(string)
+	refresh, _ = data["refreshToken"].(string)
+	return access, refresh, access != "" && refresh != ""
+}
+
+// The original /api/refresh-token endpoint cannot bypass the workspace gate:
+// a workspace refresh token is consumed once, its new pair stays bound to the
+// session (so logout revokes it), and it is refused after logout. A foreign
+// valid access token written into SignedToken, or a stale session snapshot
+// written back after logout, never revives the session.
+func TestWorkspaceLegacyPaths(t *testing.T) {
+	f := newWorkspaceFixture(t)
+
+	// Concurrent legacy refreshes of one workspace refresh token: one winner.
+	sid, _, _ := f.login(t, "")
+	refresh := f.storedToken(t, sid, "RefreshToken")
+	const n = 6
+	results := make(chan wsResponse, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		go func() { <-start; results <- f.legacyRefresh(t, refresh) }()
+	}
+	close(start)
+	var pairs [][2]string
+	for i := 0; i < n; i++ {
+		if a, r, ok := refreshed(<-results); ok {
+			pairs = append(pairs, [2]string{a, r})
+		}
+	}
+	if len(pairs) != 1 {
+		t.Fatalf("legacy refresh issued %d pairs from one workspace refresh token, want 1", len(pairs))
+	}
+	// The new pair is recorded under the same session: logout revokes it.
+	if got := f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), ""); got.status != 200 {
+		t.Fatalf("logout: %d", got.status)
+	}
+	for _, tok := range pairs[0] {
+		if _, err := service.JWT().ParseToken(tok); err == nil {
+			t.Fatal("a legacy-refreshed token survived workspace logout")
+		}
+	}
+	// Refusal after logout, even for a refresh token never used before.
+	sid, _, _ = f.login(t, "")
+	refresh = f.storedToken(t, sid, "RefreshToken")
+	if got := f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), ""); got.status != 200 {
+		t.Fatalf("logout: %d", got.status)
+	}
+	if _, _, ok := refreshed(f.legacyRefresh(t, refresh)); ok {
+		t.Fatal("legacy refresh succeeded after workspace logout")
+	}
+
+	// Legacy refresh racing logout leaves no valid token.
+	for i := 0; i < 15; i++ {
+		sid, token, _ := f.login(t, "")
+		refresh := f.storedToken(t, sid, "RefreshToken")
+		got, out := make(chan wsResponse, 1), make(chan wsResponse, 1)
+		go func() { got <- f.legacyRefresh(t, refresh) }()
+		go func() { out <- f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), "") }()
+		r, l := <-got, <-out
+		if l.status != 200 {
+			t.Fatalf("round %d logout: %d", i, l.status)
+		}
+		tokens := []string{token, refresh}
+		if a, rt, ok := refreshed(r); ok {
+			tokens = append(tokens, a, rt)
+		}
+		for _, tok := range tokens {
+			if _, err := service.JWT().ParseToken(tok); err == nil {
+				t.Fatalf("round %d: a token survived logout racing a legacy refresh", i)
+			}
+		}
+	}
+
+	// A foreign valid access token (from another login) stored as
+	// SignedToken, as the original JWT middleware may do, is not this
+	// session's token.
+	sid, _, _ = f.login(t, "")
+	_, foreign, _ := f.login(t, "")
+	f.setStored(t, sid, "SignedToken", foreign)
+	if got := f.inspect(t, sidCookie(sid)); got.status != 401 {
+		t.Fatalf("foreign SignedToken accepted by inspect: %d", got.status)
+	}
+	// A legacy-refreshed access token of this same session is accepted.
+	a, rt, ok := refreshed(f.legacyRefresh(t, f.storedToken(t, sid, "RefreshToken")))
+	if !ok {
+		t.Fatal("legacy refresh of a live workspace session failed")
+	}
+	f.setStored(t, sid, "SignedToken", a)
+	if got := f.inspect(t, sidCookie(sid)); got.status != 200 {
+		t.Fatalf("own refreshed token refused by inspect: %d %s", got.status, got.raw)
+	}
+
+	// A stale snapshot written back after logout (as a concurrent request's
+	// HTTP Close would) cannot revive the session: the ended mark decides.
+	snapshot, err := f.storage.GetSession(context.Background(), sid, time.Hour)
+	if err != nil || snapshot == nil {
+		t.Fatal("snapshot unavailable")
+	}
+	snapshot.Set("RefreshToken", rt)
+	if got := f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), ""); got.status != 200 {
+		t.Fatalf("logout: %d", got.status)
+	}
+	if err := f.storage.SetSession(context.Background(), sid, snapshot, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.inspect(t, sidCookie(sid)); got.status != 401 {
+		t.Fatalf("stale snapshot revived inspect: %d", got.status)
+	}
+	if got := f.restore(t, sid); got.status != 401 {
+		t.Fatalf("stale snapshot revived restore: %d", got.status)
+	}
+	if _, _, ok := refreshed(f.legacyRefresh(t, rt)); ok {
+		t.Fatal("stale snapshot refresh token usable after logout")
+	}
+}
+
+// A logout that lands after a legacy refresh recorded its new pair, but
+// before that refresh finishes, still revokes the pair.
+func TestWorkspaceLogoutDuringLegacyRefresh(t *testing.T) {
+	f := newWorkspaceFixture(t)
+	t.Cleanup(func() { workspace.RestoreHook = nil })
+	sid, token, _ := f.login(t, "")
+	refresh := f.storedToken(t, sid, "RefreshToken")
+	paused, release := make(chan struct{}), make(chan struct{})
+	workspace.RestoreHook = func(at string) {
+		if at == "refresh-recorded" {
+			close(paused)
+			<-release
+		}
+	}
+	got := make(chan wsResponse, 1)
+	go func() { got <- f.legacyRefresh(t, refresh) }()
+	<-paused
+	if l := f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), ""); l.status != 200 {
+		t.Fatalf("logout: %d", l.status)
+	}
+	close(release)
+	r := <-got
+	workspace.RestoreHook = nil
+	tokens := []string{token, refresh}
+	if a, rt, ok := refreshed(r); ok {
+		tokens = append(tokens, a, rt)
+	}
+	for _, tok := range tokens {
+		if _, err := service.JWT().ParseToken(tok); err == nil {
+			t.Fatal("a token survived logout during a legacy refresh")
+		}
+	}
+}
