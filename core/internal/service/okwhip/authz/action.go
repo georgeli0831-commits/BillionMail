@@ -79,16 +79,19 @@ func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Actio
 	if IsTaxonomyAction(action) && principal.Channel != "ui" {
 		return ErrActionDenied
 	}
+	if acquisitionDenied(principal, action) {
+		return ErrActionDenied
+	}
 	if IsDraftAction(action) && (principal.Channel != "mcp" || !DraftAuthoringAvailable() || !ValidDraftProfile(principal.ClientID, principal.Scopes)) {
 		return ErrActionDenied
 	}
 	if IsCustomerAuditAction(action) && (principal.Channel != "mcp" || !CustomerAuditMCPAvailable() || !ValidCustomerAuditProfile(principal.ClientID, principal.Scopes)) {
 		return ErrActionDenied
 	}
-	if IsLocalSearchAction(action) && (principal.Channel != "mcp" || !LocalSearchAvailable() || !IsSearchClient(principal.ClientID)) {
+	if IsLocalSearchAction(action) && (principal.Channel != "mcp" || !LocalSearchAvailable() || !(IsSearchClient(principal.ClientID) || IsAcquisitionClient(principal.ClientID))) {
 		return ErrActionDenied
 	}
-	if principal.Channel == "mcp" && (!ValidAgentScopeProfile(principal.ClientID, principal.Scopes) || (UsesLocalSearchScopes(principal.Scopes) && !IsLocalSearchAction(action))) {
+	if principal.Channel == "mcp" && (!ValidAgentScopeProfile(principal.ClientID, principal.Scopes) || (UsesLocalSearchScopes(principal.Scopes) && !IsLocalSearchAction(action) && !IsAcquisitionClient(principal.ClientID))) {
 		return ErrActionDenied
 	}
 	if !knownAction(action) {

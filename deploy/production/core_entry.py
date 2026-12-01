@@ -35,6 +35,9 @@ try:
     audit = os.getenv("BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "false")
     if audit not in ("false", "true") or (audit == "true" and mcp != "true"):
         raise ValueError("customer audit MCP needs an explicit boolean and enabled MCP")
+    acquire = os.getenv("BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "false")
+    if acquire not in ("false", "true") or (acquire == "true" and mcp != "true"):
+        raise ValueError("acquisition MCP needs an explicit boolean and enabled MCP")
     if not (mcp == "false" and mode is None):
         if mcp != "true" or mode != "remote-readonly" or os.getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true":
             raise ValueError("MCP is allowed only in the remote read-only mode")

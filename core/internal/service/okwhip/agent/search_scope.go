@@ -11,6 +11,9 @@ func validClientScope(client, scope string) bool {
 	if authz.IsCustomerAuditClient(client) || authz.IsCustomerAuditAction(authz.Action(scope)) {
 		return authz.CustomerAuditMCPAvailable() && authz.IsCustomerAuditClient(client) && authz.IsCustomerAuditAction(authz.Action(scope))
 	}
+	if authz.IsAcquisitionClient(client) {
+		return authz.AcquisitionMCPAvailable() && authz.IsAcquisitionMCPAction(authz.Action(scope))
+	}
 	// Remote read-only clients may hold only the closed read-only list.
 	if IsRemoteClient(client) {
 		return IsRemoteReadOnlyAction(authz.Action(scope))

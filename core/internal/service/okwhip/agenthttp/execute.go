@@ -74,6 +74,9 @@ func failExecution(ctx context.Context, store *agent.Store, call agent.Call, too
 }
 
 func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	if err := acquisitionGuard(ctx, db, principal, call, authz.Action(tool), raw); err != nil {
+		return nil, false, err
+	}
 	if authz.IsDraftAction(authz.Action(tool)) {
 		return executeDraft(ctx, db, principal, call, authz.Action(tool), raw)
 	}
