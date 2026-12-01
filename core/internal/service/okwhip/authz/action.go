@@ -41,7 +41,7 @@ var ErrActionDenied = errors.New("action is not permitted")
 
 func AgentActions() []Action {
 	actions := append(append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}, SourcingAgentActions()...), WhatsAppAgentActions()...)
-	return append(actions, WhatsAppAcquisitionAgentActions()...)
+	return append(append(actions, WhatsAppAcquisitionAgentActions()...), DraftAgentActions()...)
 }
 
 func IsAgentAction(action Action) bool {
@@ -76,6 +76,9 @@ func hasScope(scopes []string, action Action) bool {
 // Authorize retains legacy UI policy with BM4 off, but never gives MCP a
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
+	if IsDraftAction(action) && (principal.Channel != "mcp" || !DraftAuthoringAvailable() || !ValidDraftProfile(principal.ClientID, principal.Scopes)) {
+		return ErrActionDenied
+	}
 	if IsLocalSearchAction(action) && (principal.Channel != "mcp" || !LocalSearchAvailable() || !IsSearchClient(principal.ClientID)) {
 		return ErrActionDenied
 	}

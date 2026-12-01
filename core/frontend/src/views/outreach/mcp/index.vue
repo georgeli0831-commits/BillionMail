@@ -18,7 +18,15 @@
 			<n-alert type="info" class="mb-16px">
 				<p class="m-0">{{ t('outreach.mcp.help') }}</p>
 				<p class="mt-8px mb-0">
-					{{ t(remotePreset ? 'outreach.mcp.remotePresetHelp' : 'outreach.mcp.limitations') }}
+					{{
+						t(
+							data?.profile === DRAFT_REMOTE_PROFILE
+								? 'outreach.mcp.draftManagementHelp'
+								: remotePreset
+									? 'outreach.mcp.remotePresetHelp'
+									: 'outreach.mcp.limitations'
+						)
+					}}
 				</p>
 				<p class="mt-8px mb-0">{{ t('outreach.mcp.historyOnly') }}</p>
 			</n-alert>
@@ -86,7 +94,8 @@ import {
 	tokenStatus,
 	validClientList,
 	MCP_CLIENT_IDS,
-	REMOTE_PROFILE,
+	isRemoteProfile,
+	DRAFT_REMOTE_PROFILE,
 	legacySearchCollision,
 	type ClientList,
 	type TokenMetadata,
@@ -98,7 +107,7 @@ const capability = useMcpStore()
 const suppression = useSuppressionStore()
 const enabled = computed(() => capability.enabled && suppression.enabled)
 const data = ref<ClientList | null>(null)
-const remotePreset = computed(() => data.value?.profile === REMOTE_PROFILE)
+const remotePreset = computed(() => isRemoteProfile(data.value?.profile))
 const clients = computed(() => data.value?.clients || [])
 const loading = ref(false)
 const checking = ref(false)

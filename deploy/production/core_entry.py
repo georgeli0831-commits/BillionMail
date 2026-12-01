@@ -28,6 +28,9 @@ try:
         raise ValueError("administrator password must come from the owner file, not the environment")
     # MCP exists in production only as the remote read-only SSH socket mode.
     mcp, mode = os.getenv("BILLIONMAIL_OKWHIP_MCP_ENABLED", "false"), os.getenv("BILLIONMAIL_OKWHIP_MCP_MODE")
+    drafts = os.getenv("BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING", "false")
+    if drafts not in ("false", "true") or (drafts == "true" and mcp != "true"):
+        raise ValueError("draft authoring needs an explicit boolean and enabled MCP")
     if not (mcp == "false" and mode is None):
         if mcp != "true" or mode != "remote-readonly" or os.getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true":
             raise ValueError("MCP is allowed only in the remote read-only mode")

@@ -75,3 +75,11 @@ the earlier stateless server's request controller; that notification alone is
 not proof a write was withdrawn. After a disconnect or uncertain response, use
 the original idempotency key and read back through Go. No transport can undo an
 already committed operation.
+
+## Optional email draft authoring
+
+The separate, owner-enabled `codex-drafts` / `claude-drafts` purpose offers only
+HTML draft create/get/conditional-update tools for one day. Existing remote
+read-only clients keep their original scopes. It never sends, searches, calls
+AI, reads provider keys or modifies contacts/configuration. See
+[the opt-in and release runbook](../docs/okwhip/MCP-DRAFT-AUTHORING.md).

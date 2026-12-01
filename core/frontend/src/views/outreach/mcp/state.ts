@@ -8,6 +8,15 @@ export const SEARCH_CLIENT_IDS = ['codex-search', 'claude-search'] as const
 export const LOCAL_CLIENT_IDS = ['codex-desktop', 'claude-desktop', ...SEARCH_CLIENT_IDS] as const
 export const REMOTE_CLIENT_IDS = ['codex-remote', 'claude-remote'] as const
 export const REMOTE_PROFILE = 'production-ssh-readonly' as const
+export const DRAFT_REMOTE_PROFILE = 'production-ssh-readonly-with-drafts' as const
+export const DRAFT_CLIENT_IDS = ['codex-drafts', 'claude-drafts'] as const
+export const DRAFT_SCOPES = ['email_draft_create', 'email_draft_get', 'email_draft_update'] as const
+export const DRAFT_VALID_DAYS = 1
+export type RemoteProfile = typeof REMOTE_PROFILE | typeof DRAFT_REMOTE_PROFILE
+export const isRemoteProfile = (profile?: string) =>
+	profile === REMOTE_PROFILE || profile === DRAFT_REMOTE_PROFILE
+export const draftClient = (client: string) =>
+	(DRAFT_CLIENT_IDS as readonly string[]).includes(client)
 export const REMOTE_AGENT_ADDRESS = 'unix:/run/okwhip-mcp/agent.sock' as const
 export const REMOTE_VALID_DAYS = 7
 export const REMOTE_READ_SCOPES = [
@@ -27,7 +36,11 @@ export const REMOTE_READ_SCOPES = [
 	'sourcing_ai_result',
 	'sourcing_ai_metadata',
 ] as const
-export const MCP_CLIENT_IDS = [...LOCAL_CLIENT_IDS, ...REMOTE_CLIENT_IDS] as const
+export const MCP_CLIENT_IDS = [
+	...LOCAL_CLIENT_IDS,
+	...REMOTE_CLIENT_IDS,
+	...DRAFT_CLIENT_IDS,
+] as const
 export const MCP_SCOPES = [
 	'suppression_check',
 	'suppression_add',
@@ -61,22 +74,35 @@ export const MCP_SCOPES = [
 	...WHATSAPP_SCOPES,
 	...ACQUISITION_SCOPES,
 	...LOCAL_SEARCH_SCOPES,
+	...DRAFT_SCOPES,
 ] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
 export type ClientId = (typeof MCP_CLIENT_IDS)[number]
 export const LEGACY_MCP_SCOPES = MCP_SCOPES.filter(
-	scope => !(LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope)
+	scope =>
+		!(LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope) &&
+		!(DRAFT_SCOPES as readonly string[]).includes(scope)
 )
 export const searchClient = (client: string) =>
 	(SEARCH_CLIENT_IDS as readonly string[]).includes(client)
 export const remoteClient = (client: string) =>
 	(REMOTE_CLIENT_IDS as readonly string[]).includes(client)
 export const clientIdsForProfile = (profile?: string): readonly ClientId[] =>
-	profile === REMOTE_PROFILE ? REMOTE_CLIENT_IDS : profile === undefined ? LOCAL_CLIENT_IDS : []
+	profile === DRAFT_REMOTE_PROFILE
+		? [...REMOTE_CLIENT_IDS, ...DRAFT_CLIENT_IDS]
+		: profile === REMOTE_PROFILE
+			? REMOTE_CLIENT_IDS
+			: profile === undefined
+				? LOCAL_CLIENT_IDS
+				: []
 const clientAllowsScope = (client: string, scope: McpScope) =>
-	remoteClient(client)
-		? (REMOTE_READ_SCOPES as readonly string[]).includes(scope)
-		: searchClient(client) === (LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope)
+	draftClient(client)
+		? (DRAFT_SCOPES as readonly string[]).includes(scope)
+		: (DRAFT_SCOPES as readonly string[]).includes(scope)
+			? false
+			: remoteClient(client)
+				? (REMOTE_READ_SCOPES as readonly string[]).includes(scope)
+				: searchClient(client) === (LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope)
 export const scopesForClient = (client: string, available: McpScope[]) =>
 	available.filter(scope => clientAllowsScope(client, scope))
 export const legacySearchCollision = (row: { client_id: string; scopes: McpScope[] }) =>
@@ -95,7 +121,7 @@ export interface ClientList {
 	clients: TokenMetadata[]
 	agent_address: string
 	available_scopes: McpScope[]
-	profile?: typeof REMOTE_PROFILE
+	profile?: RemoteProfile
 }
 export interface IssueInput {
 	client_id: ClientId
@@ -144,6 +170,8 @@ export function validMetadata(data: unknown): data is TokenMetadata {
 		integer(data.expires_at, data.created_at + 1) &&
 		(!remoteClient(data.client_id) ||
 			data.expires_at - data.created_at <= REMOTE_VALID_DAYS * 86400) &&
+		(!draftClient(data.client_id) ||
+			data.expires_at - data.created_at <= DRAFT_VALID_DAYS * 86400) &&
 		integer(data.revoked_at) &&
 		integer(data.last_used_at)
 	)
@@ -155,7 +183,7 @@ export function validAgentAddress(value: unknown): value is string {
 }
 export function validClientList(data: unknown): data is ClientList {
 	if (!object(data)) return false
-	const remote = data.profile === REMOTE_PROFILE
+	const remote = typeof data.profile === 'string' && isRemoteProfile(data.profile)
 	return (
 		exactKeys(data, [
 			'clients',
@@ -167,7 +195,12 @@ export function validClientList(data: unknown): data is ClientList {
 			? data.agent_address === REMOTE_AGENT_ADDRESS
 			: validAgentAddress(data.agent_address)) &&
 		validScopes(data.available_scopes) &&
-		(!remote || data.available_scopes.every(scope => clientAllowsScope('codex-remote', scope))) &&
+		(!remote ||
+			data.available_scopes.every(
+				scope =>
+					clientAllowsScope('codex-remote', scope) ||
+					(data.profile === DRAFT_REMOTE_PROFILE && clientAllowsScope('codex-drafts', scope))
+			)) &&
 		Array.isArray(data.clients) &&
 		data.clients.length <= 200 &&
 		data.clients.every(validMetadata) &&
@@ -187,6 +220,7 @@ export function validIssueInput(input: IssueInput, available: McpScope[], profil
 		integer(input.valid_days, 1) &&
 		input.valid_days <= 90 &&
 		(!remoteClient(input.client_id) || input.valid_days === REMOTE_VALID_DAYS) &&
+		(!draftClient(input.client_id) || input.valid_days === DRAFT_VALID_DAYS) &&
 		validScopes(input.scopes) &&
 		input.scopes.every(scope => clientAllowsScope(input.client_id, scope)) &&
 		input.scopes.every(scope => available.includes(scope))

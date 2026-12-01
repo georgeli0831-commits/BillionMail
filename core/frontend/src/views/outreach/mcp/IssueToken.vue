@@ -35,7 +35,13 @@
 				{{ t('outreach.mcp.searchPresetHelp') }}
 			</n-alert>
 			<n-alert v-if="remotePreset" type="info" class="mb-16px">
-				{{ t('outreach.mcp.remotePresetHelp') }}
+				{{
+					t(
+						draftClient(form.client_id)
+							? 'outreach.mcp.draftPresetHelp'
+							: 'outreach.mcp.remotePresetHelp'
+					)
+				}}
 			</n-alert>
 			<n-alert v-if="blocked" type="warning" class="mb-16px">{{
 				t('outreach.mcp.revokeFirst')
@@ -53,11 +59,21 @@
 				</n-checkbox-group>
 			</n-form-item>
 			<n-form-item
-				:label="t(remotePreset ? 'outreach.mcp.remoteValidDays' : 'outreach.mcp.validDays')">
+				:label="
+					t(
+						remotePreset && !draftClient(form.client_id)
+							? 'outreach.mcp.remoteValidDays'
+							: 'outreach.mcp.validDays'
+					)
+				">
 				<n-input-number
 					v-model:value="form.valid_days"
-					:min="remotePreset ? REMOTE_VALID_DAYS : 1"
-					:max="remotePreset ? REMOTE_VALID_DAYS : 90"
+					:min="
+						draftClient(form.client_id) ? DRAFT_VALID_DAYS : remotePreset ? REMOTE_VALID_DAYS : 1
+					"
+					:max="
+						draftClient(form.client_id) ? DRAFT_VALID_DAYS : remotePreset ? REMOTE_VALID_DAYS : 90
+					"
 					:precision="0"
 					:disabled="saving || remotePreset" />
 			</n-form-item>
@@ -85,7 +101,10 @@ import { issueMcpToken } from '@/api/modules/outreach/mcp'
 import { writeIntent, type WriteIntent } from '../suppressions/state'
 import {
 	OneTimeIssue,
-	REMOTE_PROFILE,
+	type RemoteProfile,
+	isRemoteProfile,
+	draftClient,
+	DRAFT_VALID_DAYS,
 	REMOTE_VALID_DAYS,
 	clientIdsForProfile,
 	remoteClient,
@@ -102,13 +121,13 @@ const props = defineProps<{
 	canWrite: boolean
 	clients: TokenMetadata[]
 	availableScopes: McpScope[]
-	profile?: typeof REMOTE_PROFILE
+	profile?: RemoteProfile
 }>()
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 const secret = reactive(new OneTimeIssue())
-const remotePreset = computed(() => props.profile === REMOTE_PROFILE)
+const remotePreset = computed(() => isRemoteProfile(props.profile))
 const preset = () => ({
 	client_id: (remotePreset.value ? 'codex-remote' : 'codex-desktop') as ClientId,
 	scopes: remotePreset.value ? scopesForClient('codex-remote', props.availableScopes) : [],
@@ -133,10 +152,11 @@ watch(
 	() => form.client_id,
 	client => {
 		form.scopes =
-			searchClient(client) || remoteClient(client)
+			searchClient(client) || remoteClient(client) || draftClient(client)
 				? scopesForClient(client, props.availableScopes)
 				: []
 		if (remoteClient(client)) form.valid_days = REMOTE_VALID_DAYS
+		if (draftClient(client)) form.valid_days = DRAFT_VALID_DAYS
 		confirmed.value = false
 		failed.value = false
 		intent = null

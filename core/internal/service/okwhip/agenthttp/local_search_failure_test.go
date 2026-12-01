@@ -23,7 +23,8 @@ func TestMCPLocalPreviewInvalidAndMissingBudgetNeverCallsProvider(t *testing.T) 
 		return sourcingsearch.LocalSearchPreview{}, nil
 	}
 	for _, raw := range []string{
-		`{"provider":"brave","count":11,"query":"synthetic","confirm":true,"request_id":"synthetic-invalid"}`,
+		`{"provider":"brave","count":21,"query":"synthetic","confirm":true,"request_id":"synthetic-invalid"}`,
+		`{"provider":"serper","count":11,"query":"synthetic","confirm":true,"request_id":"synthetic-invalid"}`,
 		`{"provider":"brave","count":1,"query":"synthetic","confirm":false,"request_id":"synthetic-invalid"}`,
 		`{"provider":"hunter","count":1,"query":"synthetic","confirm":true,"request_id":"synthetic-invalid"}`,
 		`{"provider":"unknown","count":1,"query":"synthetic","confirm":true,"request_id":"synthetic-invalid"}`,
