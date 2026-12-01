@@ -1,9 +1,10 @@
-"""Offline opt-in checks for the controlled acquisition MCP clients. No state file, key, SSH or Docker mutation."""
+"""Offline acquisition opt-in checks. Only synthetic temporary state; no real keys, SSH or Docker."""
 import importlib.machinery
 import importlib.util
 import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "deploy/production"))
 import state  # noqa: E402
+from test_profile import make_state  # noqa: E402
 
 loader = importlib.machinery.SourceFileLoader("acquire_relay_fixture", str(ROOT / "deploy/production/mcp/okwhip-mcp-relay"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -43,6 +45,62 @@ class AcquisitionOptIn(unittest.TestCase):
         with patch.object(relay, "forward") as forward:
             self.assertEqual(relay.main(["relay", "codex-acquire"], {"SSH_ORIGINAL_COMMAND": relay.MARKER}, io.BytesIO(json.dumps(injected).encode()), io.BytesIO(), io.BytesIO()), 64)
             forward.assert_not_called()
+
+
+class AcquisitionSearchBudget(unittest.TestCase):
+    KEY = "BILLIONMAIL_OKWHIP_MCP_SEARCH_DAILY_LIMIT"
+    REMOTE = {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly",
+              "BILLIONMAIL_OKWHIP_U1_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_ACQUISITION": "true"}
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = make_state(Path(temp.name).resolve())
+
+    def rewrite(self, changes):
+        env = self.path / "runtime.env"
+        lines = [line for line in env.read_text().splitlines() if line.partition("=")[0] not in changes]
+        env.write_text("\n".join(lines + [key + "=" + value for key, value in changes.items()]) + "\n")
+
+    def test_omitted_budget_stays_unconfigured_and_does_not_enable_mcp(self):
+        values, _ = state.load(self.path, check_owner_files=False)
+        self.assertNotIn(self.KEY, values)
+        self.assertNotIn(self.KEY, set(state.FIXED) | state.REQUIRED)
+        self.assertEqual(values["BILLIONMAIL_OKWHIP_MCP_ENABLED"], "false")
+        self.rewrite({self.KEY: "2"})
+        values, _ = state.load(self.path, check_owner_files=False)
+        self.assertEqual(values[self.KEY], "2")
+        self.assertEqual(values["BILLIONMAIL_OKWHIP_MCP_ENABLED"], "false")
+
+    def test_explicit_daily_search_budget_roundtrips(self):
+        self.rewrite(self.REMOTE)
+        for value in ("1", "2", "100"):
+            with self.subTest(value=value):
+                self.rewrite({self.KEY: value})
+                values, _ = state.load(self.path, check_owner_files=False)
+                self.assertEqual(values[self.KEY], value)
+                self.assertEqual(values["BILLIONMAIL_MAIL_DELIVERY_ENABLED"], "false")
+                self.assertEqual(values["BILLIONMAIL_OKWHIP_MCP_MODE"], "remote-readonly")
+
+    def test_noncanonical_or_out_of_range_budget_refused(self):
+        self.rewrite(self.REMOTE)
+        for value in ("", "0", "101", "-1", "01", "+1", "1.0", "true", " 2", "2 ", "1e1"):
+            with self.subTest(value=value):
+                self.rewrite({self.KEY: value})
+                with self.assertRaises(ValueError):
+                    state.load(self.path, check_owner_files=False)
+
+    def test_budget_does_not_allow_other_runtime_keys_or_smtp(self):
+        self.rewrite({**self.REMOTE, self.KEY: "2"})
+        env = self.path / "runtime.env"
+        original = env.read_text()
+        for changes in ({self.KEY + "_EXTRA": "2"}, {"BILLIONMAIL_OKWHIP_MCP_AGENT_PORT": "1234"},
+                        {"BILLIONMAIL_MAIL_DELIVERY_ENABLED": "true"}):
+            with self.subTest(changes=changes):
+                env.write_text(original)
+                self.rewrite(changes)
+                with self.assertRaises(ValueError):
+                    state.load(self.path, check_owner_files=False)
 
 
 if __name__ == "__main__":
