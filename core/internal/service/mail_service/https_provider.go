@@ -21,6 +21,9 @@ import (
 // httpsProviderActive is a test seam over mailprovider.Active.
 var httpsProviderActive = mailprovider.Active
 
+// HTTPSProviderActive reports whether sends go through the HTTPS provider.
+func HTTPSProviderActive() bool { return httpsProviderActive() }
+
 // httpsDeliver is a test seam over mailprovider.Deliver.
 var httpsDeliver = mailprovider.Deliver
 
@@ -63,6 +66,9 @@ func (e *EmailSender) httpsMail(message Message, recipients []string) (mailprovi
 	}
 	sum := sha256.Sum256([]byte(messageID + "\n" + strings.Join(recipients, "\n")))
 	m.IdempotencyKey = "bm-" + hex.EncodeToString(sum[:])[:48]
+	if message.DispatchKey != "" {
+		m.DispatchKey, m.MessageID = message.DispatchKey, messageID
+	}
 	return m, nil
 }
 

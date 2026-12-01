@@ -90,3 +90,25 @@ func TestHTTPSProviderKeepsDisabledAndGuardSemantics(t *testing.T) {
 		t.Fatal("delivery gate must stop before the provider")
 	}
 }
+
+func TestHTTPSProviderCarriesDispatchIdentity(t *testing.T) {
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "true")
+	var got mailprovider.Mail
+	withProvider(t, true, func(_ context.Context, m mailprovider.Mail) (mailprovider.Result, error) {
+		got = m
+		return mailprovider.Result{ID: "synthetic"}, nil
+	})
+	sender := &EmailSender{Email: "sales@example.com", Host: "smtp.invalid", Port: "25"}
+	message := NewMessage("t", "<p>c</p>")
+	message.SetMessageID("<9.reserved@example.com>")
+	message.DispatchKey = "campaign:7:42"
+	if err := sender.Send(message, []string{"a@example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if got.DispatchKey != "campaign:7:42" || got.MessageID != "<9.reserved@example.com>" {
+		t.Fatalf("dispatch identity not carried: %+v", got)
+	}
+	if _, leaked := got.Headers["DispatchKey"]; leaked {
+		t.Fatal("dispatch key must never become a header")
+	}
+}

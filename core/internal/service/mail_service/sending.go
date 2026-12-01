@@ -25,6 +25,9 @@ type Message struct {
 	Title   string
 	Content string
 	Headers map[string]string
+	// DispatchKey (Okwhip, 2026-12-01) identifies one recoverable queued send
+	// for the HTTPS provider ledger; it is never sent as a header.
+	DispatchKey string
 }
 
 // MailTitle get title of email

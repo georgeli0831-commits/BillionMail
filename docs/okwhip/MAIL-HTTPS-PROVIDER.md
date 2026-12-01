@@ -16,6 +16,7 @@ Missing 2 or 3 returns the outbound-policy *disabled* error, so queues keep the 
 ## Request and outcomes
 - Exactly `POST https://api.resend.com/emails`, JSON fields `from,to(≤50),subject,html|text,reply_to,headers` only; pass-through headers limited to `List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `X-*`. No attachments/cc/bcc/scheduling/templates.
 - `Idempotency-Key` = `bm-` + sha256(Message-ID + recipients)[:48]; the provider dedupes for 24h.
+- Campaign crash recovery (`resetFetchedRecords`): each campaign recipient has a dispatch key `campaign:<task>:<recipient>` and a row in `okwhip_mail_https_dispatch`. The Message-ID is reserved there before tracking links are built; before the single HTTP call the exact JSON body, its SHA-256 and the idempotency key (`dk-` + sha256(key, attempt)) are committed as `sending`. Recovery of the same dispatch reuses the reserved Message-ID and replays the stored bytes with the same key (Resend dedupes for 24h); a recorded `accepted` sends nothing. An unresolved attempt older than 23h is **not** re-sent (`ErrNeedsReview`, manual check). A definite 4xx rejection allows a fresh attempt with a new key. A message built with a different Message-ID than the reserved one is refused before I/O. API mail keeps its fixed Message-ID key (unchanged).
 - One attempt, no automatic retry. 2xx with id → sent. 4xx (except 408/409) → rejected, not sent. 5xx, 408, 409, transport error, 2xx without id → **uncertain** (may have been sent; do not resend immediately).
 
 ## Broker rule (`deploy/local-ai/broker/mail_operations.py`)

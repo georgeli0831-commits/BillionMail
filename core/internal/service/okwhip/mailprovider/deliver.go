@@ -12,8 +12,12 @@ import (
 	"net/http"
 	"net/mail"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/frame/g"
 )
 
 // Limits mirror the broker's closed "mail" operation.
@@ -56,10 +60,16 @@ type Mail struct {
 	ReplyTo        string
 	Headers        map[string]string
 	IdempotencyKey string
+	// DispatchKey, when set, makes the send durable and recoverable through
+	// the ledger: MessageID must be the one ReserveMessageID returned.
+	DispatchKey string
+	MessageID   string
 }
 
 type Result struct {
 	ID string
+	// Replayed: a ledger row already recorded acceptance; nothing was sent now.
+	Replayed bool
 }
 
 type request struct {
@@ -141,10 +151,13 @@ func build(cfg config, m Mail) (request, error) {
 }
 
 // Deliver posts one message once. It never retries: a repeated call with the
-// same idempotency key is deduplicated by the provider (24 hours).
+// same idempotency key is deduplicated by the provider (24 hours). With a
+// DispatchKey the request bytes, key and outcome are kept in the ledger, so a
+// recovered dispatch replays the identical request instead of a new one.
 //
 // Error classes: outbound-policy disabled (nothing attempted, keep pending),
-// ErrRejected (provider answered 4xx, not sent), ErrUncertain (may be sent).
+// ErrRejected (provider answered 4xx, not sent), ErrUncertain (may be sent),
+// ErrNeedsReview (unresolved and older than the provider's dedupe window).
 func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if err := outboundpolicy.Require(); err != nil {
 		return Result{}, err
@@ -153,7 +166,11 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if err != nil {
 		return Result{}, notStarted(err)
 	}
-	if !idemKey.MatchString(m.IdempotencyKey) {
+	durable := m.DispatchKey != ""
+	if durable && (!ValidDispatchKey(m.DispatchKey) || m.MessageID == "") {
+		return Result{}, ErrMessage
+	}
+	if !durable && !idemKey.MatchString(m.IdempotencyKey) {
 		return Result{}, ErrMessage
 	}
 	req, err := build(cfg, m)
@@ -168,39 +185,65 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if err != nil {
 		return Result{}, notStarted(err)
 	}
+	key := m.IdempotencyKey
+	if durable {
+		p, err := begin(ctx, ledgerDB(), m.DispatchKey, m.MessageID, raw)
+		if err != nil {
+			return Result{}, err
+		}
+		if p.done != nil {
+			return *p.done, nil
+		}
+		raw, key = p.payload, p.key
+	}
+	result, state, code, err := post(ctx, client, cfg, raw, key)
+	if durable {
+		if ledgerErr := finish(ledgerDB(), m.DispatchKey, state, result.ID, code); ledgerErr != nil && err == nil {
+			// Accepted but not recorded: a recovery replays the same key and bytes.
+			return result, nil
+		}
+	}
+	return result, err
+}
+
+func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key string) (Result, string, string, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 	if err != nil {
-		return Result{}, notStarted(err)
+		return Result{}, "rejected", "request", notStarted(err)
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Idempotency-Key", m.IdempotencyKey)
+	httpReq.Header.Set("Idempotency-Key", key)
 	// Last check before any byte leaves the process.
 	if err := outboundpolicy.Require(); err != nil {
-		return Result{}, err
+		return Result{}, "rejected", "disabled", err
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return Result{}, ErrUncertain
+		return Result{}, "unknown", "network", ErrUncertain
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	code := "http_" + strconv.Itoa(resp.StatusCode)
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		var out struct {
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(body, &out) != nil || out.ID == "" || len(out.ID) > 200 {
-			return Result{}, ErrUncertain
+			return Result{}, "unknown", code, ErrUncertain
 		}
-		return Result{ID: out.ID}, nil
+		return Result{ID: out.ID}, "accepted", "", nil
 	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusConflict:
 		// 409 is an idempotency-key collision whose original outcome is unknown.
-		return Result{}, fmt.Errorf("%w（HTTP %d）", ErrRejected, resp.StatusCode)
+		return Result{}, "rejected", code, fmt.Errorf("%w（HTTP %d）", ErrRejected, resp.StatusCode)
 	default:
-		return Result{}, ErrUncertain
+		return Result{}, "unknown", code, ErrUncertain
 	}
 }
+
+// ledgerDB is a test seam over the default database.
+var ledgerDB = func() gdb.DB { return g.DB() }
 
 // endpoint is a test seam over Endpoint.
 var endpoint = Endpoint
