@@ -55,10 +55,18 @@ func companySources(ctx context.Context, db gdb.DB, ids []int64) (map[int64][]Im
 			facts = `(SELECT count(DISTINCT l.evidence_id) FROM okwhip_sourcing_import_evidence_sources l WHERE l.company_id=m.company_id AND l.batch_id=m.batch_id)`
 			origin = `CASE WHEN ` + facts + `>0 THEN 'evidence_sources' ELSE 'import_members' END`
 		}
-		rows, err = db.GetAll(ctx, `SELECT m.company_id,m.batch_id,i.source_name,i.source_kind,i.file_name,count(DISTINCT m.source_row) AS rows,min(m.source_row) AS first_row,
+		// Members first; a legacy batch column with no member row (not yet
+		// backfilled) is still shown so no source disappears.
+		rows, err = db.GetAll(ctx, `SELECT * FROM (
+ SELECT m.company_id,m.batch_id,i.source_name,i.source_kind,i.file_name,count(DISTINCT m.source_row) AS rows,min(m.source_row) AS first_row,
  `+facts+` AS facts, `+origin+` AS origin
  FROM okwhip_sourcing_import_members m JOIN okwhip_sourcing_imports i ON i.id=m.batch_id WHERE m.company_id IN(?)
- GROUP BY m.company_id,m.batch_id,i.source_name,i.source_kind,i.file_name ORDER BY m.company_id,m.batch_id`, ids)
+ GROUP BY m.company_id,m.batch_id,i.source_name,i.source_kind,i.file_name
+ UNION ALL
+ SELECT c.id,i.id,i.source_name,i.source_kind,i.file_name,1,0,0,'company_batch'
+ FROM okwhip_sourcing_companies c JOIN okwhip_sourcing_imports i ON i.id=c.import_batch_id WHERE c.id IN(?)
+ AND NOT EXISTS(SELECT 1 FROM okwhip_sourcing_import_members m WHERE m.company_id=c.id AND m.batch_id=c.import_batch_id)
+ ) s ORDER BY company_id,batch_id`, ids, ids)
 	default:
 		rows, err = db.GetAll(ctx, `SELECT c.id AS company_id,i.id AS batch_id,i.source_name,i.source_kind,i.file_name,1 AS rows,0 AS first_row,0 AS facts,'company_batch' AS origin
  FROM okwhip_sourcing_companies c JOIN okwhip_sourcing_imports i ON i.id=c.import_batch_id WHERE c.id IN(?) ORDER BY c.id`, ids)

@@ -15,6 +15,9 @@
 		<n-descriptions-item label="客户类型">{{
 			companyTypeOptions.find(item => item.value === company.company_type)?.label || '待核实'
 		}}</n-descriptions-item>
+		<n-descriptions-item label="自定义企业类型（手动标签）">{{
+			company.company_type_label || '未提供'
+		}}</n-descriptions-item>
 		<n-descriptions-item label="行业 / 规模">{{
 			[company.industry, company.size_band].filter(Boolean).join(' / ') || '未知'
 		}}</n-descriptions-item>

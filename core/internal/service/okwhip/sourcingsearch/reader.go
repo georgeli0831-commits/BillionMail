@@ -88,6 +88,11 @@ func hydrate(ctx context.Context, tx gdb.TX, records []record) error {
 		}
 		records[index].evidence = append(records[index].evidence, evidence)
 	}
+	for i := range records {
+		if _, _, err := sourcing.ImportReferencesTx(tx, records[i].company.ID, records[i].evidence); err != nil {
+			return err
+		}
+	}
 	rows, err = tx.GetAll(`SELECT c.*,EXISTS(SELECT 1 FROM okwhip_suppressions p WHERE (p.kind='email' AND p.value=c.email) OR (p.kind='domain' AND (p.value=substring(c.email from '@([^@]+)$') OR right(substring(c.email from '@([^@]+)$'),length(p.value)+1)='.'||p.value))) AS suppressed FROM okwhip_sourcing_contacts c WHERE company_id IN (`+clause+`) ORDER BY id`, args...)
 	if err != nil {
 		return err

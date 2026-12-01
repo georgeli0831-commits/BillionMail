@@ -52,6 +52,7 @@ watch(show, open => {
 				state: props.initial.state,
 				entity_role: props.initial.entity_role,
 				company_type: props.initial.company_type,
+				company_type_label: props.initial.company_type_label || '',
 				industry: props.initial.industry,
 				size_band: props.initial.size_band,
 				products: [...props.initial.products],

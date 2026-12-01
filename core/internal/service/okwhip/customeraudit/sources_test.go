@@ -28,12 +28,18 @@ func TestFindingsShowImportSources(t *testing.T) {
 		t.Fatal("a company without a batch has no source")
 	}
 
-	exec(t, db, `CREATE TABLE okwhip_sourcing_import_members (id BIGSERIAL PRIMARY KEY, batch_id BIGINT NOT NULL, company_id BIGINT NOT NULL, source_row INTEGER NOT NULL, disposition TEXT NOT NULL, content_hash TEXT NOT NULL, created_at BIGINT NOT NULL DEFAULT 1, updated_at BIGINT NOT NULL DEFAULT 1)`)
-	exec(t, db, `CREATE TABLE okwhip_sourcing_import_evidence_sources (id BIGSERIAL PRIMARY KEY, member_id BIGINT NOT NULL, company_id BIGINT NOT NULL, batch_id BIGINT NOT NULL, source_row INTEGER NOT NULL, evidence_id BIGINT NOT NULL, created_at BIGINT NOT NULL DEFAULT 1, updated_at BIGINT NOT NULL DEFAULT 1)`)
-	exec(t, db, `INSERT INTO okwhip_sourcing_import_members(batch_id,company_id,source_row,disposition,content_hash) VALUES(9,?,1,'legacy',''),(9,?,2,'reused','h'),(10,?,7,'reused','h')`, ids["a1"], ids["a1"], ids["a2"])
-	exec(t, db, `INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES(?,'{"label":"fact","kind":"customs_shipment"}',1,1)`, ids["a1"])
-	evidence, _ := db.GetValue(ctx, `SELECT max(id) FROM okwhip_sourcing_evidence`)
-	exec(t, db, `INSERT INTO okwhip_sourcing_import_evidence_sources(member_id,company_id,batch_id,source_row,evidence_id) VALUES(1,?,9,1,?)`, ids["a1"], evidence.Int64())
+	// The real multi-source tables (with their immutability and observation
+	// triggers) come from sourcing.SchemaStatements in the fixture.
+	member, err := db.GetValue(ctx, `INSERT INTO okwhip_sourcing_import_members(batch_id,company_id,source_row,disposition,content_hash,created_at,updated_at) VALUES(9,?,1,'legacy','',1,1) RETURNING id`, ids["a1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, `INSERT INTO okwhip_sourcing_import_members(batch_id,company_id,source_row,disposition,content_hash,created_at,updated_at) VALUES(9,?,2,'reused','h',1,1),(10,?,7,'reused','h',1,1)`, ids["a1"], ids["a2"])
+	evidence, err := db.GetValue(ctx, `INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES(?,'{"label":"fact","kind":"customs_shipment","retrieved_at":1}',1,1) RETURNING id`, ids["a1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, `INSERT INTO okwhip_sourcing_import_evidence_sources(member_id,company_id,batch_id,source_row,evidence_id,created_at,updated_at) VALUES(?,?,9,1,?,1,1)`, member.Int64(), ids["a1"], evidence.Int64())
 
 	list, _, err := s.Findings(ctx, FindingQuery{RunID: run.ID, Class: "exact", Kind: KindCompany})
 	if err != nil || len(list) != 1 {

@@ -26,6 +26,7 @@ export interface TranslationJob {
 	state: 'started' | 'completed' | 'failed'
 	result_template_id: number
 	error_code: string
+	validation_reason?: string
 }
 export const languageVersions = (id: number) =>
 	instance.get<LanguageVersion[], LanguageVersion[]>('/email_template/languages', {

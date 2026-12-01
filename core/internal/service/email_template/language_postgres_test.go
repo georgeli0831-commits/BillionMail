@@ -210,3 +210,36 @@ func TestLanguagePostgresDistinctKeysWithSharedPrefixCreateDistinctDrafts(t *tes
 	}
 	countTemplates(t, db, 3)
 }
+
+func TestLanguagePostgresClosedValidationReasonPersistsWithoutRawOutput(t *testing.T) {
+	db := languageFixture(t)
+	ctx := context.Background()
+	calls := 0
+	input := languageRequest("language_reason_00001")
+	job, err := translateLanguage(ctx, db, input, func(context.Context, string, string, string, string) (string, error) {
+		calls++
+		return `{"translations":[{"id":"t0","text":"Bonjour 18+"}]}`, nil
+	})
+	if err != nil || job == nil || job.State != "failed" || job.ErrorCode != "invalid_translation" || job.ValidationReason != "PROTECTED_VALUE" || job.ResultTemplateID != 0 {
+		t.Fatal("closed validation reason was not returned", job, err)
+	}
+	row, err := db.GetOne(ctx, `SELECT error_code FROM okwhip_email_translation_jobs WHERE key=?`, input.IdempotencyKey)
+	if err != nil || row["error_code"].String() != "invalid_translation:PROTECTED_VALUE" {
+		t.Fatal("reason storage did not use the closed existing column", err)
+	}
+	countTemplates(t, db, 1)
+	replay, err := translateLanguage(ctx, db, input, func(context.Context, string, string, string, string) (string, error) {
+		calls++
+		return "", errors.New("must not run")
+	})
+	if err != nil || replay.ValidationReason != "PROTECTED_VALUE" || calls != 1 {
+		t.Fatal("reading a failed attempt retried the model", err, calls)
+	}
+	if _, err = db.Exec(ctx, `UPDATE okwhip_email_translation_jobs SET error_code='invalid_translation' WHERE key=?`, input.IdempotencyKey); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := readTranslationJob(ctx, db, input.IdempotencyKey)
+	if err != nil || legacy.ErrorCode != "invalid_translation" || legacy.ValidationReason != "" {
+		t.Fatal("legacy job no longer reads unchanged", err)
+	}
+}

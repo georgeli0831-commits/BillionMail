@@ -65,7 +65,7 @@
 </template>
 <script setup lang="tsx">
 import { NButton, NTag, type DataTableColumns } from 'naive-ui'
-import { listCompanies } from '@/api/modules/sourcing'
+import { listCompanies, getStrategy } from '@/api/modules/sourcing'
 import type { Company, Strategy } from '@/types/sourcing'
 import { statusLabel, roleOptions, companyTypeOptions } from './state'
 import CompanyEditor from './CompanyEditor.vue'
@@ -170,5 +170,17 @@ async function load() {
 		if (current === sequence) loading.value = false
 	}
 }
-onMounted(load)
+const route = useRoute()
+onMounted(async () => {
+	const id = typeof route.query.strategy_id === 'string' ? Number(route.query.strategy_id) : 0
+	if (Number.isSafeInteger(id) && id > 0) {
+		try {
+			selectedStrategy.value = await getStrategy(id)
+		} catch {
+			failed.value = true
+			return
+		}
+	}
+	await load()
+})
 </script>

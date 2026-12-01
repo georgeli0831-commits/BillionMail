@@ -17,7 +17,7 @@ import (
 
 func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (res *v1.CreateTaskRes, err error) {
 	res = &v1.CreateTaskRes{}
-	if policyErr := outboundpolicy.Require(); policyErr != nil {
+	if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 		res.Code = 503
 		res.SetError(policyErr)
 		return res, nil

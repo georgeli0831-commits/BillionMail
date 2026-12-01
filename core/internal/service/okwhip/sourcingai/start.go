@@ -2,6 +2,7 @@ package sourcingai
 
 import (
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"context"
 	"net/url"
@@ -123,6 +124,13 @@ func (s *Store) Start(ctx context.Context, input StartInput, p authz.Principal, 
 		}
 		run := Run{ID: id, Version: 1, StrategyID: strategy.ID, StrategyVersion: strategy.Version, Filters: input.Filters, Mode: input.Mode, TargetChannel: input.TargetChannel, ExecutionMode: execution, SupplierName: input.SupplierName, ModelID: input.ModelID, Status: "queued", Total: len(companies), Budget: Budget{MaxPages: strategy.Config.MaxPages, MaxHTTPRequests: httpCap, MaxModelCalls: strategy.Config.MaxModelCalls, MaxTokens: strategy.Config.MaxTokens}, CreatedAt: now, UpdatedAt: now}
 		_, err = tx.Exec(`INSERT INTO okwhip_sourcing_ai_runs(id,status,actor_id,actor_label,actor_source,principal,input,strategy,companies,data,budget,created_at,updated_at) VALUES(?,?,?,?,?,CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),?,?)`, id, "queued", actor.ID, actor.Label, actor.Source, encode(p), encode(input), encode(strategy), encode(companies), encode(run), encode(run.Budget), now, now)
-		return run, err
+		if err != nil {
+			return Run{}, err
+		}
+		_, err = customerbatch.RegisterTx(tx, customerbatch.Input{Family: "ai", Provider: run.SupplierName, Model: run.ModelID, Operation: run.Mode, OriginKind: "ai", OriginID: run.ID, StrategyID: run.StrategyID, Status: run.Status, StorageMode: "stored", Parameters: customerbatch.Parameters{Mode: run.Mode, TargetChannel: run.TargetChannel}, CreatedAt: now})
+		if err != nil {
+			return Run{}, err
+		}
+		return run, customerbatch.SyncAIStatsTx(tx, run.ID)
 	})
 }

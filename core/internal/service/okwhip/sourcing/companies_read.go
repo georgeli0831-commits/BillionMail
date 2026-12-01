@@ -100,6 +100,9 @@ func detailTx(ctx context.Context, tx gdb.TX, id int64) (CompanyDetail, error) {
 		}
 		detail.Evidence = append(detail.Evidence, entry)
 	}
+	if _, _, err := ImportReferencesTx(tx, id, detail.Evidence); err != nil {
+		return detail, err
+	}
 	archive, err := auditarchive.PresentTX(tx)
 	if err != nil {
 		return detail, err

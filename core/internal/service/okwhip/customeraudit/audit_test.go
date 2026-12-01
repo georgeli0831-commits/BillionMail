@@ -428,12 +428,14 @@ func TestBatchFilterIncludesMultiSourceImportMembers(t *testing.T) {
 	ctx := context.Background()
 	exec(t, db, `UPDATE okwhip_sourcing_companies SET import_batch_id=9 WHERE id=?`, ids["a1"])
 	only, err := s.CreateRun(ctx, 1, Scope{Kinds: []string{KindCompany}, ImportBatchID: 9}, "run-key-0000000040")
-	if err != nil || only.Total != 1 || only.Scope.ImportMembers {
+	// The member table now always exists; the legacy column still counts.
+	if err != nil || only.Total != 1 || !only.Scope.ImportMembers {
 		t.Fatalf("legacy batch column only: %+v %v", only, err)
 	}
 	_, _ = s.Cancel(ctx, 1, only.ID)
-	exec(t, db, `CREATE TABLE okwhip_sourcing_import_members (batch_id BIGINT NOT NULL, company_id BIGINT NOT NULL, source_row INTEGER NOT NULL, disposition TEXT NOT NULL, content_hash TEXT NOT NULL)`)
-	exec(t, db, `INSERT INTO okwhip_sourcing_import_members VALUES(9,?,1,'reused','h'),(9,?,2,'created','h2')`, ids["a2"], ids["b1"])
+	exec(t, db, `INSERT INTO okwhip_sourcing_imports(id,strategy_id,strategy_version,source,source_kind,source_name,terms_note,file_name,canonical_payload_sha256,column_mapping,columns,row_count,retrieved_at,created_at,updated_at)
+ VALUES(9,1,1,'upload','customs','Synthetic customs','n','customs.csv','h','{}','[]',3,1,1,1) ON CONFLICT DO NOTHING`)
+	exec(t, db, `INSERT INTO okwhip_sourcing_import_members(batch_id,company_id,source_row,disposition,content_hash,created_at,updated_at) VALUES(9,?,1,'reused','h',1,1),(9,?,2,'created','h2',1,1)`, ids["a2"], ids["b1"])
 	multi, err := s.CreateRun(ctx, 1, Scope{Kinds: []string{KindCompany}, ImportBatchID: 9}, "run-key-0000000041")
 	if err != nil || multi.Total != 3 || !multi.Scope.ImportMembers {
 		t.Fatalf("multi-source batch: %+v %v", multi, err)

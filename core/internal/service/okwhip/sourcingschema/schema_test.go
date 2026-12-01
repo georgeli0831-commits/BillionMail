@@ -33,7 +33,7 @@ func TestCanonicalFilterLimits(t *testing.T) {
 		t.Fatal("valid canonical filters refused", err)
 	}
 	for _, edit := range []func(map[string]any){
-		func(v map[string]any) { v["schema_version"] = 2 },
+		func(v map[string]any) { v["schema_version"] = 999 },
 		func(v map[string]any) {
 			v["include_all"] = []any{map[string]any{"term": strings.Repeat("字", 101), "match": "exact"}}
 		},
@@ -49,5 +49,22 @@ func TestCanonicalFilterLimits(t *testing.T) {
 		if ValidateFilters(value) == nil {
 			t.Fatal("accepted out-of-contract filters")
 		}
+	}
+}
+
+func TestV2CustomLabelsWithoutWeakeningV1(t *testing.T) {
+	value := emptyFilters(t)
+	value["company_type_labels"] = []any{}
+	if ValidateFilters(value) == nil {
+		t.Fatal("v2 empty property accepted by v1")
+	}
+	value["schema_version"] = 2
+	value["company_type_labels"] = []any{"Equipment service supplier"}
+	if err := ValidateFilters(value); err != nil {
+		t.Fatal("valid v2", err)
+	}
+	value["company_type_labels"] = []any{strings.Repeat("中", 101)}
+	if ValidateFilters(value) == nil {
+		t.Fatal("unbounded custom labels")
 	}
 }

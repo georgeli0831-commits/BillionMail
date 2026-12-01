@@ -5,8 +5,10 @@
 	>
 	<n-alert v-if="error" type="error" class="mb-16px" role="alert">{{ error }}</n-alert>
 	<n-alert v-if="result" type="success" class="mb-16px"
-		>导入批次 #{{ result.batch_id }} 已创建
-		{{ result.count }} 家候选公司。邮箱均为未验证；请到候选公司补证据并审核。
+		>{{ result.batch_name || `导入批次 #${result.batch_id}` }} 已处理 {{ result.count }} 行；新增
+		{{ result.new_count }}、复用 {{ result.reused_count }}、待审 {{ result.review_count }}、冲突
+		{{ result.conflict_count }}。原资料和联系许可不会被覆盖。
+		<n-button text type="primary" @click="openCandidates">查看客户开发候选资料</n-button>
 		<p class="break-all">规范数据 SHA256：{{ result.canonical_payload_sha256 }}</p></n-alert
 	>
 	<n-card title="1. 选择策略与数据来源" class="mb-16px">
@@ -15,6 +17,15 @@
 				<n-form-item label="开发策略"
 					><strategy-select v-model="selectedStrategy" label="导入开发策略" :disabled="busy"
 				/></n-form-item>
+				<n-form-item v-if="!selectedStrategy" label="默认客户开发策略">
+					<n-popconfirm @positive-click="useDefaultStrategy"
+						><template #trigger
+							><n-button :loading="creatingDefault" :disabled="busy"
+								>创建 / 使用默认海关候选策略</n-button
+							></template
+						>创建专用策略及隔离名单组；仅写入候选，仍需人工审核，不授予联系许可。</n-popconfirm
+					>
+				</n-form-item>
 				<n-form-item label="数据类别"
 					><n-select
 						v-model:value="metadata.source_kind"
@@ -102,6 +113,7 @@
 	</n-card>
 </template>
 <script setup lang="ts">
+import { ensureCustomsStrategy } from '@/api/modules/customer-batches'
 import { previewImport, commitImport } from '@/api/modules/sourcing'
 import type { ImportInput, ImportPreview, ImportResult, Strategy } from '@/types/sourcing'
 import type { ParsedSheet } from './parser-core'
@@ -111,6 +123,22 @@ import MappingEditor from './MappingEditor.vue'
 import StrategySelect from './StrategySelect.vue'
 import { writeIntent, type Intent } from './state'
 import ImportPreviewPanel from './ImportPreview.vue'
+const router = useRouter()
+const creatingDefault = ref(false)
+const defaultKey = crypto.randomUUID()
+async function useDefaultStrategy() {
+	creatingDefault.value = true
+	try {
+		selectedStrategy.value = await ensureCustomsStrategy(defaultKey)
+	} catch {
+		error.value = '默认策略创建或读取失败，请刷新重试，或选择其他策略。'
+	} finally {
+		creatingDefault.value = false
+	}
+}
+function openCandidates() {
+	router.push({ name: 'OutreachCompanies', query: { strategy_id: selectedStrategy.value?.id } })
+}
 const selectedStrategy = ref<Strategy | null>(null),
 	sheets = ref<string[]>([]),
 	sheetIndex = ref(0),
@@ -132,7 +160,9 @@ const error = ref(''),
 	previewData = ref<ImportPreview | null>(null),
 	result = ref<ImportResult | null>(null),
 	importConfirmed = ref(false)
-const busy = computed(() => parsing.value || previewing.value || committing.value)
+const busy = computed(
+	() => parsing.value || previewing.value || committing.value || creatingDefault.value
+)
 const ready = computed(
 	() =>
 		selectedStrategy.value &&

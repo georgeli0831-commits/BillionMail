@@ -1,13 +1,14 @@
 import type { CompanyInput, SourcingFilters, StrategyConfig } from '@/types/sourcing'
 
 export const defaultFilters = (): SourcingFilters => ({
-	schema_version: 1,
+	schema_version: 2,
 	include_all: [],
 	include_any: [],
 	exclude: [],
 	countries: [],
 	states: [],
 	company_types: [],
+	company_type_labels: [],
 	industries: [],
 	size_bands: [],
 	purchase: { from: '', to: '', products: [], hs_codes: [], min_shipments: 0 },
@@ -37,6 +38,7 @@ export const defaultCompany = (): CompanyInput => ({
 	state: '',
 	entity_role: 'unknown',
 	company_type: 'unknown',
+	company_type_label: '',
 	industry: '',
 	size_band: '',
 	products: [],

@@ -35,7 +35,9 @@
 			</p>
 			<p>
 				客户类型：{{
-					companyTypeOptions.find(type => type.value === item.company_type)?.label || '待核实'
+					item.company_type_label ||
+					companyTypeOptions.find(type => type.value === item.company_type)?.label ||
+					'待核实'
 				}}；记录状态：{{ statusLabel[item.company_status] || '待核实' }}；证据完整度
 				{{ item.evidence_completeness }}%
 			</p>

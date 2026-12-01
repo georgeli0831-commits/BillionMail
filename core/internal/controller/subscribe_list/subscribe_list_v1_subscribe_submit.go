@@ -17,7 +17,7 @@ import (
 
 func (c *ControllerV1) SubscribeSubmit(ctx context.Context, req *v1.SubscribeSubmitReq) (res *v1.SubscribeSubmitRes, err error) {
 	res = &v1.SubscribeSubmitRes{}
-	if policyErr := outboundpolicy.Require(); policyErr != nil {
+	if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 		res.Code = 503
 		res.SetError(policyErr)
 		return res, nil

@@ -11,7 +11,7 @@ const MaxImportBytes = 4 * 1024 * 1024
 
 var importFields = map[string]bool{
 	"name": true, "domain": true, "country": true, "state": true,
-	"entity_role": true, "company_type": true, "industry": true, "size_band": true,
+	"entity_role": true, "company_type": true, "company_type_label": true, "industry": true, "size_band": true,
 	"products": true, "hs_codes": true, "shipment_date": true, "shipment_count": true,
 	"notes": true, "email": true, "email_source_url": true, "contact_name": true,
 	"phone": true, "phone_source_url": true, "whatsapp_url": true, "whatsapp_source_url": true,
@@ -108,7 +108,7 @@ func parseImportRow(mapping map[string]int, row []string, number int, sourceKind
 			values[field] = row[index]
 		}
 	}
-	company := CompanyInput{Name: values["name"], Domain: values["domain"], Country: values["country"], State: values["state"], EntityRole: values["entity_role"], CompanyType: values["company_type"], Industry: values["industry"], SizeBand: values["size_band"], Products: splitValues(values["products"]), HSCodes: splitValues(values["hs_codes"]), ShipmentDate: values["shipment_date"], Notes: values["notes"]}
+	company := CompanyInput{Name: values["name"], Domain: values["domain"], Country: values["country"], State: values["state"], EntityRole: values["entity_role"], CompanyType: values["company_type"], CompanyTypeLabel: values["company_type_label"], Industry: values["industry"], SizeBand: values["size_band"], Products: splitValues(values["products"]), HSCodes: splitValues(values["hs_codes"]), ShipmentDate: values["shipment_date"], Notes: values["notes"]}
 	if value := values["shipment_count"]; value != "" {
 		number, err := strconv.Atoi(value)
 		if err != nil {

@@ -212,3 +212,52 @@ func TestDeliverSendsOnceAndClassifiesOutcomes(t *testing.T) {
 		t.Fatalf("transport failure must be uncertain: %v", err)
 	}
 }
+
+// Production shape: legacy SMTP flag false; only the HTTPS ceiling opens the
+// provider, and the owner switch still decides.
+func TestHTTPSCeilingOpensOnlyTheProviderWithOwnerSwitch(t *testing.T) {
+	configure(t)
+	p := fake(t)
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "false")
+	if _, err := Deliver(context.Background(), good()); !outboundpolicy.IsDisabled(err) || p.calls.Load() != 0 {
+		t.Fatalf("no ceiling must stop before any request: %v", err)
+	}
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	if !outboundpolicy.HTTPSRouteActive() || outboundpolicy.Enabled() {
+		t.Fatal("registered owner switch must drive the route without opening SMTP")
+	}
+	if r, err := Deliver(context.Background(), good()); err != nil || r.ID != "synthetic-email-id" || p.calls.Load() != 1 {
+		t.Fatalf("ceiling plus owner switch: %v %+v", err, r)
+	}
+	if _, err := SaveSettings(SettingsInput{Enabled: false, Domains: []string{"example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	if outboundpolicy.HTTPSRouteActive() || outboundpolicy.MessagesEnabled() {
+		t.Fatal("owner switch off must close the message gate")
+	}
+	if _, err := Deliver(context.Background(), good()); !outboundpolicy.IsDisabled(err) || p.calls.Load() != 1 {
+		t.Fatalf("owner switch off must keep work pending: %v", err)
+	}
+	view, err := GetSettings()
+	if err != nil || !view.HTTPSPermitted || view.DeliveryEnabled {
+		t.Fatalf("view must show the ceiling separately from SMTP: %+v %v", view, err)
+	}
+}
+
+func TestOwnerSwitchIsRecheckedRightBeforeTheRequest(t *testing.T) {
+	configure(t)
+	p := fake(t)
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	real := newHTTPClient
+	newHTTPClient = func() (*http.Client, error) {
+		if _, err := SaveSettings(SettingsInput{Enabled: false, Domains: []string{"example.com"}}); err != nil {
+			t.Fatal(err)
+		}
+		return real()
+	}
+	if r, err := Deliver(context.Background(), good()); !outboundpolicy.IsDisabled(err) || r.ID != "" || p.calls.Load() != 0 {
+		t.Fatalf("owner switched off after loadConfig must not POST: %v %+v calls=%d", err, r, p.calls.Load())
+	}
+}

@@ -3,13 +3,14 @@ export interface Keyword {
 	match: 'exact' | 'fuzzy'
 }
 export interface SourcingFilters {
-	schema_version: 1
+	schema_version: 1 | 2
 	include_all: Keyword[]
 	include_any: Keyword[]
 	exclude: Keyword[]
 	countries: string[]
 	states: string[]
 	company_types: string[]
+	company_type_labels?: string[]
 	industries: string[]
 	size_bands: string[]
 	purchase: {
@@ -54,6 +55,7 @@ export interface CompanyInput {
 	state: string
 	entity_role: 'buyer' | 'forwarder' | 'broker' | 'unknown'
 	company_type: string
+	company_type_label?: string
 	industry: string
 	size_band: string
 	products: string[]
@@ -87,6 +89,14 @@ export interface EvidenceInput {
 	basis_evidence_ids: number[]
 }
 export interface Evidence extends EvidenceInput {
+	import_sources?: {
+		batch_id: number
+		row: number
+		source_name: string
+		source_kind: string
+		retrieved_at: number
+	}[]
+	import_reference_invalid?: boolean
 	id: number
 	company_id: number
 	created_at: number
@@ -125,6 +135,7 @@ export interface CompanyDetail {
 	import_batches: ImportBatch[]
 }
 export interface ImportBatch {
+	batch_name: string
 	id: number
 	strategy_id: number
 	strategy_version: number
@@ -153,6 +164,7 @@ export type ImportMappingField =
 	| 'state'
 	| 'entity_role'
 	| 'company_type'
+	| 'company_type_label'
 	| 'industry'
 	| 'size_band'
 	| 'products'
@@ -182,6 +194,11 @@ export interface ImportInput {
 	retrieved_at: number
 }
 export interface ImportPreview {
+	actions: { row: number; company_id?: number; disposition: string; reason: string }[]
+	new_count: number
+	reused_count: number
+	review_count: number
+	conflict_count: number
 	count: number
 	samples: { row: number; company: CompanyInput; email: string }[]
 	errors: { row: number; code: string }[]
@@ -194,6 +211,11 @@ export interface ImportPreview {
 	duplicate_suggestions_truncated: boolean
 }
 export interface ImportResult {
+	batch_name: string
+	new_count: number
+	reused_count: number
+	review_count: number
+	conflict_count: number
 	batch_id: number
 	count: number
 	company_ids: number[]

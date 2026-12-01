@@ -293,27 +293,33 @@ func (doc *TranslationDocument) Texts() []TranslationText {
 
 func (doc *TranslationDocument) Apply(raw string) (string, error) {
 	if len(raw) > 128<<10 || !utf8.ValidString(raw) {
-		return "", ErrTranslation
+		return "", translationInvalid("OUTPUT_LIMIT")
 	}
 	var output struct {
 		Translations []TranslationText `json:"translations"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&output) != nil || len(output.Translations) != len(doc.spans) {
-		return "", ErrTranslation
+	if decoder.Decode(&output) != nil {
+		return "", translationInvalid("JSON_INVALID")
+	}
+	if len(output.Translations) != len(doc.spans) {
+		return "", translationInvalid("TEXT_COUNT")
 	}
 	var extra interface{}
 	if decoder.Decode(&extra) != io.EOF {
-		return "", ErrTranslation
+		return "", translationInvalid("JSON_TRAILING")
 	}
 	values := map[string]string{}
 	for _, item := range output.Translations {
-		if _, duplicate := values[item.ID]; duplicate || !utf8.ValidString(item.Text) || strings.TrimSpace(item.Text) == "" || len(item.Text) > 24000 || strings.ContainsRune(item.Text, 0) {
-			return "", ErrTranslation
+		if _, duplicate := values[item.ID]; duplicate {
+			return "", translationInvalid("TEXT_ID_DUPLICATE")
+		}
+		if !utf8.ValidString(item.Text) || strings.TrimSpace(item.Text) == "" || len(item.Text) > 24000 || strings.ContainsRune(item.Text, 0) {
+			return "", translationInvalid("TEXT_INVALID")
 		}
 		if strings.Contains(item.Text, "{{") || strings.Contains(item.Text, "}}") {
-			return "", ErrTranslation
+			return "", translationInvalid("NATIVE_ACTION")
 		}
 		values[item.ID] = item.Text
 	}
@@ -322,15 +328,15 @@ func (doc *TranslationDocument) Apply(raw string) (string, error) {
 	for _, span := range doc.spans {
 		value, found := values[span.text.ID]
 		if !found {
-			return "", ErrTranslation
+			return "", translationInvalid("TEXT_ID_MISSING")
 		}
 		before, after := protectedParts(span.text.Text), protectedParts(value)
 		if len(before) != len(after) {
-			return "", ErrTranslation
+			return "", translationInvalid("PROTECTED_COUNT")
 		}
 		for i := range before {
 			if before[i] != after[i] {
-				return "", ErrTranslation
+				return "", translationInvalid("PROTECTED_VALUE")
 			}
 		}
 		result.WriteString(doc.source[offset:span.start])
@@ -339,16 +345,16 @@ func (doc *TranslationDocument) Apply(raw string) (string, error) {
 	}
 	result.WriteString(doc.source[offset:])
 	if result.Len() > 512<<10 {
-		return "", ErrTranslation
+		return "", translationInvalid("RESULT_LIMIT")
 	}
 	beforeActions, _ := nativeTemplateRanges(doc.source)
 	afterActions, err := nativeTemplateRanges(result.String())
 	if err != nil || len(beforeActions) != len(afterActions) {
-		return "", ErrTranslation
+		return "", translationInvalid("NATIVE_ACTION_CHANGED")
 	}
 	for i, part := range beforeActions {
 		if doc.source[part.start:part.end] != result.String()[afterActions[i].start:afterActions[i].end] {
-			return "", ErrTranslation
+			return "", translationInvalid("NATIVE_ACTION_CHANGED")
 		}
 	}
 	return result.String(), nil

@@ -112,3 +112,48 @@ func TestHTTPSProviderCarriesDispatchIdentity(t *testing.T) {
 		t.Fatal("dispatch key must never become a header")
 	}
 }
+
+// Production shape: legacy SMTP flag false, HTTPS ceiling true.
+func TestHTTPSOnlyModeSendsWithoutOpeningSMTP(t *testing.T) {
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	owner := true
+	outboundpolicy.SetHTTPSRoute(func() bool { return owner })
+	t.Cleanup(func() { outboundpolicy.SetHTTPSRoute(nil) })
+	calls := 0
+	withProvider(t, true, func(context.Context, mailprovider.Mail) (mailprovider.Result, error) {
+		calls++
+		return mailprovider.Result{ID: "synthetic"}, nil
+	})
+	sender, err := NewEmailSenderWithLocal("sales@example.com")
+	if err != nil || sender.Password != "" || sender.Email != "sales@example.com" {
+		t.Fatalf("HTTPS sender must not read SMTP credentials: %v", err)
+	}
+	if err := sender.Send(NewMessage("t", "<p>c</p>"), []string{"a@example.org"}); err != nil || calls != 1 || sender.connected {
+		t.Fatalf("HTTPS-only send: %v calls=%d smtp=%v", err, calls, sender.connected)
+	}
+	if err := sender.Connect(); !outboundpolicy.IsDisabled(err) {
+		t.Fatal("SMTP connect must stay blocked in HTTPS-only mode")
+	}
+	owner = false
+	if err := sender.Send(NewMessage("t", "c"), []string{"a@example.org"}); !outboundpolicy.IsDisabled(err) || calls != 1 {
+		t.Fatalf("owner switch off must keep the message pending: %v", err)
+	}
+	if _, err := NewEmailSenderWithLocal("sales@example.com"); !outboundpolicy.IsDisabled(err) {
+		t.Fatal("owner switch off must refuse a sender")
+	}
+	owner = true
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "false")
+	if err := sender.Send(NewMessage("t", "c"), []string{"a@example.org"}); !outboundpolicy.IsDisabled(err) || calls != 1 {
+		t.Fatal("without the ceiling the provider must not be reached")
+	}
+	// Provider off: the legacy SMTP path keeps its hard gate.
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	withProvider(t, false, func(context.Context, mailprovider.Mail) (mailprovider.Result, error) {
+		calls++
+		return mailprovider.Result{}, nil
+	})
+	if err := sender.Send(NewMessage("t", "c"), []string{"a@example.org"}); !outboundpolicy.IsDisabled(err) || calls != 1 || sender.connected {
+		t.Fatal("SMTP must stay hard-off when the provider is off")
+	}
+}

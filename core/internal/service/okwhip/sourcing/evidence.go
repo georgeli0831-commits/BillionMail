@@ -9,12 +9,19 @@ import (
 
 func evidenceReferencesTx(tx gdb.TX, companyID int64, input EvidenceInput) error {
 	if input.ImportBatchID > 0 {
-		row, err := tx.GetOne(`SELECT i.row_count FROM okwhip_sourcing_imports i JOIN okwhip_sourcing_companies c ON c.import_batch_id=i.id WHERE i.id=? AND c.id=? AND c.import_row=?`, input.ImportBatchID, companyID, input.ImportRow)
+		row, err := tx.GetOne(`SELECT i.row_count FROM okwhip_sourcing_imports i JOIN okwhip_sourcing_import_members m ON m.batch_id=i.id WHERE i.id=? AND m.company_id=? AND m.source_row=?`, input.ImportBatchID, companyID, input.ImportRow)
 		if err != nil {
 			return err
 		}
 		if row.IsEmpty() || input.ImportRow < 2 || input.ImportRow > row["row_count"].Int()+1 {
 			return invalid("invalid import evidence reference")
+		}
+		linked, err := tx.GetOne(`SELECT e.id FROM okwhip_sourcing_import_evidence_sources l JOIN okwhip_sourcing_evidence e ON e.id=l.evidence_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.batch_id=? AND l.source_row=? AND e.data - 'import_batch_id' - 'import_row'=CAST(? AS JSONB) LIMIT 1`, companyID, input.ImportBatchID, input.ImportRow, marshal(structSemanticWithoutAddress(importFactSemantic(input))))
+		if err != nil {
+			return err
+		}
+		if linked.IsEmpty() {
+			return invalid("import fact must match its immutable source link")
 		}
 	}
 	for _, id := range input.BasisEvidenceIDs {
@@ -32,8 +39,14 @@ func evidenceReferencesTx(tx gdb.TX, companyID int64, input EvidenceInput) error
 func insertEvidenceTx(tx gdb.TX, companyID int64, input EvidenceInput) error {
 	input.BasisEvidenceIDs = emptySlice(input.BasisEvidenceIDs)
 	now := time.Now().Unix()
-	_, err := tx.Exec(`INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES (?,CAST(? AS JSONB),?,?)`, companyID, marshal(input), now, now)
-	return err
+	row, err := tx.GetOne(`INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES (?,CAST(? AS JSONB),?,?) RETURNING id`, companyID, marshal(input), now, now)
+	if err != nil {
+		return err
+	}
+	if input.ImportBatchID > 0 {
+		return linkImportFactTx(tx, companyID, input.ImportBatchID, row["id"].Int64(), input.ImportRow)
+	}
+	return nil
 }
 
 func (s *Store) AddEvidence(ctx context.Context, companyID int64, expectedVersion int, input EvidenceInput, actor Actor) (CompanyDetail, error) {

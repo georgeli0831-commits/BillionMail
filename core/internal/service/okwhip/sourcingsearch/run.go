@@ -40,7 +40,7 @@ func normalizeFilters(filters sourcing.Filters) sourcing.Filters {
 	if filters.Exclude == nil {
 		filters.Exclude = []sourcing.Keyword{}
 	}
-	for _, values := range []*[]string{&filters.Countries, &filters.States, &filters.CompanyTypes, &filters.Industries, &filters.SizeBands, &filters.Purchase.Products, &filters.Purchase.HSCodes} {
+	for _, values := range []*[]string{&filters.Countries, &filters.States, &filters.CompanyTypes, &filters.CompanyTypeLabels, &filters.Industries, &filters.SizeBands, &filters.Purchase.Products, &filters.Purchase.HSCodes} {
 		if *values == nil {
 			*values = []string{}
 		}
@@ -57,7 +57,7 @@ func applied(filters sourcing.Filters) ([]string, []string) {
 	}{
 		{"include_all", len(filters.IncludeAll) > 0}, {"include_any", len(filters.IncludeAny) > 0}, {"exclude", len(filters.Exclude) > 0},
 		{"countries", len(filters.Countries) > 0}, {"states", len(filters.States) > 0}, {"company_types", len(filters.CompanyTypes) > 0},
-		{"industries", len(filters.Industries) > 0}, {"size_bands", len(filters.SizeBands) > 0},
+		{"company_type_labels", len(filters.CompanyTypeLabels) > 0}, {"industries", len(filters.Industries) > 0}, {"size_bands", len(filters.SizeBands) > 0},
 		{"purchase.from", filters.Purchase.From != ""}, {"purchase.to", filters.Purchase.To != ""},
 		{"purchase.products", len(filters.Purchase.Products) > 0}, {"purchase.hs_codes", len(filters.Purchase.HSCodes) > 0},
 		{"website", filters.Website != "any"}, {"public_email", filters.PublicEmail != "any"},

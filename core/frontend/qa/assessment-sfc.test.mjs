@@ -13,6 +13,8 @@ for (const name of [
 	'Results',
 	'ScoreCard',
 	'FilterResult',
+	'OutputDiagnostic',
+	'OutputWarnings',
 ]) {
 	test(`assessment ${name} compiles its actual Vue script and template`, async () => {
 		const url = new URL(`../src/views/ai-center/assessment/${name}.vue`, import.meta.url)

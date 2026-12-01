@@ -1,6 +1,7 @@
 package sourcingai
 
 import (
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"context"
 	"encoding/json"
@@ -44,10 +45,13 @@ func (s *Store) saveResult(ctx context.Context, j job, result CompanyResult) err
 		}
 		run.Completed = int(count)
 		_, err = tx.Exec(`UPDATE okwhip_sourcing_ai_runs SET data=CAST(? AS JSONB),version=version+1,updated_at=? WHERE id=?`, encode(run), now, j.Run.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		return customerbatch.SyncAIStatsTx(tx, run.ID)
 	})
 }
-func (s *Store) finish(ctx context.Context, j job, status, code string) error {
+func (s *Store) finish(ctx context.Context, j job, status, code string, reason OutputErrorReason) error {
 	return s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		row, err := tx.GetOne(`SELECT * FROM okwhip_sourcing_ai_runs WHERE id=? AND worker_id=? FOR UPDATE`, j.Run.ID, j.WorkerID)
 		if err != nil {
@@ -59,11 +63,19 @@ func (s *Store) finish(ctx context.Context, j job, status, code string) error {
 		}
 		if row["status"].String() == "interrupted" {
 			status, code = "interrupted", "INTERRUPTED"
+			reason = ""
 		}
 		run.Status = status
 		run.ErrorCode = code
+		run.OutputErrorReason = ""
+		if (code == "MODEL_OUTPUT_INVALID" || code == modelOutputPartial) && validOutputReason(reason) {
+			run.OutputErrorReason = reason
+		}
 		_, err = tx.Exec(`UPDATE okwhip_sourcing_ai_runs SET data=CAST(? AS JSONB),status=?,version=version+1,lease_until=0,updated_at=? WHERE id=?`, encode(run), status, time.Now().Unix(), j.Run.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		return customerbatch.SyncAIStatsTx(tx, run.ID)
 	})
 }
 func (s *Store) stepActor(j job, companyID int64, step string, input any) sourcing.Actor {

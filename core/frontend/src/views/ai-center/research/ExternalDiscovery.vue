@@ -91,6 +91,17 @@ const query = ref(''),
 	recordID = ref('')
 const status = ref<SearchProviderStatus | null>(null)
 const { run, busy, error, start, resume, stop } = useDiscovery()
+const route = useRoute()
+watch(
+	() => route.query.discovery_id,
+	id => {
+		if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) {
+			recordID.value = id
+			resume(id)
+		}
+	},
+	{ immediate: true }
+)
 const languages = [
 	{ label: 'English', value: 'en' },
 	{ label: '简体中文', value: 'zh-hans' },

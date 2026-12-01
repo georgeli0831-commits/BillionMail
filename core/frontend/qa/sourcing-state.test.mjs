@@ -16,7 +16,7 @@ test('new strategies and companies do not share mutable filter lists', () => {
 	assert.deepEqual(b.filters.include_all, [])
 	assert.equal(a.review_mode, 'owner')
 	assert.equal(defaultCompany().entity_role, 'unknown')
-	assert.equal(defaultFilters().schema_version, 1)
+	assert.equal(defaultFilters().schema_version, 2)
 })
 test('write retries retain idempotency key only for identical complete payload', () => {
 	const first = writeIntent(null, { company_id: 1, version: 2, value: 'One' })

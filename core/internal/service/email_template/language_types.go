@@ -42,6 +42,7 @@ type TranslationJob struct {
 	TargetLanguage   string `json:"target_language"`
 	ResultTemplateID int    `json:"result_template_id"`
 	ErrorCode        string `json:"error_code"`
+	ValidationReason string `json:"validation_reason,omitempty"`
 	CreatedAt        int64  `json:"created_at"`
 	UpdatedAt        int64  `json:"updated_at"`
 	Fingerprint      string `json:"-"`

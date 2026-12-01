@@ -2,6 +2,7 @@ package agent
 
 import (
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"context"
 	"os"
 	"regexp"
@@ -63,11 +64,11 @@ func (s *Store) searchBudgetAt(ctx context.Context, client string, now int64) (S
 // ReserveSearchAttempt commits BEFORE any provider I/O. Reservations are not
 // refunded: timeout, disconnect or process failure can leave billing uncertain.
 // A request ID is a refusal key, never an automatic replay of paid work/results.
-func (s *Store) ReserveSearchAttempt(ctx context.Context, principal authz.Principal, call Call, requestID, provider, inputHash string) error {
-	return s.reserveSearchAt(ctx, principal, call, requestID, provider, inputHash, time.Now().Unix())
+func (s *Store) ReserveSearchAttempt(ctx context.Context, principal authz.Principal, call Call, requestID, provider, inputHash string, parameters ...customerbatch.Parameters) error {
+	return s.reserveSearchAt(ctx, principal, call, requestID, provider, inputHash, time.Now().Unix(), parameters...)
 }
 
-func (s *Store) reserveSearchAt(ctx context.Context, p authz.Principal, call Call, requestID, provider, inputHash string, now int64) error {
+func (s *Store) reserveSearchAt(ctx context.Context, p authz.Principal, call Call, requestID, provider, inputHash string, now int64, parameters ...customerbatch.Parameters) error {
 	if err := s.ready(); err != nil {
 		return err
 	}
@@ -104,6 +105,18 @@ func (s *Store) reserveSearchAt(ctx context.Context, p authz.Principal, call Cal
 			refusal = ErrRateLimited
 			_, err = tx.Exec(`UPDATE okwhip_agent_search_attempts SET status='budget_refused' WHERE id=?`, row["id"].Int64())
 		}
+		if err != nil {
+			return err
+		}
+		params := customerbatch.Parameters{}
+		if len(parameters) > 0 {
+			params = parameters[0]
+		}
+		status := "running"
+		if refusal != nil {
+			status = "refused"
+		}
+		_, err = customerbatch.RegisterTx(tx, customerbatch.Input{Family: "search_engine", Provider: provider, Operation: "preview", OriginKind: "mcp_preview", OriginID: digest([]byte(p.ClientID + "\x00" + requestID)), Status: status, StorageMode: "ephemeral", Parameters: params, CreatedAt: now})
 		return err
 	})
 	if err != nil {

@@ -56,23 +56,24 @@ type Budget struct {
 	UsageUncertain       bool `json:"usage_uncertain"`
 }
 type Run struct {
-	ID              string           `json:"id"`
-	Version         int              `json:"version"`
-	StrategyID      int64            `json:"strategy_id"`
-	StrategyVersion int              `json:"strategy_version"`
-	Filters         sourcing.Filters `json:"filters"`
-	Mode            string           `json:"mode"`
-	TargetChannel   string           `json:"target_channel,omitempty"`
-	ExecutionMode   string           `json:"execution_mode"`
-	SupplierName    string           `json:"supplier_name"`
-	ModelID         string           `json:"model_id"`
-	Status          string           `json:"status"`
-	Completed       int              `json:"completed"`
-	Total           int              `json:"total"`
-	ErrorCode       string           `json:"error_code"`
-	Budget          Budget           `json:"budget"`
-	CreatedAt       int64            `json:"created_at"`
-	UpdatedAt       int64            `json:"updated_at"`
+	ID                string            `json:"id"`
+	Version           int               `json:"version"`
+	StrategyID        int64             `json:"strategy_id"`
+	StrategyVersion   int               `json:"strategy_version"`
+	Filters           sourcing.Filters  `json:"filters"`
+	Mode              string            `json:"mode"`
+	TargetChannel     string            `json:"target_channel,omitempty"`
+	ExecutionMode     string            `json:"execution_mode"`
+	SupplierName      string            `json:"supplier_name"`
+	ModelID           string            `json:"model_id"`
+	Status            string            `json:"status"`
+	Completed         int               `json:"completed"`
+	Total             int               `json:"total"`
+	ErrorCode         string            `json:"error_code"`
+	OutputErrorReason OutputErrorReason `json:"output_error_reason,omitempty"`
+	Budget            Budget            `json:"budget"`
+	CreatedAt         int64             `json:"created_at"`
+	UpdatedAt         int64             `json:"updated_at"`
 }
 type SubScore struct {
 	Value       *int     `json:"value"`
@@ -98,18 +99,20 @@ type Finding struct {
 	BasisEvidenceIDs []int64 `json:"basis_evidence_ids"`
 }
 type CompanyResult struct {
-	CompanyID        int64        `json:"company_id"`
-	CompanyVersion   int          `json:"company_version"`
-	ResultVersion    int          `json:"result_version"`
-	Name             string       `json:"name"`
-	Status           string       `json:"status"`
-	ErrorCode        string       `json:"error_code"`
-	Findings         []Finding    `json:"findings"`
-	Screening        Screening    `json:"screening"`
-	FilterResult     FilterResult `json:"filter_result"`
-	DetailsTruncated bool         `json:"details_truncated"`
-	PagesUsed        int          `json:"pages_used"`
-	UnchangedPages   int          `json:"unchanged_pages"`
+	CompanyID         int64             `json:"company_id"`
+	CompanyVersion    int               `json:"company_version"`
+	ResultVersion     int               `json:"result_version"`
+	Name              string            `json:"name"`
+	Status            string            `json:"status"`
+	ErrorCode         string            `json:"error_code"`
+	OutputErrorReason OutputErrorReason `json:"output_error_reason,omitempty"`
+	Findings          []Finding         `json:"findings"`
+	OutputWarnings    []OutputWarning   `json:"output_warnings,omitempty"`
+	Screening         Screening         `json:"screening"`
+	FilterResult      FilterResult      `json:"filter_result"`
+	DetailsTruncated  bool              `json:"details_truncated"`
+	PagesUsed         int               `json:"pages_used"`
+	UnchangedPages    int               `json:"unchanged_pages"`
 }
 type FilterResult struct {
 	Classification       string                     `json:"classification"`

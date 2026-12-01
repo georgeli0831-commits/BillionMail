@@ -21,6 +21,8 @@ export interface SearchPreviewRow {
 	contacts?: SearchContact[]
 }
 export interface LocalSearchPreview {
+	batch_id?: number
+	batch_name?: string
 	provider: SearchProvider
 	provider_status: 'completed'
 	results: SearchPreviewRow[]

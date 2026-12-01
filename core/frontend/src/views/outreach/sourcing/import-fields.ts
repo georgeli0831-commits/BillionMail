@@ -23,6 +23,11 @@ export const importFields: { value: ImportMappingField; label: string; aliases: 
 		aliases: ['entityrole', '企业身份'],
 	},
 	{ value: 'company_type', label: '客户类型代码', aliases: ['companytype', '客户类型'] },
+	{
+		value: 'company_type_label',
+		label: '自定义企业类型（手动标签）',
+		aliases: ['companytypelabel', 'customcompanytype', '自定义企业类型', '手动企业类型'],
+	},
 	{ value: 'industry', label: '行业', aliases: ['industry', '行业'] },
 	{ value: 'size_band', label: '企业规模', aliases: ['sizeband', 'size', '规模'] },
 	{

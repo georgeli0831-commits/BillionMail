@@ -88,6 +88,7 @@ import {
 	type TranslationModel,
 	type TranslationRequest,
 } from '@/api/modules/market/template-languages'
+import { translationValidationMessage } from '../translation-validation'
 
 const emit = defineEmits<{ refresh: [] }>()
 const show = ref(false)
@@ -138,7 +139,11 @@ const jobMessage = computed(() => {
 		model_unconfirmed: '模型调用或结果未完成',
 		save_unconfirmed: '保存结果需要核对',
 	}
-	return `${reasons[job.value?.error_code || ''] || '本次翻译未完成'}。没有创建新的语言草稿；不会自动重试。如需重新生成，请再次点击生成按钮（可能再次计费）。`
+	const detail =
+		job.value?.error_code === 'invalid_translation'
+			? translationValidationMessage(job.value.validation_reason)
+			: ''
+	return `${reasons[job.value?.error_code || ''] || '本次翻译未完成'}${detail ? `（${detail}）` : ''}。没有创建新的语言草稿；不会自动重试。如需重新生成，请再次点击生成按钮（可能再次计费）。`
 })
 const storageKey = () => `okwhip-email-translation-${templateID.value}`
 const report = () => {

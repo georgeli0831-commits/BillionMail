@@ -34,6 +34,9 @@ FIXED = {
     "DBNAME": "billionmail", "DBUSER": "billionmail", "HTTP_PORT": "80", "HTTPS_PORT": "443",
     "FAIL2BAN_INIT": "n", "IP_WHITELIST_ENABLE": "false",
     "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false", "BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED": "true",
+    # Ceiling for the owner's HTTPS email provider only; SMTP stays hard off and
+    # nothing sends until the owner switches the provider on with a key.
+    "BILLIONMAIL_MAIL_HTTPS_PERMITTED": "true",
     # Selects the exact HTTPS host/origin policy in core instead of loopback-only.
     "BILLIONMAIL_OKWHIP_DEPLOY_PROFILE": "production-v1",
     # BM4 initialization never rewrites an existing administrator; the legacy

@@ -77,7 +77,7 @@ func translateLanguage(ctx context.Context, db gdb.DB, input TranslateTemplateIn
 	}
 	content, err := document.Apply(raw)
 	if err != nil {
-		return failTranslation(ctx, db, job, "invalid_translation")
+		return failTranslation(ctx, db, job, translationFailureCode(err))
 	}
 	// Detect edits/deletion while the model was working; a language copy must
 	// always describe exactly the source snapshot that the user requested.
