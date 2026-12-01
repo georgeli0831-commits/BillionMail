@@ -35,7 +35,7 @@ func Transport(purpose string, fallback http.RoundTripper) (http.RoundTripper, e
 	if !Enabled() {
 		return fallback, nil
 	}
-	if purpose != "ai" && purpose != "search" && purpose != "web" && purpose != "auth" && purpose != "whatsapp" {
+	if purpose != "ai" && purpose != "search" && purpose != "web" && purpose != "auth" && purpose != "whatsapp" && purpose != "mail" {
 		return nil, ErrBroker
 	}
 	u, err := url.Parse(os.Getenv("BILLIONMAIL_AI_BROKER_URL"))
@@ -86,7 +86,7 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 	headers := map[string]string{}
-	for _, key := range []string{"Authorization", "Content-Type", "Accept", "Anthropic-Version", "X-Api-Key", "X-Subscription-Token", "User-Agent"} {
+	for _, key := range []string{"Authorization", "Content-Type", "Accept", "Anthropic-Version", "X-Api-Key", "X-Subscription-Token", "User-Agent", "Idempotency-Key"} {
 		value := r.Header.Get(key)
 		if strings.ContainsAny(value, "\r\n") || len(value) > 8192 {
 			return nil, ErrBroker

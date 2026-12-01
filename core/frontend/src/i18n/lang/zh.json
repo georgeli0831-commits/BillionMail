@@ -1534,6 +1534,9 @@
 		"accountSecurity": {
 			"tab": "账号安全"
 		},
+		"mailProvider": {
+			"tab": "HTTPS 邮件服务"
+		},
 		"search": {
 			"title": "搜索与获客 API",
 			"tab": "搜索与获客 API",

@@ -1523,6 +1523,9 @@
 		"accountSecurity": {
 			"tab": "Account security"
 		},
+		"mailProvider": {
+			"tab": "HTTPS email provider"
+		},
 		"search": {
 			"title": "Search and prospecting APIs",
 			"tab": "Search and prospecting APIs",

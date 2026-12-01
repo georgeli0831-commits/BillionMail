@@ -25,6 +25,9 @@ type Message struct {
 	Title   string
 	Content string
 	Headers map[string]string
+	// DispatchKey (Okwhip, 2026-12-01) identifies one recoverable queued send
+	// for the HTTPS provider ledger; it is never sent as a header.
+	DispatchKey string
 }
 
 // MailTitle get title of email
@@ -296,6 +299,11 @@ func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard 
 		if err := guard(); err != nil {
 			return err
 		}
+	}
+	// Okwhip modification, 2026-12-01: the HTTPS provider replaces SMTP
+	// entirely while it is switched on; there is no SMTP fallback.
+	if httpsProviderActive() {
+		return e.sendHTTPS(message, recipients)
 	}
 
 	// Make sure we have a connection

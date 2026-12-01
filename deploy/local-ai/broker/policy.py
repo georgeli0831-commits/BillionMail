@@ -11,6 +11,7 @@ from public_dns import resolve_doh
 from search_operations import validate_search
 from auth_operations import validate_auth
 from whatsapp_operations import validate_whatsapp
+from mail_operations import validate_mail
 
 
 class Refused(ValueError):
@@ -89,7 +90,7 @@ def operation(data, catalog):
     if not isinstance(data['headers'], dict) or len(data['headers']) > 8:
         raise Refused('INVALID_HEADERS')
     headers = {}
-    allowed = {'authorization', 'content-type', 'accept', 'anthropic-version', 'x-api-key', 'x-subscription-token', 'user-agent'}
+    allowed = {'authorization', 'content-type', 'accept', 'anthropic-version', 'x-api-key', 'x-subscription-token', 'user-agent', 'idempotency-key'}
     for key, value in data['headers'].items():
         if not isinstance(key, str) or key.lower() not in allowed or not isinstance(value, str) or len(value) > 8192 or any(c in value for c in '\r\n\x00'):
             raise Refused('INVALID_HEADERS')
@@ -100,6 +101,8 @@ def operation(data, catalog):
         raise Refused('INVALID_BODY') from None
     if len(body) > catalog['limits']['request_bytes']:
         raise Refused('BODY_LIMIT')
+    if 'idempotency-key' in headers and purpose != 'mail':
+        raise Refused('INVALID_HEADERS')
     protocol = 'openai'
     if purpose == 'ai':
         profile = catalog['ai'].get(host)
@@ -132,6 +135,11 @@ def operation(data, catalog):
             validate_whatsapp(u, host, method, headers, body)
         except ValueError:
             raise Refused('WHATSAPP_OPERATION_REFUSED') from None
+    elif purpose == 'mail':
+        try:
+            validate_mail(u, host, method, headers, body)
+        except ValueError:
+            raise Refused('MAIL_OPERATION_REFUSED') from None
     elif purpose == 'web':
         if method != 'GET' or body or any(k in headers for k in ('authorization', 'x-api-key', 'x-subscription-token')):
             raise Refused('WEB_OPERATION_REFUSED')

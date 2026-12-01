@@ -58,6 +58,12 @@ const route: RouteRecordRaw = {
 					component: () => import('@/views/settings/account-security/index.vue'),
 				},
 				{
+					path: 'mail-provider',
+					name: 'SettingsMailProvider',
+					meta: { title: 'HTTPS email provider', titleKey: 'settings.mailProvider.tab' },
+					component: () => import('@/views/settings/mail-provider/index.vue'),
+				},
+				{
 					path: 'send-queue',
 					name: 'SendQueue',
 					meta: { title: 'Send Queue', titleKey: 'overview.sendQueue.title' },

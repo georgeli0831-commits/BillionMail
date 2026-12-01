@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
+	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"billionmail-core/internal/service/outboundpolicy"
@@ -1285,6 +1286,18 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 	defer sender.Close()
 	// set message ID
 	messageID := sender.GenerateMessageID()
+	// Okwhip modification, 2026-12-01: with the HTTPS provider, a campaign
+	// recipient keeps one Message-ID and one ledger row across crash recovery,
+	// so a recovered send replays the identical request instead of a new one.
+	dispatchKey := ""
+	if mail_service.HTTPSProviderActive() {
+		dispatchKey = fmt.Sprintf("campaign:%d:%d", currentTask.Id, recipient.Id)
+		reserved, reserveErr := mailprovider.ReserveMessageID(ctx, g.DB(), dispatchKey, func() string { return messageID })
+		if reserveErr != nil {
+			return &SendResult{RecipientID: recipient.Id, Success: false, Error: fmt.Errorf("send email failed: %w", reserveErr)}
+		}
+		messageID = reserved
+	}
 
 	//Tracking emails
 	//baseURL := domains.GetBaseURLBySender(currentTask.Addresser)
@@ -1297,6 +1310,7 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 	// create email message with rendered subject
 	message := mail_service.NewMessage(renderedSubject, renderedContent)
 	message.SetMessageID(messageID)
+	message.DispatchKey = dispatchKey
 	setOneClickHeaders(&message, oneClickURL)
 
 	// set sender display name

@@ -1422,6 +1422,9 @@
 		"accountSecurity": {
 			"tab": "アカウントセキュリティ"
 		},
+		"mailProvider": {
+			"tab": "HTTPS メール送信サービス"
+		},
 		"search": {
 			"title": "検索・見込み客情報 API",
 			"tab": "検索・見込み客情報 API",
