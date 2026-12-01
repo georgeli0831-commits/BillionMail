@@ -43,3 +43,7 @@ Purpose `mail` only: host `api.resend.com`, path `/emails`, no query, `Authoriza
 ## For Root before any enablement
 - Broker egress to `api.resend.com:443` for purpose `mail` only.
 - Owner creates a Resend key with *Sending access* restricted to the verified domain and enters it in the UI. No MX / Email Routing / existing Resend domain record changes are needed or made.
+
+## Settings array binding regression
+
+GoFrame 2.9 measures `max-length` on a slice's serialized string, so that rule incorrectly refused a single ordinary sender domain. The request now checks array shape, and the controller explicitly rejects more than 10 submitted items before password or private-storage work. Domain normalization and the service's 10-domain limit remain, as do administrator, same-origin JSON, password re-authentication, encryption and delivery gates. Real local HTTP tests cover 1/10 accepted bindings, 11-item refusals (including duplicates), non-array input and required passwords; no refused or unauthorized request reaches the provider save function. Synthetic service tests retain domain-format and encrypted-storage coverage. No test configures a real provider or sends mail.
