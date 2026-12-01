@@ -7,10 +7,12 @@ import (
 	"billionmail-core/internal/service/public"
 	service "billionmail-core/internal/service/rbac"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/gogf/gf/util/gconv"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
+	"net/http"
 	"time"
 )
 
@@ -175,7 +177,7 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 	// A workspace refresh token is consumed once and stays bound to its session.
 	guard, guardErr := workspace.BeginRefresh(ctx, claims)
 	if guardErr != nil {
-		res.SetError(gerror.New("Invalid or expired refresh token"))
+		refreshRefused(ctx, res, guardErr)
 		return
 	}
 
@@ -193,9 +195,8 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 		return
 	}
 
-	if err = guard.Finish(g.RequestFromCtx(ctx), token, refreshToken); err != nil {
-		err = nil
-		res.SetError(gerror.New("Invalid or expired refresh token"))
+	if finishErr := guard.Finish(g.RequestFromCtx(ctx), token, refreshToken); finishErr != nil {
+		refreshRefused(ctx, res, finishErr)
 		return
 	}
 
@@ -269,3 +270,14 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 //
 //	return
 //}
+
+// refreshRefused answers a refused workspace refresh: storage failure is a
+// 503 (the undelivered pair was already revoked), anything else is invalid.
+func refreshRefused(ctx context.Context, res *v1.RefreshTokenRes, cause error) {
+	if errors.Is(cause, workspace.ErrUnavailable) {
+		g.RequestFromCtx(ctx).Response.WriteHeader(http.StatusServiceUnavailable)
+		res.Success, res.Code, res.Msg = false, http.StatusServiceUnavailable, "Session storage unavailable, please retry"
+		return
+	}
+	res.SetError(gerror.New("Invalid or expired refresh token"))
+}

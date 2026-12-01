@@ -218,11 +218,11 @@ func Begin(r *ghttp.Request, session service.Session) error {
 	return nil
 }
 
-// Refresh guards the original /api/refresh-token endpoint. A refresh token
-// that belongs to a workspace session is consumed atomically and the new pair
+// Refresh guards the original /api/refresh-token endpoint. In the production
+// profile a refresh token must belong to a workspace session; it is consumed atomically and the new pair
 // is recorded under the same session id and re-checked against its ended
-// mark, exactly like Restore. Tokens outside any workspace session keep the
-// original behaviour. Call Begin before issuing and Finish after.
+// mark, exactly like Restore. Outside the production profile the original
+// behaviour is kept. ErrUnavailable means storage failed (HTTP 503). Call Begin before issuing and Finish after.
 type Refresh struct {
 	sid string
 }
@@ -235,10 +235,13 @@ func BeginRefresh(ctx context.Context, claims *service.JWTCustomClaims) (*Refres
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if value.IsNil() || value.String() == "" {
-		return &Refresh{}, nil
-	}
+	// In the password-only production profile every login is a workspace
+	// session, so a refresh token without (or evicted from) its session
+	// mapping is refused instead of falling back to the unbound legacy path.
 	sid := value.String()
+	if value.IsNil() || !sidPattern.MatchString(sid) {
+		return nil, ErrNoSession
+	}
 	if done, err := ended(ctx, sid); err != nil {
 		return nil, err
 	} else if done {
@@ -265,8 +268,11 @@ func (f *Refresh) Finish(r *ghttp.Request, access, refresh string) error {
 		_ = revoke(refresh)
 		return cause
 	}
+	if RestoreHook != nil {
+		RestoreHook("refresh-issued")
+	}
 	if err := record(ctx, f.sid, access, refresh); err != nil {
-		return discard(err)
+		return discard(ErrUnavailable)
 	}
 	if RestoreHook != nil {
 		RestoreHook("refresh-recorded")
@@ -277,7 +283,9 @@ func (f *Refresh) Finish(r *ghttp.Request, access, refresh string) error {
 		return discard(ErrNoSession)
 	}
 	if r.Cookie.GetSessionId() == f.sid {
-		_ = r.Session.SetMap(map[string]interface{}{keyAccess: access, keyRefresh: refresh})
+		if err := r.Session.SetMap(map[string]interface{}{keyAccess: access, keyRefresh: refresh}); err != nil {
+			return discard(ErrUnavailable)
+		}
 	}
 	return nil
 }

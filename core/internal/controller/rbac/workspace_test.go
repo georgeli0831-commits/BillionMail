@@ -690,3 +690,70 @@ func TestWorkspaceLogoutDuringLegacyRefresh(t *testing.T) {
 		}
 	}
 }
+
+// Production refuses a refresh token that has no workspace session mapping
+// (never mapped or evicted), and a storage failure while finishing a legacy
+// refresh answers 503 and revokes the undelivered pair.
+func TestWorkspaceLegacyRefreshStrict(t *testing.T) {
+	f := newWorkspaceFixture(t)
+	ctx := context.Background()
+	t.Cleanup(func() { workspace.RestoreHook = nil })
+
+	// Evicted mapping: refused, not unbound.
+	sid, _, _ := f.login(t, "")
+	refresh := f.storedToken(t, sid, "RefreshToken")
+	claims, err := service.JWT().ParseRefreshToken(refresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Redis().Do(ctx, "DEL", "OKWHIP_WORKSPACE_REFRESH:"+claims.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := f.legacyRefresh(t, refresh); res.body["success"] != false {
+		t.Fatal("refresh without a session mapping was accepted")
+	}
+	// A refresh token never bound to a workspace session: refused.
+	foreign, err := service.JWT().GenerateRefreshToken(claims.AccountId, claims.Username)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := f.legacyRefresh(t, foreign); res.body["success"] != false {
+		t.Fatal("unbound refresh token was accepted in production")
+	}
+
+	// Storage failure while consuming: 503.
+	sid, _, _ = f.login(t, "")
+	refresh = f.storedToken(t, sid, "RefreshToken")
+	if _, err := g.Redis().Do(ctx, "CONFIG", "SET", "maxmemory-policy", "noeviction"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Redis().Do(ctx, "CONFIG", "SET", "maxmemory", "1"); err != nil {
+		t.Fatal(err)
+	}
+	res := f.legacyRefresh(t, refresh)
+	_, _ = g.Redis().Do(ctx, "CONFIG", "SET", "maxmemory", "0")
+	if res.status != 503 || res.body["code"] != float64(503) {
+		t.Fatalf("refresh with storage down: %d %s", res.status, res.raw)
+	}
+
+	// Recording failure after issuing: 503, and both new tokens revoked.
+	sid, _, _ = f.login(t, "")
+	refresh = f.storedToken(t, sid, "RefreshToken")
+	workspace.RestoreHook = func(at string) {
+		if at == "refresh-issued" {
+			// Break the issued set so recording the new pair fails.
+			_, _ = g.Redis().Do(ctx, "SET", "OKWHIP_WORKSPACE_ISSUED:"+sid, "broken")
+		}
+	}
+	before, _ := g.Redis().Do(ctx, "KEYS", "JWT_BLACK_LIST:*")
+	res = f.legacyRefresh(t, refresh)
+	workspace.RestoreHook = nil
+	after, _ := g.Redis().Do(ctx, "KEYS", "JWT_BLACK_LIST:*")
+	if res.status != 503 || res.body["code"] != float64(503) || strings.Contains(res.raw, "eyJ") {
+		t.Fatalf("refresh with failed recording: %d %s", res.status, res.raw)
+	}
+	// One for the consumed refresh token, two for the revoked new pair.
+	if got := len(after.Strings()) - len(before.Strings()); got != 3 {
+		t.Fatalf("revocations after failed recording: %d, want 3", got)
+	}
+}
