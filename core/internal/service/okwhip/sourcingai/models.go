@@ -52,8 +52,8 @@ func readModel(supplier, model string) (modelConfig, error) {
 		return modelConfig{}, ErrNotConfigured
 	}
 	max := info.MaxTokens
-	if max > 2048 {
-		max = 2048
+	if max > researchMaxOutput {
+		max = researchMaxOutput
 	}
 	return modelConfig{Supplier: supplier, Model: model, Key: config.ApiKey, BaseURL: strings.TrimRight(config.BaseUrl, "/"), MaxOutput: max}, nil
 }

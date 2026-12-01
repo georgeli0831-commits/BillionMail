@@ -2,8 +2,11 @@ package sourcingai
 
 import (
 	"billionmail-core/internal/service/okwhip/sourcingweb"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -20,6 +23,12 @@ type modelResponse struct {
 	Input, Output, Total int
 }
 
+// A complete HTTP response can report known usage while its content is
+// unusable. That must not be confused with an unaccounted transport failure.
+var ErrOutputTruncated = errors.New("model output reached its configured limit")
+
+const researchMaxOutput = 4096
+
 func callModel(ctx context.Context, model modelConfig, input modelRequest) (modelResponse, error) {
 	client, err := sourcingweb.NewAPIClient(model.BaseURL, 30*time.Second)
 	if err != nil {
@@ -29,28 +38,62 @@ func callModel(ctx context.Context, model modelConfig, input modelRequest) (mode
 }
 
 func callWithClient(ctx context.Context, model modelConfig, input modelRequest, client *http.Client) (modelResponse, error) {
-	config := openai.DefaultConfig(model.Key)
-	config.BaseURL = model.BaseURL
-	config.HTTPClient = client
-	request := openai.ChatCompletionRequest{Model: model.Model, Messages: input.Messages, Stream: false, ResponseFormat: &openai.ChatCompletionResponseFormat{Type: openai.ChatCompletionResponseFormatTypeJSONObject}}
-	if strings.EqualFold(model.Supplier, "openai") {
-		request.MaxCompletionTokens = input.MaxOutput
-	} else {
-		request.MaxTokens = input.MaxOutput
+	if input.MaxOutput < 128 || input.MaxOutput > researchMaxOutput {
+		return modelResponse{}, ErrBudget
 	}
-	response, err := openai.NewClientWithConfig(config).CreateChatCompletion(ctx, request)
+	body := map[string]any{"model": model.Model, "messages": input.Messages, "stream": false,
+		"response_format": map[string]string{"type": "json_object"}}
+	switch strings.ToLower(model.Supplier) {
+	case "openai":
+		body["max_completion_tokens"] = input.MaxOutput
+	case "deepseek":
+		body["max_tokens"] = input.MaxOutput
+		body["thinking"] = map[string]string{"type": "disabled"}
+	case "qwen":
+		body["max_tokens"] = input.MaxOutput
+		body["enable_thinking"] = false
+	default:
+		body["max_tokens"] = input.MaxOutput
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return modelResponse{}, ErrInvalid
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(model.BaseURL, "/")+"/chat/completions", bytes.NewReader(raw))
+	if err != nil {
+		return modelResponse{}, ErrInvalid
+	}
+	request.Header.Set("Authorization", "Bearer "+model.Key)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	httpResponse, err := client.Do(request)
 	if ctx.Err() != nil {
+		if httpResponse != nil {
+			httpResponse.Body.Close()
+		}
 		return modelResponse{}, ctx.Err()
 	}
 	if err != nil {
 		return modelResponse{}, ErrUnavailable
 	}
+	defer httpResponse.Body.Close()
+	if httpResponse.StatusCode != http.StatusOK {
+		return modelResponse{}, ErrUnavailable
+	}
+	raw, err = io.ReadAll(io.LimitReader(httpResponse.Body, (256<<10)+1))
+	var response openai.ChatCompletionResponse
+	if err != nil || len(raw) > 256<<10 || json.Unmarshal(raw, &response) != nil {
+		return modelResponse{}, ErrUnavailable
+	}
 	result := modelResponse{Input: response.Usage.PromptTokens, Output: response.Usage.CompletionTokens, Total: response.Usage.TotalTokens}
+	if len(response.Choices) == 1 && response.Choices[0].FinishReason == openai.FinishReasonLength {
+		return result, ErrOutputTruncated
+	}
 	if len(response.Choices) != 1 || response.Choices[0].FinishReason != openai.FinishReasonStop || len(response.Choices[0].Message.ToolCalls) > 0 {
-		return result, ErrUnavailable
+		return result, ErrInvalid
 	}
 	if len(response.Choices[0].Message.Content) > 64<<10 {
-		return result, ErrUnavailable
+		return result, ErrInvalid
 	}
 	result.Content = response.Choices[0].Message.Content
 	return result, nil

@@ -3,6 +3,7 @@ package sourcingai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -15,8 +16,8 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
 
-func TestExistingSDKUsesDirectNonStreamingJSONWithoutTools(t *testing.T) {
-	for _, supplier := range []string{"openai", "DeepSeek"} {
+func TestResearchUsesBoundedNonStreamingJSONWithoutTools(t *testing.T) {
+	for _, supplier := range []string{"openai", "DeepSeek", "qwen", "claude"} {
 		t.Run(supplier, func(t *testing.T) {
 			var observed map[string]any
 			client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
@@ -43,7 +44,29 @@ func TestExistingSDKUsesDirectNonStreamingJSONWithoutTools(t *testing.T) {
 			if observed[field] != float64(128) {
 				t.Fatal("output limit not set on expected provider field")
 			}
+			if supplier == "DeepSeek" {
+				thinking, ok := observed["thinking"].(map[string]any)
+				if !ok || thinking["type"] != "disabled" {
+					t.Fatal("research must disable DeepSeek default thinking")
+				}
+			}
+			if supplier == "qwen" && observed["enable_thinking"] != false {
+				t.Fatal("research must disable Qwen default thinking")
+			}
 		})
+	}
+}
+
+func TestTruncatedResponseKeepsKnownUsageButNeverPartialContent(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		body := `{"choices":[{"index":0,"finish_reason":"length","message":{"role":"assistant","content":"{\"findings\":["}}],"usage":{"prompt_tokens":3000,"completion_tokens":4096,"total_tokens":7096}}`
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	})}
+	response, err := callWithClient(context.Background(), modelConfig{Supplier: "deepseek", Model: "synthetic", BaseURL: "https://model.example/v1"}, modelRequest{MaxOutput: 4096}, client)
+	if !errors.Is(err, ErrOutputTruncated) || response.Content != "" || response.Total != 7096 || calls != 1 {
+		t.Fatal("truncation must have one call, explicit error and known usage without accepted content", err)
 	}
 }
 func TestProviderErrorIsSanitized(t *testing.T) {
@@ -54,5 +77,17 @@ func TestProviderErrorIsSanitized(t *testing.T) {
 	_, err := callWithClient(context.Background(), modelConfig{Supplier: "synthetic", Model: "m", BaseURL: "https://model.example/v1"}, modelRequest{MaxOutput: 128}, client)
 	if err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatal("provider private error leaked")
+	}
+}
+
+func TestRealModelClientAcceptsTimeoutAndHonorsCancelledContext(t *testing.T) {
+	// Exercise the actual constructor boundary without any network request.
+	// The website API transport deliberately caps timeouts at thirty seconds.
+	t.Setenv("BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED", "false")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := callModel(ctx, modelConfig{Supplier: "deepseek", Model: "synthetic", BaseURL: "https://api.deepseek.com/v1"}, modelRequest{MaxOutput: 4096})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal("real model client rejected its own constructor contract", err)
 	}
 }

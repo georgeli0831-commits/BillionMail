@@ -155,11 +155,11 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
-		if callErr != nil {
-			return result, callErr
-		}
 		if usageErr != nil {
 			return result, usageErr
+		}
+		if callErr != nil {
+			return result, callErr
 		}
 		findings, err := validateOutputForTarget(response.Content, promptPages, j.Input.TargetChannel, detail.Company.Domain)
 		if err != nil {
@@ -209,8 +209,8 @@ func fitPrompt(model modelConfig, name string, pages []sourcingweb.Page, budget 
 
 func fitPromptForTarget(model modelConfig, name string, pages []sourcingweb.Page, budget Budget, target string) (modelRequest, []sourcingweb.Page, error) {
 	output := model.MaxOutput
-	if output > 1024 {
-		output = 1024
+	if output > researchMaxOutput {
+		output = researchMaxOutput
 	}
 	if output < 128 {
 		return modelRequest{}, nil, ErrBudget
@@ -245,6 +245,8 @@ func safeCode(err error) string {
 		return "BUDGET_REACHED"
 	case errors.Is(err, ErrUsage):
 		return "USAGE_UNCERTAIN"
+	case errors.Is(err, ErrOutputTruncated):
+		return "MODEL_OUTPUT_TRUNCATED"
 	case errors.Is(err, sourcing.ErrConflict), errors.Is(err, ErrConflict):
 		return "VERSION_CONFLICT"
 	case errors.Is(err, ErrNotConfigured):

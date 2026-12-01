@@ -3,6 +3,7 @@ package sourcingai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -100,7 +101,8 @@ func (s *Store) reserveModel(ctx context.Context, j job, request modelRequest) (
 	return reservation, err
 }
 func (s *Store) settleModel(ctx context.Context, j job, reservation, outputLimit int, response modelResponse, callErr error) error {
-	invalid := callErr != nil || response.Input <= 0 || response.Output <= 0 || response.Total != response.Input+response.Output || response.Total > reservation || response.Output > outputLimit
+	knownResponseError := errors.Is(callErr, ErrOutputTruncated) || errors.Is(callErr, ErrInvalid)
+	invalid := (callErr != nil && !knownResponseError) || response.Input <= 0 || response.Output <= 0 || response.Total != response.Input+response.Output || response.Total > reservation || response.Output > outputLimit
 	accountCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	_, err := s.changeBudget(accountCtx, j, false, func(b *Budget) error {
