@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,34 @@ func TestSettingsAreWriteOnlyAndEnableNeedsKeyAndDomain(t *testing.T) {
 	}
 	if !Active() {
 		t.Fatal("unreadable settings must fail closed (no SMTP fallback)")
+	}
+}
+
+func TestSenderDomainLimitsAndInvalidDomainsNeverReplaceSettings(t *testing.T) {
+	path := isolate(t)
+	domains := make([]string, 10)
+	for i := range domains {
+		domains[i] = fmt.Sprintf("sender%d.example.invalid", i)
+	}
+	view, err := SaveSettings(SettingsInput{Domains: domains})
+	if err != nil || len(view.Domains) != 10 || view.Enabled || view.HasKey {
+		t.Fatal("ten normalized sender domains must remain valid while disabled", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range [][]string{
+		append(append([]string(nil), domains...), "eleventh.example.invalid"),
+		{"bad domain"}, {"https://example.invalid"}, {"a@example.invalid"}, {"*.example.invalid"}, {"example.invalid:443"},
+	} {
+		if _, err := SaveSettings(SettingsInput{Domains: input}); err == nil {
+			t.Fatal("invalid sender domains were accepted")
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != string(before) {
+			t.Fatal("invalid domain save replaced prior private settings")
+		}
 	}
 }
 
