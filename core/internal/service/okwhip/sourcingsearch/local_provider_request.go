@@ -28,6 +28,15 @@ var newLocalSearchClient = func() (*http.Client, error) {
 
 var companyDomainPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
+const braveLocalPreviewMax = 20
+
+func localPreviewResultLimit(provider string) int {
+	if provider == "brave" {
+		return braveLocalPreviewMax
+	}
+	return 10
+}
+
 func hunterDomain(value string) (string, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
 	if len(value) > 253 || !companyDomainPattern.MatchString(value) || net.ParseIP(value) != nil || strings.HasSuffix(value, ".local") || strings.HasSuffix(value, ".internal") || strings.HasSuffix(value, ".localhost") {
@@ -37,7 +46,7 @@ func hunterDomain(value string) (string, error) {
 }
 
 func validateLocalQuery(input LocalProviderQuery) error {
-	if input.Count < 1 || input.Count > 10 || (input.Country != "" && !countryFormat.MatchString(input.Country)) || (input.SearchLang != "" && !searchLanguageFormat.MatchString(input.SearchLang)) {
+	if input.Count < 1 || input.Count > localPreviewResultLimit(input.Provider) || (input.Country != "" && !countryFormat.MatchString(input.Country)) || (input.SearchLang != "" && !searchLanguageFormat.MatchString(input.SearchLang)) {
 		return errLocalConfig
 	}
 	if input.ContactChannel != "" && input.ContactChannel != "any" && input.ContactChannel != "email" && input.ContactChannel != "whatsapp" {

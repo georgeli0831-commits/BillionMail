@@ -32,8 +32,8 @@ func PreviewLocalSearch(ctx context.Context, input BraveQuery) (LocalSearchPrevi
 
 func previewSearch(ctx context.Context, input BraveQuery, client *BraveClient) (LocalSearchPreview, error) {
 	result := LocalSearchPreview{Results: []LocalSearchResult{}, Ephemeral: true, Provider: "brave", ProviderStatus: "completed", UnsupportedFilters: []string{}, ContactChannel: "any"}
-	if input.Count < 1 || input.Count > 10 || input.Offset != 0 || !validBraveQuery(input) {
-		return result, &sourcing.ValidationError{Message: "临时搜索限单页 1–10 条，请核对关键词、国家和语言参数"}
+	if input.Count < 1 || input.Count > braveLocalPreviewMax || input.Offset != 0 || !validBraveQuery(input) {
+		return result, &sourcing.ValidationError{Message: "Brave 临时搜索限单页 1–20 条，请核对关键词、国家和语言参数"}
 	}
 	page, err := client.search(ctx, input, false)
 	result.RequestsUsed = page.RequestsUsed
