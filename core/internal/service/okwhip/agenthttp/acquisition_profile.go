@@ -28,7 +28,8 @@ const (
 	AcquisitionMaxWhatsAppRuns = 20  // WhatsApp acquisition snapshots, per token
 	AcquisitionPreviewCount    = 10  // results per Brave preview
 	AcquisitionRunLimit        = 100 // rows per search / WhatsApp snapshot
-	AcquisitionAICompanies     = 10  // companies or URLs per AI run
+	AcquisitionAICompanies     = 10  // companies per AI run
+	AcquisitionAIURLs          = 10  // public URLs in total per AI run
 )
 
 var acquisitionToolCaps = map[authz.Action]int{
@@ -93,7 +94,16 @@ func validAcquisitionArgs(action authz.Action, raw json.RawMessage) error {
 		}
 	case authz.SourcingAIStart:
 		var a sourcingconsole.AIStartArgs
-		if json.Unmarshal(raw, &a) != nil || !hasKeyword(a.Input.Filters) || len(a.Input.CompanyIDs) > AcquisitionAICompanies || len(a.Input.URLs) > AcquisitionAICompanies || !key(a.IdempotencyKey) {
+		// URLs are grouped per company (up to 3 each natively): the cap is on
+		// the total number of URLs, counted before anything else is checked.
+		if json.Unmarshal(raw, &a) != nil {
+			return agent.ErrInvalid
+		}
+		urls := 0
+		for _, company := range a.Input.URLs {
+			urls += len(company.URLs)
+		}
+		if urls > AcquisitionAIURLs || len(a.Input.URLs) > AcquisitionAICompanies || !hasKeyword(a.Input.Filters) || len(a.Input.CompanyIDs) > AcquisitionAICompanies || !key(a.IdempotencyKey) {
 			return agent.ErrInvalid
 		}
 	case authz.SourcingAICancel:

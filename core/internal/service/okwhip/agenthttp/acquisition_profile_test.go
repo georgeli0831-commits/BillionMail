@@ -8,12 +8,15 @@ package agenthttp
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 )
 
@@ -166,5 +169,80 @@ func TestAcquisitionMCPProfileIsClosedBoundedAndRevocable(t *testing.T) {
 	t.Setenv(authz.AcquisitionMCPEnv, "true")
 	if status, _ := f.request(t, "POST", CallPath, f.first.Token, call(string(authz.SourcingSearchPreview), map[string]any{"provider": "brave", "query": "cream", "count": 1, "request_id": "acq-legacy-0000001", "confirm": true}), nil); status == 200 {
 		t.Fatal("legacy token reached the preview")
+	}
+}
+
+// Review of 2b127ec: URLs are grouped per company (up to 3 each), so capping
+// len(Input.URLs) let 10 companies × 3 = 30 URLs through a 10-URL promise.
+// The total is now counted and refused first.
+func TestAcquisitionAIURLCapCountsEveryURL(t *testing.T) {
+	urls := func(companies, each int) []sourcingai.CompanyURLs {
+		out := []sourcingai.CompanyURLs{}
+		for c := 0; c < companies; c++ {
+			item := sourcingai.CompanyURLs{CompanyID: int64(c + 1)}
+			for u := 0; u < each; u++ {
+				item.URLs = append(item.URLs, fmt.Sprintf("https://c%d.example.invalid/%d", c, u))
+			}
+			out = append(out, item)
+		}
+		return out
+	}
+	args := func(list []sourcingai.CompanyURLs) json.RawMessage {
+		ids := []int64{}
+		for _, item := range list {
+			ids = append(ids, item.CompanyID)
+		}
+		a := sourcingconsole.AIStartArgs{Input: sourcingai.StartInput{StrategyID: 1, StrategyVersion: 1, CompanyIDs: ids, Mode: "research", URLs: list,
+			Filters: sourcing.Filters{IncludeAll: []sourcing.Keyword{{Term: "cream", Match: "exact"}}}}, IdempotencyKey: "acq-ai-urls-0001"}
+		raw, _ := json.Marshal(a)
+		return raw
+	}
+	for _, c := range []struct {
+		name      string
+		list      []sourcingai.CompanyURLs
+		permitted bool
+	}{
+		{"10 companies × 3 URLs", urls(10, 3), false},
+		{"4 companies × 3 URLs", urls(4, 3), false},
+		{"11 companies × 0 URLs", urls(11, 0), false},
+		{"10 companies × 1 URL", urls(10, 1), true},
+		{"3 × 3 + 1 × 1 = 10 URLs", append(urls(3, 3), sourcingai.CompanyURLs{CompanyID: 4, URLs: []string{"https://d.example.invalid/"}}), true},
+		{"no URLs", urls(0, 0), true},
+	} {
+		err := validAcquisitionArgs(authz.SourcingAIStart, args(c.list))
+		if (err == nil) != c.permitted {
+			t.Fatalf("%s: permitted=%v err=%v", c.name, c.permitted, err)
+		}
+	}
+}
+
+func TestAcquisitionAIURLCapOverHTTP(t *testing.T) {
+	f := aiHTTPFixture(t, true)
+	start := seedAIHTTP(t, f)
+	t.Setenv(authz.AcquisitionMCPEnv, "true")
+	token := acquisitionToken(t, f, "claude-acquire")
+	// 10 companies × 3 URLs: refused before any run, audit row or model call.
+	over := start
+	over.Input.Mode, over.IdempotencyKey = "research", "acq-ai-over-urls-1"
+	over.Input.Filters.IncludeAll = []sourcing.Keyword{{Term: "bakery", Match: "exact"}}
+	over.Input.URLs = []sourcingai.CompanyURLs{}
+	over.Input.CompanyIDs = nil
+	for c := 0; c < 10; c++ {
+		id := start.Input.CompanyIDs[0] + int64(c)
+		over.Input.CompanyIDs = append(over.Input.CompanyIDs, id)
+		over.Input.URLs = append(over.Input.URLs, sourcingai.CompanyURLs{CompanyID: id, URLs: []string{"https://a.example.invalid/1", "https://a.example.invalid/2", "https://a.example.invalid/3"}})
+	}
+	if status, body := f.request(t, "POST", CallPath, token.Token, call(string(authz.SourcingAIStart), over), nil); status != 400 {
+		t.Fatal("30 URLs passed a 10-URL cap", status, body)
+	}
+	if f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_ai_runs`) != 0 {
+		t.Fatal("a refused AI start created a run")
+	}
+	// A legal screen run with an explicit keyword still starts.
+	legal := start
+	legal.Input.Filters.IncludeAll = []sourcing.Keyword{{Term: "bakery", Match: "exact"}}
+	legal.IdempotencyKey = "acq-ai-legal-0001"
+	if status, body := f.request(t, "POST", CallPath, token.Token, call(string(authz.SourcingAIStart), legal), nil); status != 200 {
+		t.Fatal("legal keyword screen refused", status, body)
 	}
 }
