@@ -9,6 +9,7 @@ import (
 	"billionmail-core/internal/model"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/sso"
+	"billionmail-core/internal/service/okwhip/workspace"
 	"billionmail-core/internal/service/public"
 	service "billionmail-core/internal/service/rbac"
 	"context"
@@ -336,6 +337,58 @@ func (c *ControllerV1) Unbind(ctx context.Context, req *v1.UnbindReq) (*v1.Stand
 	return res, nil
 }
 
+// Settings is readable only by a live administrator and never returns the
+// Google client secret.
+func (c *ControllerV1) Settings(ctx context.Context, req *v1.SettingsReq) (*v1.SettingsRes, error) {
+	r := g.RequestFromCtx(ctx)
+	noStore(r)
+	res := &v1.SettingsRes{}
+	if _, ok := currentAdmin(ctx); !ok {
+		res.SetError(errors.New("仅管理员可以查看登录方式配置"))
+		return res, nil
+	}
+	view, err := sso.GetSettings()
+	if err != nil {
+		res.SetError(errors.New("读取登录方式配置失败"))
+		return res, nil
+	}
+	res.Success, res.Data = true, view
+	return res, nil
+}
+
+// SettingsSave requires a same-origin JSON POST, a live administrator and the
+// current password. It stores configuration only: no provider is contacted.
+func (c *ControllerV1) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq) (*v1.SettingsRes, error) {
+	r := g.RequestFromCtx(ctx)
+	noStore(r)
+	res := &v1.SettingsRes{}
+	accountID, ok := currentAdmin(ctx)
+	if !ok || !jsonPost(r) {
+		res.SetError(errors.New("仅管理员可以修改登录方式配置"))
+		return res, nil
+	}
+	if err := reauthenticate(ctx, accountID, req.Password); err != nil {
+		res.SetError(err)
+		return res, nil
+	}
+	view, err := sso.SaveSettings(sso.SettingsInput{
+		GoogleEnabled: req.GoogleEnabled, GoogleClientID: req.GoogleClientID, GoogleSecret: req.GoogleSecret,
+		ClearGoogleSecret: req.ClearGoogleSecret, AccessEnabled: req.AccessEnabled,
+		AccessTeamDomain: req.AccessTeamDomain, AccessAUD: req.AccessAUD, AllowedEmails: req.AllowedEmails,
+	})
+	if err != nil {
+		if errors.Is(err, sso.ErrSettingsStorage) {
+			res.SetError(errors.New("登录方式配置保存失败：私密存储不可用"))
+		} else {
+			res.SetError(err)
+		}
+		return res, nil
+	}
+	writeLog(ctx, accountID, "changed optional sign-in settings")
+	res.Success, res.Msg, res.Data = true, "登录方式配置已保存", view
+	return res, nil
+}
+
 func issue(ctx context.Context, res *v1.LoginRes, accountID int64, provider string) (*v1.LoginRes, error) {
 	var account model.Account
 	if err := g.DB().Model("account").Ctx(ctx).Where("account_id", accountID).Scan(&account); err != nil || account.AccountId == 0 {
@@ -346,6 +399,15 @@ func issue(ctx context.Context, res *v1.LoginRes, accountID int64, provider stri
 	if err != nil {
 		res.SetError(errors.New("账号不可用"))
 		return res, nil
+	}
+	// Every sign-in method ends in the same shared workspace session as the
+	// password login, or in nothing: a failed start revokes the new pair.
+	if workspace.Enabled() {
+		if err := workspace.Begin(g.RequestFromCtx(ctx), session); err != nil {
+			workspace.Abandon(session)
+			res.SetError(errors.New("登录会话建立失败，请重试"))
+			return res, nil
+		}
 	}
 	rbacController.FillLoginRes(res, session)
 	_ = public.WriteLog(ctx, public.LogParams{Type: consts.LOGTYPE.Login, Log: "The user:" + account.Username + " login was successful via " + provider})
@@ -359,7 +421,7 @@ func writeLog(ctx context.Context, accountID int64, message string) {
 func publicError(err error) error {
 	switch {
 	case errors.Is(err, sso.ErrDisabled), errors.Is(err, sso.ErrNotBound), errors.Is(err, sso.ErrAlreadyBound),
-		errors.Is(err, sso.ErrBindSession), errors.Is(err, sso.ErrTooManyAttempts):
+		errors.Is(err, sso.ErrBindSession), errors.Is(err, sso.ErrTooManyAttempts), errors.Is(err, sso.ErrNotAllowed):
 		return err
 	}
 	return sso.ErrInvalid
@@ -373,6 +435,8 @@ func errorCode(err error) string {
 		return "not_bound"
 	case errors.Is(err, sso.ErrAlreadyBound):
 		return "already_bound"
+	case errors.Is(err, sso.ErrNotAllowed):
+		return "not_allowed"
 	}
 	return "invalid"
 }

@@ -38,17 +38,31 @@
 
 生产 profile（[deploy/production](../../deploy/production/README.md)）按此执行：整个主机名只经 Tunnel 到达，connector 不做 Access 校验，`check_remote.py` 拒绝任何覆盖整机或其他路径的 Access 应用。公开后登录失败计数改为只信 connector 转来的 `Cf-Connecting-Ip`（`BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS`），访客自带的 `X-Forwarded-For` 等头会被删除。
 
-## 配置（由嘉明在本机填写，不进源码）
+## 配置（业主在后台填写，或由部署配置提供；都不进源码）
+
+2026-12-01 起，生产 profile 不再把可选登录永久关死。默认仍是“尚未配置、未启用”；业主在 **设置 → 账号安全 → 登录方式配置（管理员）** 填写并打开开关后才生效：
+
+| 字段 | 说明 |
+| --- | --- |
+| Google Client ID | 必须以 `.apps.googleusercontent.com` 结尾 |
+| Google Client Secret | 只写不读：用本机主密钥（`BILLIONMAIL_AI_MASTER_KEY_FILE`，与 AI 供应商密钥同一套 AES-GCM）加密后存 `conf/supplier/.okwhip-sso.json`（0600、目录不对组和其他用户开放、O_NOFOLLOW 读取、原子写入）。任何读接口只返回 `has_secret`。留空表示不改；换 Client ID 而不填新 Secret 会清掉旧 Secret |
+| Access 团队域名 | `<team>.cloudflareaccess.com` |
+| Access AUD | 64 位十六进制 |
+| 允许登录的身份 | 可选，每行一个邮箱或 `@域名`，最多 50 条。只能收窄：第三方身份仍须先被管理员明确绑定；设置名单后，Google 还要求 `email_verified=true`，且精确匹配邮箱或域名 |
+
+页面显示两项需要业主到对方控制台登记的值：Google 的授权回调地址 `<PUBLIC_URL>/api/okwhip/auth/google/callback`，以及 Access 应用只需保护的路径 `<PUBLIC_URL>/api/okwhip/auth/cf/login`。保存需要管理员实时身份、严格同源 JSON（`X-Okwhip-Login: 1`）和当前密码；保存只写配置，不联系 Google 或 Cloudflare。缺项时不能打开开关；配置文件损坏、权限过宽或读不到时，两个入口都按未启用处理，允许名单检查失败即拒绝（fail closed）。
+
+部署配置仍然有效且优先：设置了下列任一变量，该入口就只看部署值（页面显示“由部署配置提供”，后台表单对它只读），部署值不完整则该入口不启用，不会悄悄退回后台保存的值。
 
 | 变量 | 说明 |
 | --- | --- |
-| `BILLIONMAIL_OKWHIP_PUBLIC_URL` | 控制台浏览器地址，必须是 https，或本地 `http://127.0.0.1:端口` |
+| `BILLIONMAIL_OKWHIP_PUBLIC_URL` | 控制台浏览器地址，必须是 https，或本地 `http://127.0.0.1:端口`（两种来源都需要） |
 | `BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID` | Google OAuth Web 客户端 ID |
 | `BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE` | 客户端密钥文件路径，必须是普通文件且权限不对组和其他用户开放（0600/0400） |
 | `BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
 | `BILLIONMAIL_OKWHIP_ACCESS_AUD` | Access 应用的 AUD 标签（64 位十六进制） |
 
-Google 客户端的授权回调地址填 `<PUBLIC_URL>/api/okwhip/auth/google/callback`。任一项缺失或格式不对，该入口即为“尚未配置”，接口返回明确错误，不会伪造成功。
+任一项缺失或格式不对，该入口即为“尚未配置”，接口返回明确错误，不会伪造成功。所有入口登录成功后都进入与密码登录相同的共享工作台会话（见 [WORKSPACE-LOGIN.md](WORKSPACE-LOGIN.md)），建立失败则撤销刚签发的 token 并报错。
 
 本地功能模式下，出网走 broker 新增的 `auth` 用途，只放行三条：Google token 的 POST（表单字段逐一校验）、Google JWKS 的 GET、`<team>.cloudflareaccess.com/cdn-cgi/access/certs` 的 GET。
 
@@ -60,4 +74,5 @@ Google 客户端的授权回调地址填 `<PUBLIC_URL>/api/okwhip/auth/google/ca
 - `core/internal/controller/middleware`：真实框架访问日志里不出现 code、state、票据、Referer 和 Access 断言。
 - `core/internal/service/okwhip/routes`：新增 12 条路由，其中 6 条公开入口各自校验凭证，6 条需要应用 JWT（绑定类还要实时管理员身份）。
 - `deploy/local-ai/broker/test_auth_operations.py`：broker auth 用途的放行与拒绝。
-- `core/frontend/qa/unified-login.test.mjs`：地址栏票据被移除且只用一次；签发会话的请求带登录头；绑定和解绑请求带当前密码；未配置入口禁用并标注。
+- `core/frontend/qa/unified-login.test.mjs`：地址栏票据被移除且只用一次；签发会话的请求带登录头；绑定和解绑请求带当前密码；未配置入口禁用并标注；配置表单 Secret 只写不回填、留空不改、可删除，默认关闭。
+- 2026-12-01 配置与生产开启：`sso/settings_test.go` 覆盖生产 profile 初始未配置但可开启、缺项不能启用、半途失败不落盘、Secret 加密且文件和读接口里都没有明文或密文、留空保留、换 Client ID 清 Secret、删除 Secret 后停用、格式错误拒绝、部署值优先且不回退、文件权限过宽或目录可写时 fail closed、用后台保存的配置走完 Google 绑定/回调/兑换和 Access 绑定/登录、允许名单对两个入口都生效（未验证邮箱、后缀仿冒、名单外均拒）。`controller/okwhip_auth/workspace_test.go` 用真实 GF 服务器、文件 session、PG、Redis 覆盖：第三方登录最后一步进入同一共享会话（固定 id 被替换、inspect 不泄露 token）、restore 轮换、logout 后 token 失效、Redis 写入失败时整次登录失败且不返回 token、不设 cookie；配置接口未登录/非管理员/错误密码/表单提交/外来 Origin/缺头全部拒绝，读写都不出现 Secret。

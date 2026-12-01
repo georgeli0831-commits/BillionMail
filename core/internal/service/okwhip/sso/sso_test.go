@@ -97,6 +97,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, db: dbFixture(t), key: key, kid: "fixture-kid", codes: map[string]string{}}
+	isolateSettings(t)
 	f.signWith = func(c jwt.MapClaims) string {
 		token := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
 		token.Header["kid"] = f.kid

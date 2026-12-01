@@ -80,47 +80,58 @@ func PublicURL() (string, error) {
 	return "", ErrDisabled
 }
 
-// PasswordOnly reports the production single sign-in mode (2026-12-01): the
-// owner uses only the account password at the console, shared with the N2O
-// admin through the workspace session. Google and Access stay disabled.
-func PasswordOnly() bool {
-	return os.Getenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE") == "production-v1"
+func googleFromEnv() bool {
+	return strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID")) != "" || strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE")) != ""
+}
+
+func accessFromEnv() bool {
+	return strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN")) != "" || strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_AUD")) != ""
 }
 
 // LoadGoogle returns ErrDisabled unless every value is present and well formed.
-// The client secret is read from a root-owned 0600/0400 file, never from source.
+// Deployment values (client ID plus a root-owned secret file) win; otherwise
+// the owner's saved console settings are used once switched on. Unconfigured
+// means disabled, never permanently switched off by the deploy profile.
 func LoadGoogle() (GoogleConfig, error) {
-	if PasswordOnly() {
-		return GoogleConfig{}, ErrDisabled
-	}
-	id := strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID"))
-	path := strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE"))
-	if id == "" || path == "" || !clientIDPattern.MatchString(id) {
-		return GoogleConfig{}, ErrDisabled
-	}
 	public, err := PublicURL()
 	if err != nil {
 		return GoogleConfig{}, err
 	}
-	secret, err := readSecretFile(path)
-	if err != nil {
+	if googleFromEnv() {
+		id := strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID"))
+		path := strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE"))
+		if id == "" || path == "" || !clientIDPattern.MatchString(id) {
+			return GoogleConfig{}, ErrDisabled
+		}
+		secret, err := readSecretFile(path)
+		if err != nil {
+			return GoogleConfig{}, ErrDisabled
+		}
+		return GoogleConfig{ClientID: id, ClientSecret: secret, PublicURL: public}, nil
+	}
+	id, secret, ok := savedGoogleConfig()
+	if !ok {
 		return GoogleConfig{}, ErrDisabled
 	}
 	return GoogleConfig{ClientID: id, ClientSecret: secret, PublicURL: public}, nil
 }
 
 func LoadAccess() (AccessConfig, error) {
-	if PasswordOnly() {
-		return AccessConfig{}, ErrDisabled
-	}
-	team := strings.ToLower(strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN")))
-	aud := strings.ToLower(strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_AUD")))
-	if !teamPattern.MatchString(team) || !audPattern.MatchString(aud) {
-		return AccessConfig{}, ErrDisabled
-	}
 	// The public URL is required so the HTTP layer can reject foreign origins.
 	if _, err := PublicURL(); err != nil {
 		return AccessConfig{}, err
+	}
+	if accessFromEnv() {
+		team := strings.ToLower(strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN")))
+		aud := strings.ToLower(strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_AUD")))
+		if !teamPattern.MatchString(team) || !audPattern.MatchString(aud) {
+			return AccessConfig{}, ErrDisabled
+		}
+		return AccessConfig{TeamDomain: team, AUD: aud}, nil
+	}
+	team, aud, ok := savedAccessConfig()
+	if !ok {
+		return AccessConfig{}, ErrDisabled
 	}
 	return AccessConfig{TeamDomain: team, AUD: aud}, nil
 }

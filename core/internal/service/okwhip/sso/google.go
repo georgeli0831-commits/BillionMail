@@ -111,6 +111,10 @@ func FinishGoogle(ctx context.Context, db gdb.DB, state, code, browser string) (
 	if err != nil || record.Nonce == "" || !sameNonce(claims.Nonce, record.Nonce) {
 		return Callback{}, ErrInvalid
 	}
+	// The optional allow list narrows both binding and sign-in.
+	if err := identityAllowed(claims.Email, emailVerified(claims.EmailVerified)); err != nil {
+		return Callback{}, err
+	}
 	// Google may use either issuer spelling; store one canonical value.
 	issuer := googleEndpoints.Issuers[0]
 	switch record.Intent {
