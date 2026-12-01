@@ -82,3 +82,9 @@ test('import sources render as plain text with rows, facts and origin', async ()
 	const legacy = labels.sourceText({ batch_id: 3, source_name: '', source_kind: 'customs', file_name: 'a.csv', rows: 1, first_row: 0, facts: 0, origin: 'company_batch' })
 	assert.equal(legacy, '#3 a.csv（a.csv）· 1 行 · 原始导入批次')
 })
+
+test('budget summary says what is used, reserved and uncertain', async () => {
+	const labels = await moduleAt('outreach/audit/labels.ts', {})
+	const text = labels.budgetText({ calls: 50, tokens: 150000, used_calls: 3, used_tokens: 2400, reserved_calls: 1, reserved_tokens: 1300, uncertain_calls: 1, paused: false })
+	assert.equal(text, 'AI 整任务预算：调用 3/50（预留 1），token 2400/150000（预留 1300），其中 1 次未返回用量、按预留计')
+})

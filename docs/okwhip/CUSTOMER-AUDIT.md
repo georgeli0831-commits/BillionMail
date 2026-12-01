@@ -35,7 +35,10 @@ Deterministic keys first:
   - Original contacts: invalid email or no group.
   - WhatsApp identities: phone not in international format, blocked without a reason, or the company is missing.
 
-AI (optional): a saved, enabled model in the AI center. At most 10 conflict/review findings per call.
+AI (optional): a saved, enabled model in the AI center. At most 10 conflict/review findings per request.
+- Each run has one AI budget, for calls and for tokens. The default is 50 calls and 150,000 tokens. The owner can raise it to at most 1,000 calls and 5,000,000 tokens, but never below what is already used plus reserved (`POST runs/ai-budget`).
+- Before a call is sent it is reserved: one call, plus an upper bound on its tokens (the bytes of the system prompt and input, plus 64, plus the 1,024 output cap). Afterwards the reservation settles to the reported usage. A call that reports no usage keeps its full reservation as used, and is counted as uncertain.
+- When the next call does not fit, the run pauses (`ai_paused`). Claimed findings are released and nothing is called. Raising the budget clears the pause; nothing resumes on its own.
 - Each finding is claimed before the paid call.
 - The output must be JSON with a decision, a confidence, and reasons whose evidence points at existing non-empty fields of the members.
 - Text containing an email, phone or URL is rejected.

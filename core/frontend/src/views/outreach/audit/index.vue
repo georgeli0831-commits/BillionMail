@@ -60,7 +60,13 @@
 			<n-space v-if="run.state === 'completed'" class="mt-12px" align="center">
 				<n-button type="primary" :loading="cleaning" :disabled="!run.duplicates" @click="autoClean">自动清理确定重复</n-button>
 				<n-select v-model:value="modelKey" :options="modelOptions" placeholder="选择已保存并启用的模型" style="width: 260px" />
-				<n-button :loading="suggesting" :disabled="!modelKey" @click="suggest()">AI 建议（每次最多 10 条，不自动重试）</n-button>
+				<n-button :loading="suggesting" :disabled="!modelKey || run.ai_budget?.paused" @click="suggest()">AI 建议（每次最多 10 条，不自动重试）</n-button>
+			</n-space>
+			<n-space v-if="run.ai_budget" class="mt-8px" align="center">
+				<n-text :type="run.ai_budget.paused ? 'warning' : 'default'">{{ budgetText(run.ai_budget) }}{{ run.ai_budget.paused ? ' · 已暂停：预算不够下一次调用' : '' }}</n-text>
+				<n-input-number v-model:value="budgetCalls" :min="0" :max="1000" size="small" style="width: 130px" placeholder="调用上限" />
+				<n-input-number v-model:value="budgetTokens" :min="0" :max="5000000" :step="10000" size="small" style="width: 160px" placeholder="token 上限" />
+				<n-button size="small" :loading="budgetSaving" @click="saveBudget">保存预算并继续</n-button>
 			</n-space>
 		</n-card>
 
@@ -149,6 +155,7 @@ import {
 	listAuditFindings,
 	stepAuditRun,
 	suggestAudit,
+	setAuditAIBudget,
 	undoAuditAction,
 	type AuditFinding,
 	type AuditKind,
@@ -164,6 +171,7 @@ import {
 	progressPercent,
 	reasonLabel,
 	sourceText,
+	budgetText,
 	runStateLabels,
 	statusLabels,
 } from './labels'
@@ -307,13 +315,39 @@ const autoClean = async () => {
 	}
 }
 
+const budgetCalls = ref<number | null>(null)
+const budgetTokens = ref<number | null>(null)
+const budgetSaving = ref(false)
+watch(
+	() => run.value?.ai_budget,
+	b => {
+		budgetCalls.value = b ? b.calls : null
+		budgetTokens.value = b ? b.tokens : null
+	},
+	{ immediate: true }
+)
+const saveBudget = async () => {
+	if (!run.value || budgetCalls.value === null || budgetTokens.value === null) return
+	budgetSaving.value = true
+	try {
+		await setAuditAIBudget(run.value.id, budgetCalls.value, budgetTokens.value)
+		message.success('预算已保存，暂停已解除')
+		run.value = await getAuditRun(run.value.id)
+	} catch (err) {
+		fail(err)
+	} finally {
+		budgetSaving.value = false
+	}
+}
+
 const suggest = async (ids?: number[]) => {
 	if (!run.value || !modelKey.value) return
 	const [supplier, model] = modelKey.value.split('\n')
 	suggesting.value = true
 	try {
 		const res = await suggestAudit({ run_id: run.value.id, supplier, model, limit: 10, finding_ids: ids })
-		message.info(`AI 建议 ${res.suggested} 条，失败 ${res.failed} 条，剩余 ${res.remaining} 条未分析`)
+		const paused = res.paused ? '；整任务预算不够下一次调用，已暂停，可提高预算后继续' : ''
+		message.info(`AI 建议 ${res.suggested} 条，失败 ${res.failed} 条，剩余 ${res.remaining} 条未分析${paused}`)
 		run.value = await getAuditRun(run.value.id)
 	} catch (err) {
 		fail(err)

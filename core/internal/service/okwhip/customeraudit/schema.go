@@ -57,6 +57,14 @@ func SchemaStatements() []string {
 		`ALTER TABLE okwhip_customer_audit_findings ADD CONSTRAINT okwhip_customer_audit_findings_class_check CHECK(class IN ('exact','conflict','review','quality'))`,
 		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS drifted BIGINT NOT NULL DEFAULT 0`,
 		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS quality BIGINT NOT NULL DEFAULT 0`,
+		// Whole-run AI budget with reservations taken before each paid call.
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_budget_calls BIGINT NOT NULL DEFAULT 50`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_budget_tokens BIGINT NOT NULL DEFAULT 150000`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_reserved_calls BIGINT NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_reserved_tokens BIGINT NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_uncertain_calls BIGINT NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_uncertain_tokens BIGINT NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_paused BOOLEAN NOT NULL DEFAULT FALSE`,
 		// The frozen id list of a run: rows that later leave the scope or are
 		// deleted are counted as drifted instead of silently disappearing.
 		`CREATE TABLE IF NOT EXISTS okwhip_customer_audit_scope (

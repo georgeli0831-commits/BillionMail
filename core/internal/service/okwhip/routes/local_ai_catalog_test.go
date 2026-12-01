@@ -17,7 +17,7 @@ import (
 // + 4 email template language routes (2026-12-01, admin only)
 // + GET/POST HTTPS email provider settings (2026-12-01, admin only)
 // + 10 customer data audit routes (2026-12-01, admin only).
-const baselineAPIEndpointCount = 241
+const baselineAPIEndpointCount = 242
 
 var localAIEndpoints = []authz.Endpoint{
 	{Method: "POST", Path: "/api/askai/supplier/generate_test"},

@@ -1,5 +1,5 @@
 // Plain-language labels and helpers for the customer data audit page.
-import type { AuditFinding, AuditImportSource, AuditKind, AuditRun } from '@/api/modules/customer-audit'
+import type { AuditAIBudget, AuditFinding, AuditImportSource, AuditKind, AuditRun } from '@/api/modules/customer-audit'
 
 export const kindLabels: Record<AuditKind, string> = {
 	company: '候选公司',
@@ -117,3 +117,8 @@ export const fieldText = (value: unknown) => {
 	if (typeof value === 'object') return JSON.stringify(value)
 	return String(value)
 }
+
+/** Plain summary of a run's whole AI budget. */
+export const budgetText = (b: AuditAIBudget) =>
+	`AI 整任务预算：调用 ${b.used_calls}/${b.calls}（预留 ${b.reserved_calls}），token ${b.used_tokens}/${b.tokens}（预留 ${b.reserved_tokens}）` +
+	(b.uncertain_calls ? `，其中 ${b.uncertain_calls} 次未返回用量、按预留计` : '')

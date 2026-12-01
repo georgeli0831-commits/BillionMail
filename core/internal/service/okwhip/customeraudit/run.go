@@ -76,21 +76,22 @@ type Run struct {
 	SkippedArchived int64                   `json:"skipped_archived"`
 	// Drifted counts snapshot rows deleted or moved out of scope before they
 	// were scanned. Quality counts single-record data quality findings.
-	Drifted        int64  `json:"drifted"`
-	Quality        int64  `json:"quality"`
-	Duplicates     int64  `json:"duplicates"`
-	Conflicts      int64  `json:"conflicts"`
-	Reviews        int64  `json:"reviews"`
-	Failures       int64  `json:"failures"`
-	AICalls        int64  `json:"ai_calls"`
-	AIFailures     int64  `json:"ai_failures"`
-	AIInputTokens  int64  `json:"ai_input_tokens"`
-	AIOutputTokens int64  `json:"ai_output_tokens"`
-	Error          string `json:"error"`
-	CreatedBy      int64  `json:"created_by"`
-	CreatedAt      int64  `json:"created_at"`
-	UpdatedAt      int64  `json:"updated_at"`
-	CompletedAt    int64  `json:"completed_at"`
+	Drifted        int64    `json:"drifted"`
+	Quality        int64    `json:"quality"`
+	Duplicates     int64    `json:"duplicates"`
+	Conflicts      int64    `json:"conflicts"`
+	Reviews        int64    `json:"reviews"`
+	Failures       int64    `json:"failures"`
+	AICalls        int64    `json:"ai_calls"`
+	AIFailures     int64    `json:"ai_failures"`
+	AIInputTokens  int64    `json:"ai_input_tokens"`
+	AIOutputTokens int64    `json:"ai_output_tokens"`
+	AIBudget       AIBudget `json:"ai_budget"`
+	Error          string   `json:"error"`
+	CreatedBy      int64    `json:"created_by"`
+	CreatedAt      int64    `json:"created_at"`
+	UpdatedAt      int64    `json:"updated_at"`
+	CompletedAt    int64    `json:"completed_at"`
 }
 
 func runFromRow(row gdb.Record) Run {
@@ -100,6 +101,7 @@ func runFromRow(row gdb.Record) Run {
 		AIFailures: row["ai_failures"].Int64(), AIInputTokens: row["ai_input_tokens"].Int64(), AIOutputTokens: row["ai_output_tokens"].Int64(),
 		Error: row["error"].String(), CreatedBy: row["created_by"].Int64(), CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64(),
 		CompletedAt: row["completed_at"].Int64()}
+	r.AIBudget = budgetFromRow(row)
 	_ = json.Unmarshal(row["scope"].Bytes(), &r.Scope)
 	_ = json.Unmarshal(row["snapshot"].Bytes(), &r.Snapshot)
 	r.Full = r.Scope.Full()

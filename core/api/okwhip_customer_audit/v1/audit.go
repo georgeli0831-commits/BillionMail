@@ -109,3 +109,14 @@ type UndoReq struct {
 	ActionID       int64  `json:"action_id" v:"required|min:1"`
 	IdempotencyKey string `json:"idempotency_key" v:"required|max-length:80"`
 }
+
+type AIBudgetReq struct {
+	g.Meta `path:"/okwhip/customer-audit/runs/ai-budget" method:"post" tags:"客户数据审查" summary:"Set a run's whole AI budget and resume a pause"`
+	RunID  int64 `json:"run_id" v:"required|min:1"`
+	Calls  int64 `json:"calls" v:"min:0|max:1000"`
+	Tokens int64 `json:"tokens" v:"min:0|max:5000000"`
+}
+type AIBudgetRes struct {
+	api_v1.StandardRes
+	Data customeraudit.AIBudget `json:"data"`
+}

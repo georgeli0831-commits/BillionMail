@@ -44,8 +44,31 @@ export interface AuditRun {
 	ai_failures: number
 	ai_input_tokens: number
 	ai_output_tokens: number
+	ai_budget: AuditAIBudget
 	created_at: number
 	completed_at: number
+}
+
+/** Whole-run AI limit; each call is reserved before it is sent. */
+export interface AuditAIBudget {
+	calls: number
+	tokens: number
+	used_calls: number
+	used_tokens: number
+	reserved_calls: number
+	reserved_tokens: number
+	uncertain_calls: number
+	paused: boolean
+}
+
+export interface AuditSuggestResult {
+	suggested: number
+	failed: number
+	input_tokens: number
+	output_tokens: number
+	remaining: number
+	paused: boolean
+	budget: AuditAIBudget
 }
 
 export interface AuditMember {
@@ -139,10 +162,10 @@ export const decideAuditFinding = (payload: {
 }) => instance.post<ActionResult, ActionResult>('/okwhip/customer-audit/findings/decide', payload, write)
 
 export const suggestAudit = (payload: { run_id: number; supplier: string; model: string; limit?: number; finding_ids?: number[] }) =>
-	instance.post<
-		{ suggested: number; failed: number; input_tokens: number; output_tokens: number; remaining: number },
-		{ suggested: number; failed: number; input_tokens: number; output_tokens: number; remaining: number }
-	>('/okwhip/customer-audit/findings/ai', payload, write)
+	instance.post<AuditSuggestResult, AuditSuggestResult>('/okwhip/customer-audit/findings/ai', payload, write)
+
+export const setAuditAIBudget = (run_id: number, calls: number, tokens: number) =>
+	instance.post<AuditAIBudget, AuditAIBudget>('/okwhip/customer-audit/runs/ai-budget', { run_id, calls, tokens }, write)
 
 export const autoCleanAudit = (run_id: number, limit = 50) =>
 	instance.post<

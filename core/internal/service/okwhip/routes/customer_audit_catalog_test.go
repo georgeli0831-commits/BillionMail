@@ -20,6 +20,7 @@ func TestCustomerAuditRoutesAreProtected(t *testing.T) {
 		{Method: "GET", Path: "/api/okwhip/customer-audit/runs/get"}, {Method: "GET", Path: "/api/okwhip/customer-audit/findings"},
 		{Method: "POST", Path: "/api/okwhip/customer-audit/findings/decide"}, {Method: "POST", Path: "/api/okwhip/customer-audit/findings/ai"},
 		{Method: "POST", Path: "/api/okwhip/customer-audit/runs/auto-clean"}, {Method: "POST", Path: "/api/okwhip/customer-audit/actions/undo"},
+		{Method: "POST", Path: "/api/okwhip/customer-audit/runs/ai-budget"},
 	}
 	for _, e := range routes {
 		if !catalog.Contains(e.Method, e.Path) || authz.Exempt(e.Method, e.Path) || authz.LegacyExempt(e.Path) || authz.IsReadonly(e.Method, e.Path) {

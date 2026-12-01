@@ -68,7 +68,7 @@ func jsonPost(r *ghttp.Request) bool {
 // publicError keeps reviewer-facing rule errors and hides storage details.
 func publicError(err error) error {
 	for _, known := range []error{customeraudit.ErrInvalid, customeraudit.ErrNotFound, customeraudit.ErrBusy, customeraudit.ErrIdempotency,
-		customeraudit.ErrStale, customeraudit.ErrPolicy, customeraudit.ErrModel, customeraudit.ErrRefused, customeraudit.ErrActor} {
+		customeraudit.ErrStale, customeraudit.ErrPolicy, customeraudit.ErrModel, customeraudit.ErrRefused, customeraudit.ErrActor, customeraudit.ErrBudget} {
 		if errors.Is(err, known) {
 			var refused *customeraudit.RefusedError
 			if errors.As(err, &refused) {
@@ -222,6 +222,21 @@ func (c *ControllerV1) Undo(ctx context.Context, req *v1.UndoReq) (*v1.ActionRes
 		return res, nil
 	}
 	out, err := store().Undo(ctx, actor, req.ActionID, req.IdempotencyKey)
+	if err != nil {
+		res.SetError(publicError(err))
+		return res, nil
+	}
+	res.Success, res.Data = true, out
+	return res, nil
+}
+
+func (c *ControllerV1) AIBudget(ctx context.Context, req *v1.AIBudgetReq) (*v1.AIBudgetRes, error) {
+	res := &v1.AIBudgetRes{}
+	actor, ok := guard(ctx, res, true)
+	if !ok {
+		return res, nil
+	}
+	out, err := store().SetAIBudget(ctx, actor, req.RunID, req.Calls, req.Tokens)
 	if err != nil {
 		res.SetError(publicError(err))
 		return res, nil
