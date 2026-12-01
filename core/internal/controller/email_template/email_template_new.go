@@ -6,9 +6,13 @@ package email_template
 
 import (
 	"billionmail-core/api/email_template"
+	languages "billionmail-core/internal/service/email_template"
+	"context"
 )
 
-type ControllerV1 struct{}
+type ControllerV1 struct {
+	translateLanguage func(context.Context, languages.TranslateTemplateInput) (*languages.TranslationJob, error)
+}
 
 func NewV1() email_template.IEmailTemplateV1 {
 	return &ControllerV1{}
