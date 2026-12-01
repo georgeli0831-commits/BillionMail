@@ -244,3 +244,20 @@ func TestHTTPSCeilingOpensOnlyTheProviderWithOwnerSwitch(t *testing.T) {
 		t.Fatalf("view must show the ceiling separately from SMTP: %+v %v", view, err)
 	}
 }
+
+func TestOwnerSwitchIsRecheckedRightBeforeTheRequest(t *testing.T) {
+	configure(t)
+	p := fake(t)
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	real := newHTTPClient
+	newHTTPClient = func() (*http.Client, error) {
+		if _, err := SaveSettings(SettingsInput{Enabled: false, Domains: []string{"example.com"}}); err != nil {
+			t.Fatal(err)
+		}
+		return real()
+	}
+	if r, err := Deliver(context.Background(), good()); !outboundpolicy.IsDisabled(err) || r.ID != "" || p.calls.Load() != 0 {
+		t.Fatalf("owner switched off after loadConfig must not POST: %v %+v calls=%d", err, r, p.calls.Load())
+	}
+}

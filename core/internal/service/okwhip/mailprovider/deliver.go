@@ -214,9 +214,14 @@ func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key 
 	httpReq.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Idempotency-Key", key)
-	// Last check before any byte leaves the process.
+	// Last check before any byte leaves the process: deployment ceiling and
+	// the owner's live switch. A switch turned off after loadConfig stops here
+	// as not started, so the ledger keeps its attempt, key and state unchanged.
 	if err := outboundpolicy.RequireHTTPS(); err != nil {
 		return Result{}, "", "", err
+	}
+	if !ownerOn() {
+		return Result{}, "", "", notStarted(ErrDisabled)
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
