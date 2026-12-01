@@ -12,7 +12,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"net/mail"
 	"regexp"
 	"strconv"
 	"time"
@@ -25,8 +27,11 @@ const replayWindow = 23 * time.Hour
 
 var (
 	ErrNeedsReview = errors.New("上次 HTTPS 发送结果未确认且已超过服务商防重窗口：不会自动重发，请人工核对该收件人是否已收到")
-	dispatchKey    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}:[0-9A-Za-z:_-]{1,120}$`)
-	ledgerNow      = time.Now
+	// ErrIdentityDrift: an unresolved attempt was frozen for another sender or
+	// recipient set. It is neither replayed nor replaced by a new attempt.
+	ErrIdentityDrift = errors.New("上次 HTTPS 发送结果未确认，且发件人或收件人已变化：不会改发到新地址，也不会重发旧内容，请人工核对")
+	dispatchKey      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}:[0-9A-Za-z:_-]{1,120}$`)
+	ledgerNow        = time.Now
 )
 
 // SchemaStatements creates the additive, empty ledger.
@@ -68,6 +73,23 @@ type plan struct {
 	done    *Result
 	payload []byte
 	key     string
+	attempt int
+}
+
+// sameIdentity reports whether the frozen request is for exactly the current
+// sender and recipients, and its sender domain is still allowed now.
+func sameIdentity(cfg config, frozen []byte, current request) bool {
+	var stored request
+	if json.Unmarshal(frozen, &stored) != nil || stored.From != current.From || len(stored.To) != len(current.To) {
+		return false
+	}
+	for i := range stored.To {
+		if stored.To[i] != current.To[i] {
+			return false
+		}
+	}
+	from, err := mail.ParseAddress(stored.From)
+	return err == nil && cfg.Domains[domainOf(from.Address)]
 }
 
 func idempotencyFor(key string, attempt int) string {
@@ -77,7 +99,7 @@ func idempotencyFor(key string, attempt int) string {
 
 // begin decides, under a row lock, whether this dispatch may call the provider
 // and with which exact bytes. It commits the decision before any network I/O.
-func begin(ctx context.Context, db gdb.DB, key, messageID string, payload []byte) (plan, error) {
+func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte) (plan, error) {
 	var p plan
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		current := ledgerNow().Unix()
@@ -101,22 +123,25 @@ func begin(ctx context.Context, db gdb.DB, key, messageID string, payload []byte
 				return ErrNeedsReview
 			}
 			// Same dispatch, same key, same stored bytes: the provider dedupes.
-			p.replay, p.payload, p.key = true, row["payload"].Bytes(), row["idempotency_key"].String()
+			// The state is left as it is; only a provider outcome changes it.
+			p.replay, p.payload, p.key, p.attempt = true, row["payload"].Bytes(), row["idempotency_key"].String(), row["attempt"].Int()
 			if len(p.payload) == 0 || p.key == "" {
 				return ErrStorage
 			}
-			_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET state='sending',updated_at=? WHERE dispatch_key=?`, current, key)
-			return err
+			if !sameIdentity(cfg, p.payload, currentReq) {
+				return ErrIdentityDrift
+			}
+			return nil
 		default: // reserved, or rejected (definitely not sent): a fresh attempt
 			attempt := row["attempt"].Int() + 1
 			sum := sha256.Sum256(payload)
-			p.payload, p.key = payload, idempotencyFor(key, attempt)
+			p.payload, p.key, p.attempt = payload, idempotencyFor(key, attempt), attempt
 			_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET state='sending',attempt=?,idempotency_key=?,payload=?,payload_hash=?,provider_id='',error_code='',first_attempt_at=?,updated_at=? WHERE dispatch_key=?`,
 				attempt, p.key, payload, hex.EncodeToString(sum[:]), current, current, key)
 			return err
 		}
 	})
-	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) {
+	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) || errors.Is(err, ErrIdentityDrift) {
 		return plan{}, err
 	}
 	if err != nil {
@@ -125,11 +150,24 @@ func begin(ctx context.Context, db gdb.DB, key, messageID string, payload []byte
 	return p, nil
 }
 
-// finish records the outcome with a fresh bounded context, so a cancelled
-// request still leaves an accurate ledger row.
-func finish(db gdb.DB, key, state, providerID, code string) error {
+// finish records a provider outcome for exactly this attempt and key, with a
+// fresh bounded context so a cancelled request still leaves an accurate row.
+// Accepted is terminal and may promote an unknown attempt (a concurrent
+// request with the same key was accepted). Unknown and rejected only replace
+// "sending": a late error never overwrites acceptance or an earlier unknown.
+// A result for an older attempt matches no row. Not-started work (outcome "")
+// changes nothing, so a blocked replay keeps its original uncertainty and key.
+func finish(db gdb.DB, key string, attempt int, idempotencyKey, outcome, providerID, code string) error {
+	if outcome == "" {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state=?,provider_id=?,error_code=?,updated_at=? WHERE dispatch_key=? AND state='sending'`, state, providerID, code, ledgerNow().Unix(), key)
+	allowed := "state='sending'"
+	if outcome == "accepted" {
+		allowed = "state IN ('sending','unknown')"
+	}
+	_, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state=?,provider_id=?,error_code=?,updated_at=? WHERE dispatch_key=? AND attempt=? AND idempotency_key=? AND `+allowed,
+		outcome, providerID, code, ledgerNow().Unix(), key, attempt, idempotencyKey)
 	return err
 }

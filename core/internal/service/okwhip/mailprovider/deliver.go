@@ -185,20 +185,20 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if err != nil {
 		return Result{}, notStarted(err)
 	}
-	key := m.IdempotencyKey
+	key, attempt := m.IdempotencyKey, 0
 	if durable {
-		p, err := begin(ctx, ledgerDB(), m.DispatchKey, m.MessageID, raw)
+		p, err := begin(ctx, ledgerDB(), cfg, m.DispatchKey, m.MessageID, req, raw)
 		if err != nil {
 			return Result{}, err
 		}
 		if p.done != nil {
 			return *p.done, nil
 		}
-		raw, key = p.payload, p.key
+		raw, key, attempt = p.payload, p.key, p.attempt
 	}
 	result, state, code, err := post(ctx, client, cfg, raw, key)
 	if durable {
-		if ledgerErr := finish(ledgerDB(), m.DispatchKey, state, result.ID, code); ledgerErr != nil && err == nil {
+		if ledgerErr := finish(ledgerDB(), m.DispatchKey, attempt, key, state, result.ID, code); ledgerErr != nil && err == nil {
 			// Accepted but not recorded: a recovery replays the same key and bytes.
 			return result, nil
 		}
@@ -209,14 +209,14 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key string) (Result, string, string, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 	if err != nil {
-		return Result{}, "rejected", "request", notStarted(err)
+		return Result{}, "", "", notStarted(err)
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Idempotency-Key", key)
 	// Last check before any byte leaves the process.
 	if err := outboundpolicy.Require(); err != nil {
-		return Result{}, "rejected", "disabled", err
+		return Result{}, "", "", err
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {

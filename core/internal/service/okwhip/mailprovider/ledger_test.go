@@ -154,3 +154,102 @@ func TestLedgerUnknownBeyondWindowNeedsReviewAndRejectedMayRetry(t *testing.T) {
 		t.Fatal("a fresh attempt after a definite rejection must use a new key")
 	}
 }
+
+func ledgerRow(t *testing.T, db gdb.DB) (string, int, string, string) {
+	t.Helper()
+	row, err := db.GetOne(context.Background(), `SELECT state,attempt,idempotency_key,provider_id FROM okwhip_mail_https_dispatch WHERE dispatch_key='campaign:7:42'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row["state"].String(), row["attempt"].Int(), row["idempotency_key"].String(), row["provider_id"].String()
+}
+
+func TestLedgerRefusesIdentityDriftWithoutTouchingTheUncertainAttempt(t *testing.T) {
+	db, c := ledgerFixture(t)
+	ctx := context.Background()
+	id, _ := ReserveMessageID(ctx, db, "campaign:7:42", func() string { return "<1.first@example.com>" })
+	c.status = 502
+	if _, err := Deliver(ctx, campaignMail(id, "<p>a</p>")); !errors.Is(err, ErrUncertain) {
+		t.Fatal(err)
+	}
+	state, attempt, key, _ := ledgerRow(t, db)
+	c.status = 200
+	other := campaignMail(id, "<p>a</p>")
+	other.To = []string{"someone-else@example.org"}
+	if _, err := Deliver(ctx, other); !errors.Is(err, ErrIdentityDrift) {
+		t.Fatalf("new recipient: %v", err)
+	}
+	// The owner moves to another allowed domain and drops the old one.
+	if _, err := SaveSettings(SettingsInput{Enabled: true, Domains: []string{"example.net"}}); err != nil {
+		t.Fatal(err)
+	}
+	moved := campaignMail(id, "<p>a</p>")
+	moved.From = "Sales <sales@example.net>"
+	if _, err := Deliver(ctx, moved); !errors.Is(err, ErrIdentityDrift) {
+		t.Fatalf("new sender: %v", err)
+	}
+	if _, err := Deliver(ctx, campaignMail(id, "<p>a</p>")); !errors.Is(err, ErrSender) {
+		t.Fatalf("removed sender domain must not be replayed: %v", err)
+	}
+	if len(c.keys) != 1 {
+		t.Fatalf("drifted replay reached the provider: %d", len(c.keys))
+	}
+	if s2, a2, k2, _ := ledgerRow(t, db); s2 != state || a2 != attempt || k2 != key {
+		t.Fatalf("uncertain attempt changed: %s/%d -> %s/%d", state, attempt, s2, a2)
+	}
+}
+
+func TestLedgerBlockedReplayKeepsUncertaintyAndKey(t *testing.T) {
+	db, c := ledgerFixture(t)
+	ctx := context.Background()
+	id, _ := ReserveMessageID(ctx, db, "campaign:7:42", func() string { return "<1.first@example.com>" })
+	c.status = 502
+	_, _ = Deliver(ctx, campaignMail(id, "<p>a</p>"))
+	_, attempt, key, _ := ledgerRow(t, db)
+	// The delivery gate closes between the ledger decision and the request.
+	newHTTPClient = func() (*http.Client, error) {
+		t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+		return &http.Client{}, nil
+	}
+	if _, err := Deliver(ctx, campaignMail(id, "<p>a</p>")); !outboundpolicy.IsDisabled(err) {
+		t.Fatalf("blocked replay: %v", err)
+	}
+	if state, a2, k2, _ := ledgerRow(t, db); state != "unknown" || a2 != attempt || k2 != key {
+		t.Fatalf("blocked replay rewrote the attempt: %s/%d", state, a2)
+	}
+}
+
+func TestLedgerConcurrentAcceptanceWinsAndOldAttemptsCannotOverwrite(t *testing.T) {
+	db, _ := ledgerFixture(t)
+	ctx := context.Background()
+	id, _ := ReserveMessageID(ctx, db, "campaign:7:42", func() string { return "<1.first@example.com>" })
+	if _, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state='sending',attempt=1,idempotency_key='dk-a',payload='{}',first_attempt_at=? WHERE dispatch_key='campaign:7:42'`, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	_ = id
+	// A finishes unknown, then B (same attempt and key) is accepted.
+	if err := finish(db, "campaign:7:42", 1, "dk-a", "unknown", "", "http_502"); err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(db, "campaign:7:42", 1, "dk-a", "accepted", "synthetic-email-id", ""); err != nil {
+		t.Fatal(err)
+	}
+	if state, _, _, provider := ledgerRow(t, db); state != "accepted" || provider != "synthetic-email-id" {
+		t.Fatalf("acceptance lost: %s %s", state, provider)
+	}
+	// Late errors never overwrite acceptance.
+	for _, outcome := range []string{"unknown", "rejected"} {
+		_ = finish(db, "campaign:7:42", 1, "dk-a", outcome, "", "late")
+	}
+	if state, _, _, _ := ledgerRow(t, db); state != "accepted" {
+		t.Fatalf("late error overwrote acceptance: %s", state)
+	}
+	// A result for an older attempt matches nothing.
+	if _, err := db.Exec(ctx, `UPDATE okwhip_mail_https_dispatch SET state='sending',attempt=2,idempotency_key='dk-b',provider_id=''`); err != nil {
+		t.Fatal(err)
+	}
+	_ = finish(db, "campaign:7:42", 1, "dk-a", "accepted", "old-id", "")
+	if state, attempt, _, provider := ledgerRow(t, db); state != "sending" || attempt != 2 || provider != "" {
+		t.Fatalf("old attempt overwrote the newer one: %s %d %s", state, attempt, provider)
+	}
+}
