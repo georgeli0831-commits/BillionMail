@@ -89,7 +89,11 @@ import {
 	takeSignInTicket,
 	type SignInMethods,
 } from '@/api/modules/okwhip-auth'
-import { resolveAdminReturnTarget, resolveAdminReturnUrl } from '@/utils/admin-return'
+import {
+	resolveAdminReturnTarget,
+	resolveAdminReturnUrl,
+	resolveConsoleReturnPath,
+} from '@/utils/admin-return'
 
 const { t } = useI18n()
 
@@ -160,14 +164,21 @@ interface LoginResponse {
 	ttl: number
 }
 
-// Where to go after sign-in: an allowed N2O admin path, or the console home.
-const returnTarget = resolveAdminReturnTarget(
-	resolveAdminReturnUrl(
-		import.meta.env.ADMIN_RETURN_URL,
-		import.meta.env.ADMIN_RETURN_LOCAL_PREVIEW === true
-	),
-	new URLSearchParams(window.location.search).get('return_to')
+// The main sales overview is the default workspace entrance. Only an
+// explicitly requested, registered module resumes inside this console.
+const adminReturnUrl = resolveAdminReturnUrl(
+	import.meta.env.ADMIN_RETURN_URL,
+	import.meta.env.ADMIN_RETURN_LOCAL_PREVIEW === true
 )
+const signInQuery = new URLSearchParams(window.location.search)
+const requestedConsolePath = resolveConsoleReturnPath(signInQuery.get('console_to'))
+const consoleReturnPath =
+	requestedConsolePath && router.resolve(requestedConsolePath).matched.length
+		? requestedConsolePath
+		: ''
+const returnTarget =
+	resolveAdminReturnTarget(adminReturnUrl, signInQuery.get('return_to')) ||
+	(consoleReturnPath ? '' : adminReturnUrl)
 
 const finishLogin = (res: unknown, delay = 1000) => {
 	if (isObject<LoginResponse>(res)) {
@@ -178,7 +189,7 @@ const finishLogin = (res: unknown, delay = 1000) => {
 		})
 		setTimeout(() => {
 			if (returnTarget) window.location.assign(returnTarget)
-			else router.push('/')
+			else router.push(consoleReturnPath || '/overview')
 		}, delay)
 	}
 }

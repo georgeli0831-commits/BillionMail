@@ -1,12 +1,18 @@
 import { useGlobalStore, useUserStore } from '@/store'
 import { setLanguage } from '@/i18n'
 import { clearPendingRequests } from '@/api'
-import { routes } from '@/router/router'
 import router from '@/router/router'
 import loadingBar from '@/config/loadingBar'
+import { resolveAdminReturnUrl } from '@/utils/admin-return'
 
 // Route white list
 const whitePathList = ['/login']
+const hasAdminReturn = Boolean(
+	resolveAdminReturnUrl(
+		import.meta.env.ADMIN_RETURN_URL,
+		import.meta.env.ADMIN_RETURN_LOCAL_PREVIEW === true
+	)
+)
 
 router.beforeEach(async (to, from, next) => {
 	loadingBar.start()
@@ -24,7 +30,7 @@ router.beforeEach(async (to, from, next) => {
 	}
 
 	// Check if the visited route exists in the registered routes
-	const routeExists = routes.some(route => route.path === to.path)
+	const routeExists = to.matched.length > 0
 
 	// If the route does not exist, go directly
 	if (!routeExists) {
@@ -39,7 +45,7 @@ router.beforeEach(async (to, from, next) => {
 		// If the visited route is in the white list, jump to the home page
 		// A return from the N2O admin always re-checks the server session on
 		// the login page, so a locally cached token cannot loop the redirect.
-		if (to.path === '/login' && to.query.return_to) {
+		if (to.path === '/login' && (hasAdminReturn || to.query.return_to)) {
 			next()
 		} else if (whitePathList.includes(to.path)) {
 			next('/')
@@ -50,7 +56,9 @@ router.beforeEach(async (to, from, next) => {
 		// If the visited route is in the white list, go directly
 		next()
 	} else {
-		next('/login')
+		// Preserve an explicitly opened module when the shared workspace
+		// session needs to be restored. Bare / uses the default admin landing.
+		next({ path: '/login', query: { console_to: to.fullPath } })
 	}
 })
 
