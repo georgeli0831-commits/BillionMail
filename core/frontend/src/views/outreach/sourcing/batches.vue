@@ -105,6 +105,7 @@ const stateNames: Record<string, string> = {
 	queued: '排队中',
 	running: '处理中',
 	completed: '已完成',
+	success: '成功',
 	partial: '部分完成',
 	failed: '失败',
 	interrupted: '已中断',
@@ -144,6 +145,15 @@ const columns: DataTableColumns<CustomerBatch> = [
 			row.counts_known
 				? `${row.new_count} / ${row.reused_count} / ${row.review_count} / ${row.conflict_count} / ${row.failed_count}`
 				: '历史统计未知',
+	},
+	{
+		key: 'remaining',
+		title: '未处理 / 已取消 / 未核实结果',
+		width: 220,
+		render: row =>
+			row.counts_known
+				? `${row.unprocessed_count} / ${row.cancelled_count} / ${row.unknown_count}`
+				: '统计未知',
 	},
 	{
 		key: 'result_count',

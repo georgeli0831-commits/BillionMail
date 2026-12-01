@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gogf/gf/v2/database/gdb"
 )
@@ -77,7 +78,7 @@ func localSearchWith(ctx context.Context, db gdb.DB, p authz.Principal, call age
 		return map[string]any{"providers": states, "local_budget": budget, "provider_account_balance": "unknown", "provider_network_requests": 0}, nil
 	}
 	var args localSearchPreviewArgs
-	if strict(raw, &args) != nil || !args.Confirm || !localSearchProvider(args.Provider) || args.Count < 1 || args.Count > localSearchCountLimit(args.Provider) || len(args.Query) > 512 || len(args.Domain) > 253 || len(args.Country) > 2 || len(args.SearchLang) > 16 || strings.ContainsAny(args.Query+args.Domain, "\x00\r\n") || (args.ContactChannel != "" && args.ContactChannel != "any" && args.ContactChannel != "email" && args.ContactChannel != "whatsapp") {
+	if strict(raw, &args) != nil || !args.Confirm || !localSearchProvider(args.Provider) || args.Count < 1 || args.Count > localSearchCountLimit(args.Provider) || !utf8.ValidString(args.Query) || utf8.RuneCountInString(args.Query) > customerbatch.MaxQueryRunes || len(args.Domain) > 253 || len(args.Country) > 2 || len(args.SearchLang) > 16 || strings.ContainsAny(args.Query+args.Domain, "\x00\r\n") || (args.ContactChannel != "" && args.ContactChannel != "any" && args.ContactChannel != "email" && args.ContactChannel != "whatsapp") {
 		return nil, agent.ErrInvalid
 	}
 	if (args.Provider == "hunter" && strings.TrimSpace(args.Domain) == "") || (args.Provider != "hunter" && strings.TrimSpace(args.Query) == "") {

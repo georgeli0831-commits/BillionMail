@@ -53,8 +53,10 @@ func BackfillTx(tx gdb.TX) error {
 // SyncTx mirrors authoritative task status/counts without copying any results.
 // It covers cancellation/worker-lease expiry paths as well as normal completion.
 func SyncTx(tx gdb.TX) error {
+	if err := SyncAIStatsTx(tx, ""); err != nil {
+		return err
+	}
 	items := []struct{ table, sql string }{
-		{"okwhip_sourcing_ai_runs", `UPDATE okwhip_customer_batches b SET status=r.status,result_count=COALESCE((r.data->>'completed')::int,0),failed_count=CASE WHEN r.status IN ('failed','partial','interrupted') THEN greatest(0,COALESCE((r.data->>'total')::int,0)-COALESCE((r.data->>'completed')::int,0)) ELSE 0 END FROM okwhip_sourcing_ai_runs r WHERE b.origin_kind='ai' AND b.origin_id=r.id`},
 		{"okwhip_sourcing_discovery_runs", `UPDATE okwhip_customer_batches b SET status=r.status,result_count=COALESCE(jsonb_array_length(r.data->'results'),0),failed_count=CASE WHEN r.status IN ('failed','interrupted') THEN 1 ELSE 0 END FROM okwhip_sourcing_discovery_runs r WHERE b.origin_kind='discovery' AND b.origin_id=r.id`},
 		{"okwhip_sourcing_search_runs", `UPDATE okwhip_customer_batches b SET status=r.data->>'status',result_count=COALESCE((r.data->'counts'->>'matched')::int,0),review_count=COALESCE((r.data->'counts'->>'unknown')::int,0) FROM okwhip_sourcing_search_runs r WHERE b.origin_kind='local_filter' AND b.origin_id=r.id`},
 	}

@@ -48,7 +48,7 @@ func (s *Store) saveResult(ctx context.Context, j job, result CompanyResult) err
 		if err != nil {
 			return err
 		}
-		return customerbatch.UpdateTx(tx, "ai", run.ID, run.Status, customerbatch.Counts{Results: run.Completed})
+		return customerbatch.SyncAIStatsTx(tx, run.ID)
 	})
 }
 func (s *Store) finish(ctx context.Context, j job, status, code string) error {
@@ -70,14 +70,7 @@ func (s *Store) finish(ctx context.Context, j job, status, code string) error {
 		if err != nil {
 			return err
 		}
-		failed := 0
-		if status != "completed" {
-			failed = run.Total - run.Completed
-			if failed < 0 {
-				failed = 0
-			}
-		}
-		return customerbatch.UpdateTx(tx, "ai", run.ID, status, customerbatch.Counts{Results: run.Completed, Failed: failed})
+		return customerbatch.SyncAIStatsTx(tx, run.ID)
 	})
 }
 func (s *Store) stepActor(j job, companyID int64, step string, input any) sourcing.Actor {

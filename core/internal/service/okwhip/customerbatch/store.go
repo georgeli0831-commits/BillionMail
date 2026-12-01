@@ -13,6 +13,9 @@ import (
 
 const ledgerLock int64 = 0x4f4b4241544348
 
+// MaxQueryRunes is the existing Brave/UI bound shared by task metadata and MCP.
+const MaxQueryRunes = 600
+
 var ErrInvalid = errors.New("invalid customer batch metadata")
 var singapore = time.FixedZone("Asia/Singapore", 8*60*60)
 
@@ -40,7 +43,7 @@ func label(in Input) string {
 // after suppression/sourcing/task locks. A replay finds the origin before
 // consuming a daily number. No external I/O happens while this lock is held.
 func RegisterTx(tx gdb.TX, in Input) (Batch, error) {
-	if !validFamily(in.Family) || in.OriginID == "" || in.OriginKind == "" || in.CreatedAt <= 0 || !validText(in.OriginID, 128) || !validText(in.OriginKind, 40) || !validText(in.Provider, 100) || !validText(in.Model, 200) || !validText(in.SourceName, 200) || !validText(in.Operation, 40) || !validText(in.Status, 24) || !validText(in.StorageMode, 24) || !validText(in.Parameters.Query, 512) || !validText(in.Parameters.Domain, 253) || !validText(in.Parameters.Country, 100) || !validText(in.Parameters.SearchLang, 16) || !validText(in.Parameters.Mode, 24) || !validText(in.Parameters.TargetChannel, 24) {
+	if !validFamily(in.Family) || in.OriginID == "" || in.OriginKind == "" || in.CreatedAt <= 0 || !validText(in.OriginID, 128) || !validText(in.OriginKind, 40) || !validText(in.Provider, 100) || !validText(in.Model, 200) || !validText(in.SourceName, 200) || !validText(in.Operation, 40) || !validText(in.Status, 24) || !validText(in.StorageMode, 24) || !validText(in.Parameters.Query, MaxQueryRunes) || !validText(in.Parameters.Domain, 253) || !validText(in.Parameters.Country, 100) || !validText(in.Parameters.SearchLang, 16) || !validText(in.Parameters.Mode, 24) || !validText(in.Parameters.TargetChannel, 24) {
 		return Batch{}, ErrInvalid
 	}
 	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(?)`, ledgerLock); err != nil {
@@ -68,14 +71,14 @@ func RegisterTx(tx gdb.TX, in Input) (Batch, error) {
 }
 
 func UpdateTx(tx gdb.TX, kind, id, status string, c Counts) error {
-	if !validText(status, 24) || c.New < 0 || c.Reused < 0 || c.Review < 0 || c.Conflict < 0 || c.Failed < 0 || c.Results < 0 {
+	if !validText(status, 24) || c.New < 0 || c.Reused < 0 || c.Review < 0 || c.Conflict < 0 || c.Failed < 0 || c.Results < 0 || c.Unprocessed < 0 || c.Cancelled < 0 || c.Unknown < 0 {
 		return ErrInvalid
 	}
-	_, err := tx.Exec(`UPDATE okwhip_customer_batches SET status=?,new_count=?,reused_count=?,review_count=?,conflict_count=?,failed_count=?,result_count=?,updated_at=? WHERE origin_kind=? AND origin_id=?`, status, c.New, c.Reused, c.Review, c.Conflict, c.Failed, c.Results, time.Now().Unix(), kind, id)
+	_, err := tx.Exec(`UPDATE okwhip_customer_batches SET status=?,new_count=?,reused_count=?,review_count=?,conflict_count=?,failed_count=?,result_count=?,unprocessed_count=?,cancelled_count=?,unknown_count=?,updated_at=? WHERE origin_kind=? AND origin_id=?`, status, c.New, c.Reused, c.Review, c.Conflict, c.Failed, c.Results, c.Unprocessed, c.Cancelled, c.Unknown, time.Now().Unix(), kind, id)
 	return err
 }
 func fromRow(r gdb.Record) (Batch, error) {
-	b := Batch{CountsKnown: r["counts_known"].Bool(), ID: r["id"].Int64(), Date: r["batch_date"].String(), Sequence: r["daily_sequence"].Int64(), Name: r["name"].String(), Family: r["family"].String(), Provider: r["provider"].String(), Model: r["model"].String(), Operation: r["operation"].String(), OriginKind: r["origin_kind"].String(), OriginID: r["origin_id"].String(), SourceName: r["source_name"].String(), StrategyID: r["strategy_id"].Int64(), Status: r["status"].String(), StorageMode: r["storage_mode"].String(), CreatedAt: r["created_at"].Int64(), UpdatedAt: r["updated_at"].Int64(), Counts: Counts{New: r["new_count"].Int(), Reused: r["reused_count"].Int(), Review: r["review_count"].Int(), Conflict: r["conflict_count"].Int(), Failed: r["failed_count"].Int(), Results: r["result_count"].Int()}}
+	b := Batch{CountsKnown: r["counts_known"].Bool(), ID: r["id"].Int64(), Date: r["batch_date"].String(), Sequence: r["daily_sequence"].Int64(), Name: r["name"].String(), Family: r["family"].String(), Provider: r["provider"].String(), Model: r["model"].String(), Operation: r["operation"].String(), OriginKind: r["origin_kind"].String(), OriginID: r["origin_id"].String(), SourceName: r["source_name"].String(), StrategyID: r["strategy_id"].Int64(), Status: r["status"].String(), StorageMode: r["storage_mode"].String(), CreatedAt: r["created_at"].Int64(), UpdatedAt: r["updated_at"].Int64(), Counts: Counts{Unprocessed: r["unprocessed_count"].Int(), Cancelled: r["cancelled_count"].Int(), Unknown: r["unknown_count"].Int(), New: r["new_count"].Int(), Reused: r["reused_count"].Int(), Review: r["review_count"].Int(), Conflict: r["conflict_count"].Int(), Failed: r["failed_count"].Int(), Results: r["result_count"].Int()}}
 	err := json.Unmarshal(r["parameters"].Bytes(), &b.Parameters)
 	return b, err
 }

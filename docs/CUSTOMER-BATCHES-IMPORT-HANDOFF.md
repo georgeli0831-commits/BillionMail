@@ -44,3 +44,9 @@ Frontend `npm run build` and ESLint on modified files pass. Full `tsc --noEmit` 
 - Browser visual acceptance and merged-taxonomy acceptance must run on the combined branch before release. This handoff does not assert production deployment or complete system delivery.
 - Taxonomy owns `CompanyInput` / `Filters` / filter v2 and the vocabulary service. This commit only appends import DTOs; complete-content comparison naturally includes future typed company fields.
 
+## Independent-review fixes
+
+- Query metadata and the explicit MCP preview contract now use the original 600-Unicode-character limit, without truncation. The independent 584-character / 65-word query reproduction and additional UI-recording, persistent-discovery and MCP 600-character cases pass; a 601-character query is refused before provider I/O.
+- AI batch failures now come from saved result status/error codes rather than `total - completed`. Saving a failed company immediately records one failure even when all companies have been processed. `unprocessed_count`, `cancelled_count` and `unknown_count` are separate; schema changes are additive. Queued, saved-result, finish and list-sync paths use the same authoritative aggregation. Missing result storage/counters or inconsistent data keep `counts_known=false`; old unknown statistics are not promoted to guessed zeros. The UI also recognizes/filter-selects the actual AI terminal state `success`.
+- The repeated-import limit is concretely reproduced in a private diagnostic overlay: one 10-field synthetic company, 21 identical imports, one company and 21 source memberships, but 210 evidence rows. Search works at import 20 and refuses at import 21 with `stored evidence exceeds bounded search limit`. The review fixes do not conceal or change this limit. A minimal follow-up can deduplicate identical facts and retain every import provenance through evidence-to-source links; implementation is awaiting the integrating owner's decision.
+

@@ -128,6 +128,9 @@ func (s *Store) Start(ctx context.Context, input StartInput, p authz.Principal, 
 			return Run{}, err
 		}
 		_, err = customerbatch.RegisterTx(tx, customerbatch.Input{Family: "ai", Provider: run.SupplierName, Model: run.ModelID, Operation: run.Mode, OriginKind: "ai", OriginID: run.ID, StrategyID: run.StrategyID, Status: run.Status, StorageMode: "stored", Parameters: customerbatch.Parameters{Mode: run.Mode, TargetChannel: run.TargetChannel}, CreatedAt: now})
-		return run, err
+		if err != nil {
+			return Run{}, err
+		}
+		return run, customerbatch.SyncAIStatsTx(tx, run.ID)
 	})
 }

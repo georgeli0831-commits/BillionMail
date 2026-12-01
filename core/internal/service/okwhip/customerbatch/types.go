@@ -26,12 +26,15 @@ type Input struct {
 	CreatedAt   int64
 }
 type Counts struct {
-	New      int `json:"new_count"`
-	Reused   int `json:"reused_count"`
-	Review   int `json:"review_count"`
-	Conflict int `json:"conflict_count"`
-	Failed   int `json:"failed_count"`
-	Results  int `json:"result_count"`
+	Unprocessed int `json:"unprocessed_count"`
+	Cancelled   int `json:"cancelled_count"`
+	Unknown     int `json:"unknown_count"`
+	New         int `json:"new_count"`
+	Reused      int `json:"reused_count"`
+	Review      int `json:"review_count"`
+	Conflict    int `json:"conflict_count"`
+	Failed      int `json:"failed_count"`
+	Results     int `json:"result_count"`
 }
 type Batch struct {
 	CountsKnown bool       `json:"counts_known"`

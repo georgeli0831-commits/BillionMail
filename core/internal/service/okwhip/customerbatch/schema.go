@@ -13,9 +13,13 @@ func SchemaStatements() []string {
  status TEXT NOT NULL,storage_mode TEXT NOT NULL,parameters JSONB NOT NULL DEFAULT '{}'::jsonb,
  new_count INTEGER NOT NULL DEFAULT 0,reused_count INTEGER NOT NULL DEFAULT 0,
  review_count INTEGER NOT NULL DEFAULT 0,conflict_count INTEGER NOT NULL DEFAULT 0,
- failed_count INTEGER NOT NULL DEFAULT 0,result_count INTEGER NOT NULL DEFAULT 0,counts_known BOOLEAN NOT NULL DEFAULT TRUE,
+ failed_count INTEGER NOT NULL DEFAULT 0,result_count INTEGER NOT NULL DEFAULT 0,
+ unprocessed_count INTEGER NOT NULL DEFAULT 0,cancelled_count INTEGER NOT NULL DEFAULT 0,unknown_count INTEGER NOT NULL DEFAULT 0,counts_known BOOLEAN NOT NULL DEFAULT TRUE,
  created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,
  UNIQUE(batch_date,daily_sequence),UNIQUE(origin_kind,origin_id))`,
+		`ALTER TABLE okwhip_customer_batches ADD COLUMN IF NOT EXISTS unprocessed_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_batches ADD COLUMN IF NOT EXISTS cancelled_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE okwhip_customer_batches ADD COLUMN IF NOT EXISTS unknown_count INTEGER NOT NULL DEFAULT 0`,
 		`CREATE INDEX IF NOT EXISTS okwhip_customer_batches_filter ON okwhip_customer_batches(batch_date,family,status,id)`,
 	}
 }

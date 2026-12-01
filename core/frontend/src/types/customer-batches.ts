@@ -19,6 +19,9 @@ export interface CustomerBatch {
 	review_count: number
 	conflict_count: number
 	failed_count: number
+	unprocessed_count: number
+	cancelled_count: number
+	unknown_count: number
 	result_count: number
 	created_at: number
 }
