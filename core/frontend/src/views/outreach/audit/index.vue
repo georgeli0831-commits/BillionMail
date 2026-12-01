@@ -142,6 +142,12 @@
 							</tr>
 						</tbody>
 					</n-table>
+					<template v-for="m in f.members" :key="'ev' + m.id">
+						<div v-if="evidenceLines(m.summary).length" class="mt-8px">
+							<n-text depth="3">{{ evidenceHeading(m.summary) }}</n-text>
+							<div v-for="line in evidenceLines(m.summary)" :key="line">{{ line }}</div>
+						</div>
+					</template>
 					<div v-if="f.ai_status === 'suggested'" class="mt-8px">
 						<n-text strong>AI 建议（仅供参考，不会自动执行）：{{ f.ai_suggestion.decision }} · 置信度 {{ f.ai_suggestion.confidence }}</n-text>
 						<ul>
@@ -197,6 +203,8 @@ import {
 	allowedDecisions,
 	classLabels,
 	fieldText,
+	evidenceHeading,
+	evidenceLines,
 	kindLabels,
 	newKey,
 	progressPercent,
@@ -484,7 +492,9 @@ const undo = async (f: AuditFinding) => {
 
 const fieldsOf = (f: AuditFinding) => {
 	const fields = new Set<string>()
-	for (const m of f.members) for (const k of Object.keys(m.summary)) if (k !== 'id') fields.add(k)
+	for (const m of f.members)
+		for (const k of Object.keys(m.summary))
+			if (k !== 'id' && !k.startsWith('classification_evidence')) fields.add(k)
 	return [...fields]
 }
 

@@ -130,3 +130,16 @@ test('the filtered scope reuses D4 recorded-field filters and names the unsuppor
 	assert.match(page, /未支持、不会沿用的 D4 条件/)
 	assert.match(page, /\.\.\.recordedPayload\(recorded\)/)
 })
+
+test('classification evidence is listed and a cut display says so', async () => {
+	const { evidenceLines, evidenceHeading } = await import('../src/views/outreach/audit/labels.ts')
+	const summary = {
+		classification_evidence: [{ id: 9, field: 'industry', value: 'Automotive', label: 'fact', sourced: true, verdict: 'conflict' }],
+		classification_evidence_total: 102,
+		classification_evidence_truncated: true,
+	}
+	assert.deepEqual(evidenceLines(summary), ['证据 #9 industry = Automotive（fact）：矛盾'])
+	assert.match(evidenceHeading(summary), /共 102 条，已全部比对；这里只显示 1 条/)
+	assert.equal(evidenceHeading({ ...summary, classification_evidence_truncated: false }).includes('只显示'), false)
+	assert.deepEqual(evidenceLines({}), [])
+})

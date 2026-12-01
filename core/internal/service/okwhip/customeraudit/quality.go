@@ -3,6 +3,7 @@ package customeraudit
 import (
 	"encoding/json"
 	"regexp"
+	"sort"
 	"strings"
 
 	"billionmail-core/internal/service/okwhip/sourcing"
@@ -130,7 +131,10 @@ func (s *Store) recordQuality(tx gdb.TX, run *Run, e entity, issues []string, ro
 			for k, v := range e.Summary {
 				summary[k] = v
 			}
-			summary["classification_evidence"] = checks
+			shown, truncated := shownEvidence(checks)
+			summary["classification_evidence"] = shown
+			summary["classification_evidence_total"] = len(checks)
+			summary["classification_evidence_truncated"] = truncated
 		}
 	}
 	members := []Member{{ID: e.ID, Fingerprint: e.Fingerprint, Summary: summary}}
@@ -169,6 +173,29 @@ type EvidenceCheck struct {
 	Label   string `json:"label"`
 	Sourced bool   `json:"sourced"`
 	Verdict string `json:"verdict"`
+}
+
+// maxShownEvidence bounds what a finding displays. Every evidence row is
+// still evaluated; the display lists conflicts first, then the rest by id,
+// and says when it was cut.
+const maxShownEvidence = 100
+
+func shownEvidence(checks []EvidenceCheck) ([]EvidenceCheck, bool) {
+	rank := func(v string) int {
+		switch v {
+		case "conflict":
+			return 0
+		case "other_product":
+			return 1
+		}
+		return 2
+	}
+	sorted := append([]EvidenceCheck{}, checks...)
+	sort.SliceStable(sorted, func(i, j int) bool { return rank(sorted[i].Verdict) < rank(sorted[j].Verdict) })
+	if len(sorted) > maxShownEvidence {
+		return sorted[:maxShownEvidence], true
+	}
+	return sorted, false
 }
 
 func classKey(value string) string {
