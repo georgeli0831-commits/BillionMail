@@ -21,8 +21,8 @@ type TranslateLanguageReq struct {
 	TemplateID     int    `json:"template_id" v:"required|min:1"`
 	SourceLanguage string `json:"source_language" v:"required"`
 	TargetLanguage string `json:"target_language" v:"required"`
-	Supplier       string `json:"supplier_name" v:"required|max-length:64"`
-	Model          string `json:"model_id" v:"required|max-length:200"`
+	Supplier       string `json:"supplier_name" p:"supplier_name" v:"required|max-length:64"`
+	Model          string `json:"model_id" p:"model_id" v:"required|max-length:200"`
 	IdempotencyKey string `json:"idempotency_key" v:"required|min-length:16|max-length:80"`
 }
 type TranslateLanguageRes struct {

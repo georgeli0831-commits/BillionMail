@@ -29,7 +29,11 @@ func (c *ControllerV1) TranslateLanguage(ctx context.Context, req *v1.TranslateL
 		res.SetError(errors.New("请先启用后台权限校验"))
 		return res, nil
 	}
-	res.Data, err = email_template.TranslateLanguage(ctx, email_template.TranslateTemplateInput{TemplateID: req.TemplateID, SourceLanguage: req.SourceLanguage, TargetLanguage: req.TargetLanguage, Supplier: req.Supplier, Model: req.Model, IdempotencyKey: req.IdempotencyKey})
+	translate := c.translateLanguage
+	if translate == nil {
+		translate = email_template.TranslateLanguage
+	}
+	res.Data, err = translate(ctx, email_template.TranslateTemplateInput{TemplateID: req.TemplateID, SourceLanguage: req.SourceLanguage, TargetLanguage: req.TargetLanguage, Supplier: req.Supplier, Model: req.Model, IdempotencyKey: req.IdempotencyKey})
 	if err != nil {
 		res.SetError(err)
 		return res, nil

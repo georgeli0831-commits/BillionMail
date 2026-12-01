@@ -1,5 +1,6 @@
 import type { SourcingFilters } from './sourcing'
 import type { SearchCondition } from './sourcing-search'
+import type { AIOutputErrorReason, AIOutputWarning } from './ai-output-diagnostics'
 
 export type AIMode = 'research' | 'screen'
 export type AITargetChannel = 'email' | 'whatsapp'
@@ -63,6 +64,7 @@ export interface AIRun {
 	completed: number
 	total: number
 	error_code: string
+	output_error_reason?: AIOutputErrorReason
 	budget: AIBudget
 	created_at: number
 	updated_at: number
@@ -105,7 +107,9 @@ export interface AICompanyResult {
 	name: string
 	status: string
 	error_code: string
+	output_error_reason?: AIOutputErrorReason
 	findings: AIFinding[]
+	output_warnings?: AIOutputWarning[]
 	screening: AIScreening
 	filter_result: AIFilterResult
 	details_truncated: boolean
