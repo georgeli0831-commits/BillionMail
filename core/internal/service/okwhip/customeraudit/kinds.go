@@ -143,7 +143,7 @@ const companyRelatedColumns = `(SELECT COALESCE(string_agg(lower(trim(rc.email))
  'label',COALESCE(re.data->>'label',''),'sourced',(re.data->>'label'='fact' AND COALESCE(re.data->>'retrieved_at','0') NOT IN ('','0') AND (COALESCE(re.data->>'source_url','')<>''
  OR (COALESCE(re.data->>'import_batch_id','0') NOT IN ('','0') AND CASE WHEN re.data->>'import_row' ~ '^[0-9]{1,9}$' THEN (re.data->>'import_row')::int ELSE 0 END>=2)/*linked_fact*/))) AS ev
  FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND re.data->>'field' IN ('company_type','company_type_label','business_type','industry','category','products','product','hs_codes')
- ORDER BY re.id LIMIT 100) classified) AS classification_evidence`
+ ) classified) AS classification_evidence`
 
 // columnsFor returns a kind's scan columns. Evidence linked through the
 // immutable multi-source table (okwhip_sourcing_import_evidence_sources) is

@@ -130,6 +130,31 @@ export const fieldText = (value: unknown) => {
 	return String(value)
 }
 
+const verdictText: Record<string, string> = {
+	match: '一致',
+	conflict: '矛盾',
+	other_product: '其他产品',
+	unrecorded: '公司未记录该字段',
+	unsourced: '无来源（推断或未知不算佐证）',
+}
+/** Existing classification evidence on a quality finding, one line per row. */
+export const evidenceLines = (summary: Record<string, unknown>) => {
+	const rows = summary.classification_evidence
+	if (!Array.isArray(rows)) return []
+	return rows.map(
+		(r: { id: number; field: string; value: string; label: string; verdict: string }) =>
+			`证据 #${r.id} ${r.field} = ${r.value || '—'}（${r.label || 'unknown'}）：${verdictText[r.verdict] || r.verdict}`
+	)
+}
+/** Every row is evaluated; the display is bounded and says when it was cut. */
+export const evidenceHeading = (summary: Record<string, unknown>) => {
+	const shown = Array.isArray(summary.classification_evidence) ? summary.classification_evidence.length : 0
+	const total = Number(summary.classification_evidence_total ?? shown)
+	return summary.classification_evidence_truncated === true
+		? `分类证据：共 ${total} 条，已全部比对；这里只显示 ${shown} 条（矛盾优先）`
+		: `分类证据：共 ${total} 条，已全部比对`
+}
+
 /** Plain summary of a run's whole AI budget. */
 export const budgetText = (b: AuditAIBudget) =>
 	`AI 整任务预算：调用 ${b.used_calls}/${b.calls}（预留 ${b.reserved_calls}），token ${b.used_tokens}/${b.tokens}（预留 ${b.reserved_tokens}）` +

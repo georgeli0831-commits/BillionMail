@@ -1,6 +1,10 @@
 const reasons: Record<string, string> = {
 	OUTPUT_LIMIT: '模型结果超过大小限制或编码无效',
 	JSON_INVALID: '模型结果不是要求的严格 JSON',
+	JSON_EMPTY: '模型返回了空内容或只有空白',
+	JSON_SYNTAX: '模型结果的 JSON 语法无效或不完整',
+	JSON_TYPE: '模型结果的 JSON 字段类型不符合要求',
+	JSON_UNKNOWN_FIELD: '模型结果包含翻译合同之外的字段',
 	JSON_TRAILING: '模型结果包含多余内容',
 	TEXT_COUNT: '翻译片段数量与原稿不一致',
 	TEXT_ID_DUPLICATE: '翻译片段编号重复',

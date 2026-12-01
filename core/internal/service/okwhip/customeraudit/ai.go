@@ -373,8 +373,11 @@ func trustedUsage(data []byte, reserve int64) settledUsage {
 		return settledUsage{}
 	}
 	prompt, completion := *body.Usage.Prompt, *body.Usage.Completion
-	if prompt < 0 || completion < 0 || prompt+completion == 0 || completion > aiMaxOutput || prompt+completion > reserve ||
-		body.Usage.Total != nil && *body.Usage.Total != prompt+completion {
+	// Bound each part before adding, so the sum can never overflow.
+	if reserve <= 0 || prompt < 0 || completion < 0 || completion > aiMaxOutput || prompt > reserve || completion > reserve-prompt {
+		return settledUsage{}
+	}
+	if sum := prompt + completion; sum == 0 || body.Usage.Total != nil && *body.Usage.Total != sum {
 		return settledUsage{}
 	}
 	return settledUsage{Input: prompt, Output: completion, Known: true}

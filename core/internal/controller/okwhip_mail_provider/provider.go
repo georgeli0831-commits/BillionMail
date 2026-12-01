@@ -52,6 +52,7 @@ func jsonPost(r *ghttp.Request) bool {
 }
 
 var errAdmin = errors.New("仅管理员可以配置 HTTPS 邮件服务")
+var saveProviderSettings = mailprovider.SaveSettings
 
 func (c *ControllerV1) Settings(ctx context.Context, req *v1.SettingsReq) (*v1.SettingsRes, error) {
 	noStore(g.RequestFromCtx(ctx))
@@ -73,6 +74,12 @@ func (c *ControllerV1) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq
 	r := g.RequestFromCtx(ctx)
 	noStore(r)
 	res := &v1.SettingsRes{}
+	// GF max-length measures the JSON string for slices, not item count.
+	// Bound the submitted list before authentication work or private storage.
+	if len(req.Domains) > 10 {
+		res.SetError(errors.New("发件域名最多 10 个"))
+		return res, nil
+	}
 	accountID, ok := liveAdmin(ctx)
 	if !ok || !jsonPost(r) {
 		res.SetError(errAdmin)
@@ -82,7 +89,7 @@ func (c *ControllerV1) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq
 		res.SetError(err)
 		return res, nil
 	}
-	view, err := mailprovider.SaveSettings(mailprovider.SettingsInput{Enabled: req.Enabled, APIKey: req.APIKey, ClearAPIKey: req.ClearAPIKey, Domains: req.Domains})
+	view, err := saveProviderSettings(mailprovider.SettingsInput{Enabled: req.Enabled, APIKey: req.APIKey, ClearAPIKey: req.ClearAPIKey, Domains: req.Domains})
 	if err != nil {
 		if errors.Is(err, mailprovider.ErrStorage) {
 			err = errors.New("HTTPS 邮件服务配置保存失败：私密存储不可用")
