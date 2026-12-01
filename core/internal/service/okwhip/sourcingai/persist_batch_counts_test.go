@@ -26,7 +26,7 @@ func TestPostgresPersistedFailedCompanyCountIsImmediate(t *testing.T) {
 	}
 	for _, finish := range []bool{false, true} {
 		if finish {
-			if err := f.store.finish(ctx, j, "partial", "MODEL_OUTPUT_TRUNCATED"); err != nil {
+			if err := f.store.finish(ctx, j, "partial", "MODEL_OUTPUT_TRUNCATED", ""); err != nil {
 				t.Fatal(err)
 			}
 		}
