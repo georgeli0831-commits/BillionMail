@@ -29,7 +29,7 @@ test('SSH profile accepts only explicit targets, restricted account/client and c
   assert.deepEqual(readSSHProfile(file), profile);
   assert.ok(Object.isFrozen(sshProfile(profile)));
   assert.doesNotThrow(() => sshProfile({ ...profile, host: 'mcp.example.com', client_id: 'claude-remote' }));
-  for (const client_id of ['codex-drafts', 'claude-drafts', 'codex-audit', 'claude-audit', 'codex-acquire', 'claude-acquire']) {
+  for (const client_id of ['codex-drafts', 'claude-drafts', 'codex-audit', 'claude-audit', 'codex-acquire', 'claude-acquire', 'codex-import', 'claude-import']) {
     const draft = sshProfile({ ...profile, client_id });
     assert.equal(draft.client_id, client_id);
     assert.deepEqual(sshArgs(draft), sshArgs(profile));

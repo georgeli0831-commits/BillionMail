@@ -285,7 +285,11 @@ func TestAcquisitionAIPageCapCountsDefaultPages(t *testing.T) {
 		{"3 companies, no explicit URLs", input(ids[:3], []sourcingai.CompanyURLs{}), 9},
 		{"3 default + 1 explicit URL", input(ids[:4], []sourcingai.CompanyURLs{{CompanyID: ids[3], URLs: []string{"https://b3.example.invalid/x"}}}), 10},
 		{"no domain fetches nothing", input([]int64{noDomain.Company.ID}, []sourcingai.CompanyURLs{}), 0},
-		{"screening fetches nothing", func() sourcingai.StartInput { in := input(ids, []sourcingai.CompanyURLs{}); in.Mode = "screen"; return in }(), 0},
+		{"screening fetches nothing", func() sourcingai.StartInput {
+			in := input(ids, []sourcingai.CompanyURLs{})
+			in.Mode = "screen"
+			return in
+		}(), 0},
 	} {
 		got, err := acquisitionAIPages(ctx, f.db, c.in)
 		if err != nil || got != c.pages {

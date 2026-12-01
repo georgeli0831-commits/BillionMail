@@ -17,9 +17,9 @@ func CustomerAuditTokenAllowed(client string, scopes []string, createdAt, expire
 }
 
 // managementProfile names the opt-in purposes that are currently offered,
-// in a fixed order: drafts, customer-audit, acquisition. The existing names
+// in a fixed order: drafts, customer-audit, acquisition, import. The existing names
 // are unchanged.
-func managementProfile(drafts, audit, acquire bool) string {
+func managementProfile(drafts, audit, acquire, imports bool) string {
 	parts := []string{}
 	if drafts {
 		parts = append(parts, "drafts")
@@ -29,6 +29,9 @@ func managementProfile(drafts, audit, acquire bool) string {
 	}
 	if acquire {
 		parts = append(parts, "acquisition")
+	}
+	if imports {
+		parts = append(parts, "import")
 	}
 	if len(parts) == 0 {
 		return RemoteProfile

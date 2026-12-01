@@ -15,6 +15,12 @@ func AcquisitionTokenAllowed(client string, scopes []string, createdAt, expiresA
 // AcquisitionAvailableActions is the closed list restricted to modules that
 // are enabled, without repeating tools already offered.
 func AcquisitionAvailableActions(offered []authz.Action) []authz.Action {
+	return closedAvailableActions(authz.AcquisitionMCPActions(), offered)
+}
+
+// closedAvailableActions is a closed list restricted to enabled modules,
+// without repeating tools already offered.
+func closedAvailableActions(list, offered []authz.Action) []authz.Action {
 	seen := map[authz.Action]bool{}
 	for _, action := range offered {
 		seen[action] = true
@@ -24,7 +30,7 @@ func AcquisitionAvailableActions(offered []authz.Action) []authz.Action {
 		available[action] = true
 	}
 	result := []authz.Action{}
-	for _, action := range authz.AcquisitionMCPActions() {
+	for _, action := range list {
 		if available[action] && !seen[action] {
 			result = append(result, action)
 		}

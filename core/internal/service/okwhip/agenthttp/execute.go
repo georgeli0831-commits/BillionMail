@@ -77,6 +77,9 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	if err := acquisitionGuard(ctx, db, principal, call, authz.Action(tool), raw); err != nil {
 		return nil, false, err
 	}
+	if err := importGuard(ctx, db, principal, call, authz.Action(tool), raw); err != nil {
+		return nil, false, err
+	}
 	if authz.IsDraftAction(authz.Action(tool)) {
 		return executeDraft(ctx, db, principal, call, authz.Action(tool), raw)
 	}
