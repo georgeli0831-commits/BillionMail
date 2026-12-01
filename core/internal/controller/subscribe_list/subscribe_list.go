@@ -188,7 +188,7 @@ func SendSubscriptionMail(ctx context.Context, emailHtml, email, subject, confir
 }
 
 func sendMail(ctx context.Context, emailHtml, email, subject, confirmUrl string, protected bool) error {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return err
 	}
 

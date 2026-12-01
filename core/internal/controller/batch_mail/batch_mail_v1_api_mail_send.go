@@ -28,7 +28,7 @@ func (c *ControllerV1) ApiMailSend(ctx context.Context, req *v1.ApiMailSendReq) 
 // Okwhip modification, 2026-11-28: send_many reuses this exact authenticated path.
 func SendSingle(ctx context.Context, req *v1.ApiMailSendReq) (res *v1.ApiMailSendRes, err error) {
 	res = &v1.ApiMailSendRes{}
-	if policyErr := outboundpolicy.Require(); policyErr != nil {
+	if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 		res.Code = 503
 		res.SetError(policyErr)
 		return res, nil

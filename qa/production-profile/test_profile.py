@@ -101,11 +101,12 @@ class StateTests(Fixture):
         self.assertEqual(self.values["BILLIONMAIL_OKWHIP_PUBLIC_URL"], "https://" + HOST)
         self.assertEqual(self.values["BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS"], "172.29.252.14,fd2a:7c19:37::14")
         self.assertEqual(self.values["BILLIONMAIL_MAIL_DELIVERY_ENABLED"], "false")
+        self.assertEqual(self.values["BILLIONMAIL_MAIL_HTTPS_PERMITTED"], "true")
         self.assertEqual(self.values["BILLIONMAIL_OKWHIP_DEPLOY_PROFILE"], "production-v1")
         self.assertEqual(self.values["BILLIONMAIL_OKWHIP_BM4_ENABLED"], "true")
 
     def test_unsafe_values_refused(self):
-        cases = [("BILLIONMAIL_MAIL_DELIVERY_ENABLED", "true"), ("BILLIONMAIL_OKWHIP_MCP_ENABLED", "true"),
+        cases = [("BILLIONMAIL_MAIL_DELIVERY_ENABLED", "true"), ("BILLIONMAIL_MAIL_HTTPS_PERMITTED", "yes"), ("BILLIONMAIL_OKWHIP_MCP_ENABLED", "true"),
                  ("BILLIONMAIL_OKWHIP_PUBLIC_URL", "http://" + HOST), ("BILLIONMAIL_OKWHIP_PUBLIC_URL", "https://other.example.com"),
                  ("BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS", "172.29.252.0/24"), ("BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS", "172.29.252.14"),
                  ("CORE_IPV4", "172.29.252.40"), ("BROKER_EGRESS_NET4", "10.0.0.0/24"), ("CLOUDFLARED_IMAGE", "cloudflare/cloudflared:latest"),

@@ -1,6 +1,7 @@
 package batch_mail
 
 import (
+	v1 "billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/service/outboundpolicy"
 	"context"
 	"strings"
@@ -32,5 +33,25 @@ func TestB2SubmissionStopsBeforeRequestAndStorage(t *testing.T) {
 	resumed, err := c.ResumeTask(ctx, nil)
 	if err != nil || resumed.Success || resumed.Code != 503 {
 		t.Fatalf("campaign resume not blocked: %+v, %v", resumed, err)
+	}
+}
+
+// Okwhip modification, 2026-12-01: with SMTP off, the HTTPS ceiling set and
+// the owner switch on, the template test entry passes the message gate (it is
+// no longer refused by the SMTP-only gate).
+func TestTemplateTestUsesTheMessageGate(t *testing.T) {
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	outboundpolicy.SetHTTPSRoute(func() bool { return false })
+	t.Cleanup(func() { outboundpolicy.SetHTTPSRoute(nil) })
+	c := &ControllerV1{}
+	if res, err := c.SendTestEmail(context.Background(), nil); err != nil || res.Code != 503 {
+		t.Fatalf("owner switch off must still refuse at the gate: %+v %v", res, err)
+	}
+	outboundpolicy.SetHTTPSRoute(func() bool { return true })
+	defer func() { _ = recover() }() // a nil request past the gate is expected to stop later
+	res, _ := c.SendTestEmail(context.Background(), &v1.SendTestEmailReq{Addresser: "sales@example.com", Recipient: "buyer@example.org", Subject: "t", TemplateId: 1})
+	if res != nil && res.Code == 503 {
+		t.Fatalf("HTTPS route must pass the template test gate: %+v", res)
 	}
 }

@@ -138,6 +138,16 @@ func NewEmailSender() *EmailSender {
 }
 
 func NewEmailSenderWithLocal(email string) (es *EmailSender, err error) {
+	// Okwhip modification, 2026-12-01: with the owner's HTTPS provider on, no
+	// SMTP credentials are read; the message gate replaces the SMTP gate.
+	if httpsProviderActive() {
+		if err = outboundpolicy.RequireMessages(); err != nil {
+			return nil, err
+		}
+		es = NewEmailSender()
+		es.Email, es.UserName = email, email
+		return es, nil
+	}
 	if err = outboundpolicy.Require(); err != nil {
 		return nil, err
 	}
@@ -281,7 +291,13 @@ func (e *EmailSender) Send(message Message, recipients []string) error {
 }
 
 func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard func() error) error {
-	if err := outboundpolicy.Require(); err != nil {
+	// The route is decided once per message, so SMTP is never a fallback.
+	https := httpsProviderActive()
+	gate := outboundpolicy.Require
+	if https {
+		gate = outboundpolicy.RequireMessages
+	}
+	if err := gate(); err != nil {
 		e.mutex.Lock()
 		e.closeSMTP()
 		e.mutex.Unlock()
@@ -302,7 +318,7 @@ func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard 
 	}
 	// Okwhip modification, 2026-12-01: the HTTPS provider replaces SMTP
 	// entirely while it is switched on; there is no SMTP fallback.
-	if httpsProviderActive() {
+	if https {
 		return e.sendHTTPS(message, recipients)
 	}
 

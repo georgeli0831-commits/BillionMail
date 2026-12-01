@@ -78,7 +78,7 @@ func (c *ControllerV1) UnsubscribeNew(ctx context.Context, req *v1.UnsubscribeNe
 
 	hostUrl := domains.GetBaseURL()
 
-	if outboundpolicy.Enabled() && groupInfo.SendUnsubscribeEmail == 1 && (!unsubscribe.Enabled() || changed) {
+	if outboundpolicy.MessagesEnabled() && groupInfo.SendUnsubscribeEmail == 1 && (!unsubscribe.Enabled() || changed) {
 		if groupInfo.UnsubscribeMailHtml == "" {
 			//groupInfo.UnsubscribeMailHtml, _ = readTemplateUnsubscribeFiles()
 			groupInfo.UnsubscribeMailHtml, _ = subscribe_list.GetDefaultTemplate(3)
