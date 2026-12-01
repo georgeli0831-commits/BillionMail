@@ -11,6 +11,10 @@ import (
 )
 
 type IEmailTemplateV1 interface {
+	LanguageVersions(ctx context.Context, req *v1.LanguageVersionsReq) (res *v1.LanguageVersionsRes, err error)
+	TranslateLanguage(ctx context.Context, req *v1.TranslateLanguageReq) (res *v1.TranslateLanguageRes, err error)
+	TranslationStatus(ctx context.Context, req *v1.TranslationStatusReq) (res *v1.TranslationStatusRes, err error)
+	TranslationModels(ctx context.Context, req *v1.TranslationModelsReq) (res *v1.TranslationModelsRes, err error)
 	CreateTemplate(ctx context.Context, req *v1.CreateTemplateReq) (res *v1.CreateTemplateRes, err error)
 	DeleteTemplate(ctx context.Context, req *v1.DeleteTemplateReq) (res *v1.DeleteTemplateRes, err error)
 	UpdateTemplate(ctx context.Context, req *v1.UpdateTemplateReq) (res *v1.UpdateTemplateRes, err error)

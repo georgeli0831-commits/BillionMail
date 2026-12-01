@@ -32,6 +32,7 @@
 	</div>
 	<!-- Create template modal -->
 	<CreateTplModal ref="createTemplateModalRef" @confirm-type="handleConfirmTemplateType" />
+	<LanguageVersions ref="languageVersionsRef" @refresh="getTableData" />
 </template>
 
 <script lang="tsx" setup>
@@ -46,11 +47,13 @@ import type { Template, TemplateParams } from './interface'
 import TemplateForm from './components/TemplateForm.vue'
 import TemplatePreview from './components/TemplatePreview.vue'
 import CreateTplModal from './components/CreateTplModal.vue'
+import LanguageVersions from './components/LanguageVersions.vue'
 
 const router = useRouter()
 
 const { t } = useI18n()
 const createTemplateModalRef = ref()
+const languageVersionsRef = ref<InstanceType<typeof LanguageVersions>>()
 const { tableParams, tableList, loading, tableTotal, getTableData } = useTableData<
 	Template,
 	TemplateParams
@@ -150,9 +153,12 @@ const columns = ref<DataTableColumns<Template>>([
 		title: t('common.columns.actions'),
 		key: 'actions',
 		align: 'right',
-		width: 240,
+		width: 330,
 		render: row => (
 			<NFlex inline={true}>
+				<NButton type="primary" text={true} onClick={() => languageVersionsRef.value?.open(row.id)}>
+					语言版本 / 翻译
+				</NButton>
 				<NButton
 					type="primary"
 					text={true}
