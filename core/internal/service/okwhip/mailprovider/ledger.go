@@ -116,6 +116,10 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 		}
 		switch state := row["state"].String(); state {
 		case "accepted":
+			// Acceptance only confirms the frozen sender and recipients.
+			if !sameIdentity(cfg, row["payload"].Bytes(), currentReq) {
+				return ErrIdentityDrift
+			}
 			p.done = &Result{ID: row["provider_id"].String(), Replayed: true}
 			return nil
 		case "sending", "unknown":

@@ -253,3 +253,20 @@ func TestLedgerConcurrentAcceptanceWinsAndOldAttemptsCannotOverwrite(t *testing.
 		t.Fatalf("old attempt overwrote the newer one: %s %d %s", state, attempt, provider)
 	}
 }
+
+func TestLedgerAcceptedDispatchCannotConfirmChangedIdentity(t *testing.T) {
+	db, c := ledgerFixture(t)
+	ctx := context.Background()
+	id, _ := ReserveMessageID(ctx, db, "campaign:7:42", func() string { return "<1.first@example.com>" })
+	if _, err := Deliver(ctx, campaignMail(id, "<p>a</p>")); err != nil {
+		t.Fatal(err)
+	}
+	changed := campaignMail(id, "<p>a</p>")
+	changed.From, changed.To = "Billing <billing@example.com>", []string{"another@example.net"}
+	if result, err := Deliver(ctx, changed); !errors.Is(err, ErrIdentityDrift) || result.Replayed || result.ID != "" {
+		t.Fatalf("accepted row confirmed a changed identity: %+v %v", result, err)
+	}
+	if result, err := Deliver(ctx, campaignMail(id, "<p>rebuilt</p>")); err != nil || !result.Replayed || len(c.keys) != 1 {
+		t.Fatalf("same identity must still replay acceptance: %+v %v calls=%d", result, err, len(c.keys))
+	}
+}
