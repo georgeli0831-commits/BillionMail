@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router'
 import { is, isDev } from '@/utils'
+import { resolveAdminReturnUrl } from '@/utils/admin-return'
 
 // Routes reflect list
 const routesReflectList = [
@@ -62,7 +63,12 @@ export const routes: RouteRecordRaw[] = [
 	},
 	{
 		path: '/',
-		redirect: '/overview',
+		redirect: resolveAdminReturnUrl(
+			import.meta.env.ADMIN_RETURN_URL,
+			import.meta.env.ADMIN_RETURN_LOCAL_PREVIEW === true
+		)
+			? '/login'
+			: '/overview',
 	},
 	...menuList,
 	...otherArray,
