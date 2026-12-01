@@ -21,8 +21,10 @@ Okwhip modification, 2026-12-01. Scope: text receive + owner-confirmed text repl
 - Meta timestamp is the trusted time; timestamps > now+300s are rejected (not stored).
 - Dedupe: inbound UNIQUE(waba, phone_id, message_id); statuses UNIQUE(waba, phone_id, message_id, status). Meta retries are idempotent.
 - An inbound links to a W1 identity only when exactly one identity has phone `+<wa_id>`. Unknown numbers are stored unlinked and are **never** created/approved as leads.
+- Business-scoped user IDs (BSUID, Meta 2026; `messages[].from_user_id`, `statuses[].recipient_user_id`, format `CC.<≤128 alnum>` or parent `CC.ENT.<…>`): Meta may omit `from`/`wa_id`/`recipient_id` for username users. A BSUID-only message is stored with `user_id`, unlinked, no phone guessed, no lead; it does **not** open the 24h window for the phone send path (sending to a BSUID via `recipient` is next stage).
 - Text body kept; image stores media id/mime/caption only (no download); other types recorded by type only.
-- Statuses advance outbound forward only (sent→delivered→read; failed terminal) and must match the outbound `wa_id`.
+- Statuses advance outbound forward only (sent→delivered→read; failed terminal). A status must match the outbound `wa_id`, or carry only a BSUID (phone omitted) for the Meta id of our own send.
+- Early statuses: Meta can push `sent/delivered/failed` before the send HTTP response returns. Statuses are always stored; the status path and the send path take a per-message advisory lock, and when Send records the Meta id it reconciles every stored status in the same transaction (duplicates also re-reconcile).
 - Logging: the webhook path is in `IsAuthSecretPath`, so query (verify token) and Referer are stripped from access logs; no raw body or token is logged.
 
 ## Send `POST /api/okwhip/whatsapp/cloud/send` (admin, same-origin, `X-Okwhip-Login`)
@@ -30,7 +32,7 @@ Okwhip modification, 2026-12-01. Scope: text receive + owner-confirmed text repl
 - Under the suppression lock + W1 workspace lock: identity must pass existing W1 policy (`DraftAllowed`: not blocked/opted-out/company excluded/domain suppressed) and have a recorded phone; draft must be the identity's own `text` draft, status draft, purpose service.
 - 24h window: latest trusted inbound `meta_timestamp` for same WABA/phone ID/wa_id within 24h and not in the future.
 - Network only through the broker (`brokerhttp` purpose `whatsapp`); without broker the send refuses (no direct egress).
-- Outcome stored as accepted (message id) or failed (numeric code only).
+- Outcome: `accepted` (Meta message id); `failed` only when Meta answered a definite 4xx rejection (numeric code kept); `unknown` when receipt cannot be disproved (network error/EOF after the request, timeout, 408/409, 5xx, success without a readable id). Unknown is shown as 发送结果未确认; the same idempotency key replays it, nothing retries automatically and the UI asks not to resend.
 
 ## Broker rule (`deploy/local-ai/broker/whatsapp_operations.py`)
 Exactly `POST https://graph.facebook.com/v26.0/{phone-id}/messages`, no query, `Authorization: Bearer`, JSON ≤ 32 KiB without duplicate keys, body exactly `{messaging_product, recipient_type:individual, to, type:text, text:{preview_url:false, body≤4096}}`. Anything else `WHATSAPP_OPERATION_REFUSED`.

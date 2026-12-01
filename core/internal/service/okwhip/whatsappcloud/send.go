@@ -27,6 +27,9 @@ var (
 	ErrConfirm      = errors.New("请明确确认发送")
 	ErrConflict     = errors.New("同一幂等键对应的发送内容不同")
 	ErrSendFailed   = errors.New("WhatsApp 官方接口未接受这条消息")
+	// ErrSendUncertain: the request may have reached Meta. The attempt keeps its
+	// idempotency key (a retry of the same click replays it) and is never retried.
+	ErrSendUncertain = errors.New("发送结果未确认：官方接口可能已经收到这条消息。请勿重新点击发送，送达状态无法自动关联时请到 WhatsApp 中核对")
 )
 
 // Test seams. Production always goes through the HTTPS broker's exact
@@ -151,19 +154,37 @@ func Send(ctx context.Context, db gdb.DB, store *whatsapp.Store, input SendInput
 	}
 	// The attempt is committed as "sending" before the request, so a crash or
 	// timeout can never lead to an automatic second send.
-	messageID, code := post(ctx, client, cfg, record.WaID, record.Text)
-	status := "accepted"
-	if messageID == "" {
-		status = "failed"
-	}
-	updated, err := db.GetOne(context.Background(), `UPDATE okwhip_whatsapp_cloud_outbound SET status=?,message_id=?,error_code=?,updated_at=? WHERE id=? AND status='sending' RETURNING *`,
-		status, messageID, code, now().Unix(), record.ID)
+	messageID, code, status := post(ctx, client, cfg, record.WaID, record.Text)
+	var updated gdb.Record
+	err = db.Transaction(context.Background(), func(ctx context.Context, tx gdb.TX) error {
+		if messageID != "" {
+			if err := lockMessage(tx, cfg, messageID); err != nil {
+				return err
+			}
+		}
+		row, err := tx.GetOne(`UPDATE okwhip_whatsapp_cloud_outbound SET status=?,message_id=?,error_code=?,updated_at=? WHERE id=? AND status='sending' RETURNING id`,
+			status, messageID, code, now().Unix(), record.ID)
+		if err != nil || row.IsEmpty() {
+			return ErrUnavailable
+		}
+		if messageID != "" {
+			// Statuses Meta pushed before this response are applied now.
+			if err := reconcile(tx, cfg, messageID); err != nil {
+				return err
+			}
+		}
+		updated, err = tx.GetOne(`SELECT * FROM okwhip_whatsapp_cloud_outbound WHERE id=?`, record.ID)
+		return err
+	})
 	if err != nil || updated.IsEmpty() {
 		return record, ErrUnavailable
 	}
 	record = outboundFromRow(updated)
-	if status == "failed" {
+	switch status {
+	case "failed":
 		return record, ErrSendFailed
+	case "unknown":
+		return record, ErrSendUncertain
 	}
 	return record, nil
 }
@@ -179,23 +200,27 @@ func publicSendError(err error) error {
 
 // post sends exactly the single text body the broker accepts. Only the Meta
 // message id or a numeric error code is kept; the token never leaves memory.
-func post(ctx context.Context, client *http.Client, cfg config, waID, text string) (messageID, code string) {
+// The outcome is "accepted" (Meta returned a message id), "failed" (Meta
+// answered with a definite rejection, or nothing was sent) or "unknown" (the
+// request may have been received: network error, timeout, 5xx, unreadable
+// or id-less success).
+func post(ctx context.Context, client *http.Client, cfg config, waID, text string) (messageID, code, outcome string) {
 	body, _ := json.Marshal(map[string]any{"messaging_product": "whatsapp", "recipient_type": "individual", "to": waID, "type": "text",
 		"text": map[string]any{"preview_url": false, "body": text}})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, graphBase+"/"+GraphVersion+"/"+cfg.PhoneNumberID+"/messages", bytes.NewReader(body))
 	if err != nil {
-		return "", "request"
+		return "", "request", "failed"
 	}
 	request.Header.Set("Authorization", "Bearer "+cfg.AccessToken)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
-		return "", "network"
+		return "", "network", "unknown"
 	}
 	defer response.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if err != nil {
-		return "", "network"
+		return "", "network", "unknown"
 	}
 	var reply struct {
 		Messages []struct {
@@ -205,12 +230,19 @@ func post(ctx context.Context, client *http.Client, cfg config, waID, text strin
 			Code int `json:"code"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(raw, &reply)
-	if response.StatusCode == http.StatusOK && len(reply.Messages) == 1 && messageIDPattern.MatchString(reply.Messages[0].ID) {
-		return reply.Messages[0].ID, ""
+	parseErr := json.Unmarshal(raw, &reply)
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		if parseErr == nil && len(reply.Messages) == 1 && messageIDPattern.MatchString(reply.Messages[0].ID) {
+			return reply.Messages[0].ID, "", "accepted"
+		}
+		return "", "http_" + strconv.Itoa(response.StatusCode), "unknown"
 	}
+	code = "http_" + strconv.Itoa(response.StatusCode)
 	if reply.Error.Code > 0 && reply.Error.Code < 1e9 {
-		return "", strconv.Itoa(reply.Error.Code)
+		code = strconv.Itoa(reply.Error.Code)
 	}
-	return "", "http_" + strconv.Itoa(response.StatusCode)
+	if response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusRequestTimeout && response.StatusCode != http.StatusConflict {
+		return "", code, "failed"
+	}
+	return "", code, "unknown"
 }

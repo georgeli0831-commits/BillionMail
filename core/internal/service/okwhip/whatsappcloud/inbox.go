@@ -9,6 +9,7 @@ import (
 type Inbound struct {
 	ID            int64  `json:"id"`
 	WaID          string `json:"wa_id"`
+	UserID        string `json:"user_id"`
 	IdentityID    int64  `json:"identity_id"`
 	Type          string `json:"type"`
 	Text          string `json:"text"`
@@ -17,7 +18,9 @@ type Inbound struct {
 	Caption       string `json:"caption"`
 	MetaTimestamp int64  `json:"meta_timestamp"`
 	ReceivedAt    int64  `json:"received_at"`
-	WindowOpen    bool   `json:"window_open"`
+	// WindowOpen is only true for phone senders: replies go to the phone
+	// number, so a BSUID-only sender cannot be answered from here yet.
+	WindowOpen bool `json:"window_open"`
 }
 
 type Page[T any] struct {
@@ -48,9 +51,9 @@ func Inbox(ctx context.Context, db gdb.DB, limit, offset int) (Page[Inbound], er
 	page.Total = total
 	for _, row := range rows {
 		ts := row["meta_timestamp"].Int64()
-		page.List = append(page.List, Inbound{ID: row["id"].Int64(), WaID: row["wa_id"].String(), IdentityID: row["identity_id"].Int64(), Type: row["type"].String(),
+		page.List = append(page.List, Inbound{ID: row["id"].Int64(), WaID: row["wa_id"].String(), UserID: row["user_id"].String(), IdentityID: row["identity_id"].Int64(), Type: row["type"].String(),
 			Text: row["text"].String(), MediaID: row["media_id"].String(), MediaMime: row["media_mime"].String(), Caption: row["caption"].String(),
-			MetaTimestamp: ts, ReceivedAt: row["received_at"].Int64(), WindowOpen: ts <= current && current-ts < int64(window.Seconds())})
+			MetaTimestamp: ts, ReceivedAt: row["received_at"].Int64(), WindowOpen: row["wa_id"].String() != "" && ts <= current && current-ts < int64(window.Seconds())})
 	}
 	return page, nil
 }

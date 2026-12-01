@@ -160,7 +160,7 @@ func publicError(err error) error {
 	switch {
 	case errors.Is(err, whatsappcloud.ErrDisabled), errors.Is(err, whatsapp.ErrDisabled):
 		return errors.New("WhatsApp 官方接口尚未配置，或真实发送开关未打开")
-	case errors.Is(err, whatsappcloud.ErrWindowClosed), errors.Is(err, whatsappcloud.ErrConfirm), errors.Is(err, whatsappcloud.ErrConflict), errors.Is(err, whatsappcloud.ErrSendFailed):
+	case errors.Is(err, whatsappcloud.ErrWindowClosed), errors.Is(err, whatsappcloud.ErrConfirm), errors.Is(err, whatsappcloud.ErrConflict), errors.Is(err, whatsappcloud.ErrSendFailed), errors.Is(err, whatsappcloud.ErrSendUncertain):
 		return err
 	case errors.Is(err, whatsapp.ErrBlocked):
 		return errors.New("该联系人已拒绝联系、被拉黑，或所属公司已排除/禁发，不能发送")

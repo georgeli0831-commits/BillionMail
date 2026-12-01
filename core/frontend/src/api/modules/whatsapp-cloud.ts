@@ -33,7 +33,9 @@ export interface CloudSettingsSave {
 
 export interface CloudInbound {
 	id: number
+	/** Empty when Meta sent only a business-scoped user ID (username users). */
 	wa_id: string
+	user_id: string
 	identity_id: number
 	type: string
 	text: string

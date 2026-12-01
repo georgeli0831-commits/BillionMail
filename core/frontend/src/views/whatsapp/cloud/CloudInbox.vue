@@ -8,7 +8,9 @@
 		<n-list v-else bordered>
 			<n-list-item v-for="row in rows" :key="row.id">
 				<n-space align="center" class="mb-4px"
-					><n-tag size="small">+{{ row.wa_id }}</n-tag
+					><n-tag v-if="row.wa_id" size="small">+{{ row.wa_id }}</n-tag
+					><n-tag v-else size="small" type="warning"
+						>仅用户名身份 {{ row.user_id }}（未提供电话，暂不能从这里回复）</n-tag
 					><n-tag v-if="row.identity_id" size="small" type="success">已关联身份 #{{ row.identity_id }}</n-tag
 					><n-tag v-else size="small" type="warning">未关联号码（不会自动成为潜客）</n-tag
 					><n-tag v-if="row.window_open" size="small" type="info">24 小时窗口开启中</n-tag></n-space

@@ -54,7 +54,7 @@ export const statusText: Record<string, string> = {
 	delivered: '已送达',
 	read: '已读',
 	failed: '失败',
-	unknown: '未知',
+	unknown: '结果未确认（可能已发出，请勿重发）',
 }
 
 export const connectionText = (view: CloudSettings | null) => {
