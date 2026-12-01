@@ -69,14 +69,13 @@ func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domai
 		if contact && item.Label != "fact" {
 			return nil, invalidOutput(OutputContactLabel)
 		}
-		finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
 		if item.Label == "unknown" {
-			if item.Value != "" || item.Quote != "" || item.SourceURL != "" {
-				return nil, invalidOutput(OutputUnknownValue)
-			}
-			findings = append(findings, finding)
+			// Unknown carries no evidence. Discard model-supplied placeholders,
+			// quotes and URLs instead of losing unrelated, strictly valid facts.
+			findings = append(findings, Finding{Field: item.Field, Label: "unknown", BasisEvidenceIDs: []int64{}})
 			continue
 		}
+		finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
 		page, ok := sources[item.SourceURL]
 		if !ok {
 			return nil, invalidOutput(OutputSource)
