@@ -90,3 +90,22 @@ test('official stdio buffer limit rejects an oversized frame without printing it
   assert.equal(stdout, '');
   assert.equal(stderr, 'BillionMail MCP input rejected.\n');
 });
+
+test('SSH mode refuses conflicting transports and plaintext env credentials before any SSH launch', async () => {
+  const ssh = { BILLIONMAIL_OKWHIP_MCP_SSH_PROFILE_FILE: '/synthetic/not-read/profile.json' };
+  const cases = [
+    { ...ssh, BILLIONMAIL_OKWHIP_MCP_CORE_ORIGIN: 'http://127.0.0.1:1' },
+    { ...ssh, BILLIONMAIL_OKWHIP_MCP_DOCKER_PROFILE_FILE: '/synthetic/not-read/docker.json' },
+    { ...ssh },
+    { ...ssh, BILLIONMAIL_OKWHIP_MCP_TOKEN_FILE: '/synthetic/not-read/token', BILLIONMAIL_OKWHIP_MCP_TOKEN: 'synthetic-env-token' },
+  ];
+  for (const env of cases) {
+    const child = spawn(process.execPath, [entry], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(2000) });
+    assert.equal(code, 1); assert.equal(stdout, '');
+    assert.equal(stderr, 'BillionMail MCP transport failed to start.\n');
+  }
+});
