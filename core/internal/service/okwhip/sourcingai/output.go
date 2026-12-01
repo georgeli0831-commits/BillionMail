@@ -28,11 +28,16 @@ func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
 }
 
 func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domain string) ([]Finding, error) {
-	validated, err := validateOutputDetailedForTarget(raw, pages, target, domain)
+	// Strict callers retain the source/quote/fact error ordering.
+	validated, err := validateOutputWithMode(raw, pages, target, domain, false)
 	return validated.Findings, err
 }
 
 func validateOutputDetailedForTarget(raw string, pages []sourcingweb.Page, target, domain string) (validatedOutput, error) {
+	return validateOutputWithMode(raw, pages, target, domain, true)
+}
+
+func validateOutputWithMode(raw string, pages []sourcingweb.Page, target, domain string, partial bool) (validatedOutput, error) {
 	var output modelOutput
 	if len(raw) > 64<<10 {
 		return validatedOutput{}, invalidOutput(OutputSize)
@@ -73,6 +78,13 @@ func validateOutputDetailedForTarget(raw string, pages []sourcingweb.Page, targe
 		if (item.Field == "phone" || item.Field == "whatsapp_url") && item.Label != "fact" {
 			return validatedOutput{}, invalidOutput(OutputContactLabel)
 		}
+		if partial {
+			// A separable source/quote error must never mask a field contract
+			// that requires rejecting the whole response.
+			if err := validateFieldContract(item); err != nil {
+				return validatedOutput{}, err
+			}
+		}
 		seen[item.Field] = true
 	}
 	result := validatedOutput{Findings: []Finding{}, Warnings: []OutputWarning{}}
@@ -86,7 +98,7 @@ func validateOutputDetailedForTarget(raw string, pages []sourcingweb.Page, targe
 		finding, err := validateFindingSemantics(item, sources, domain)
 		if err != nil {
 			reason := outputErrorReason(err)
-			if !separableOutputError(reason) {
+			if !partial || !separableOutputError(reason) {
 				return validatedOutput{}, err
 			}
 			result.Warnings = mergeOutputWarnings(result.Warnings, []OutputWarning{{Field: OutputWarningField(item.Field), Reason: reason}})
@@ -139,19 +151,29 @@ func validateFindingSemantics(item modelFinding, sources map[string]sourcingweb.
 	if item.Label == "fact" && !strings.Contains(strings.ToLower(item.Quote), strings.ToLower(item.Value)) {
 		return Finding{}, invalidOutput(OutputFactNotVerbatim)
 	}
-	if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
-		return Finding{}, invalidOutput(OutputInferenceLabel)
-	}
-	if item.Field == "company_type" && !includes(companyTypeValues, item.Value) {
-		return Finding{}, invalidOutput(OutputCompanyType)
-	}
-	if item.Field == "entity_role" && !includes(entityRoleValues, item.Value) {
-		return Finding{}, invalidOutput(OutputEntityRole)
-	}
-	if item.Field == "email" && item.Label != "fact" {
-		return Finding{}, invalidOutput(OutputEmailLabel)
+	if err := validateFieldContract(item); err != nil {
+		return Finding{}, err
 	}
 	return finding, nil
+}
+
+func validateFieldContract(item modelFinding) error {
+	if item.Label == "unknown" {
+		return nil // Unknown is discarded into the existing empty representation.
+	}
+	if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
+		return invalidOutput(OutputInferenceLabel)
+	}
+	if item.Field == "company_type" && !includes(companyTypeValues, item.Value) {
+		return invalidOutput(OutputCompanyType)
+	}
+	if item.Field == "entity_role" && !includes(entityRoleValues, item.Value) {
+		return invalidOutput(OutputEntityRole)
+	}
+	if item.Field == "email" && item.Label != "fact" {
+		return invalidOutput(OutputEmailLabel)
+	}
+	return nil
 }
 
 func companySite(raw, domain string) bool {
