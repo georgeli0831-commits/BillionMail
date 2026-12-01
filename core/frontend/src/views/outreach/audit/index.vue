@@ -89,6 +89,7 @@
 								<th v-if="allowedDecisions(f).includes('archive')">保留</th>
 								<th>ID</th>
 								<th v-for="field in fieldsOf(f)" :key="field">{{ field }}</th>
+								<th v-if="f.kind === 'company'">导入来源</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -98,6 +99,10 @@
 								</td>
 								<td>{{ m.id }}</td>
 								<td v-for="field in fieldsOf(f)" :key="field">{{ fieldText(m.summary[field]) }}</td>
+								<td v-if="f.kind === 'company'">
+									<div v-for="src in f.sources?.[m.id] || []" :key="src.batch_id">{{ sourceText(src) }}</div>
+									<n-text v-if="!f.sources?.[m.id]?.length" depth="3">无导入来源</n-text>
+								</td>
 							</tr>
 						</tbody>
 					</n-table>
@@ -158,6 +163,7 @@ import {
 	newKey,
 	progressPercent,
 	reasonLabel,
+	sourceText,
 	runStateLabels,
 	statusLabels,
 } from './labels'

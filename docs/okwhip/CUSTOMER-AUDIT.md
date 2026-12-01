@@ -78,6 +78,16 @@ These stay unchanged:
 
 After Undo, the record is listed again.
 
+## Import sources in findings
+Company findings show where each member came from. The sources are read live when findings are listed; they are not stored in audit tables and are never sent to a model. At most 20 batches are shown per company.
+
+The page uses the most detailed link that exists:
+1. `okwhip_sourcing_import_evidence_sources`: the batch, its source rows, and the number of imported facts that are linked to the company and cannot be changed.
+2. `okwhip_sourcing_import_members`: the batch and its source rows, when no facts are linked.
+3. The legacy `okwhip_sourcing_companies.import_batch_id` column, when the multi-source tables do not exist yet.
+
+File and source names are shown as plain text.
+
 ## Request validation
 List fields (`kinds`, `archive_ids`, `finding_ids`) carry no GF `max-length` rule, because GF measures the serialized string, not the list. The service bounds them:
 - kinds: known and distinct;

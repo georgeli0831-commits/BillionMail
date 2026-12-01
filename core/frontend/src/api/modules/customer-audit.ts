@@ -59,6 +59,18 @@ export interface AuditEvidence {
 	field: string
 }
 
+/** Where a company came from: an import batch and how it is linked. */
+export interface AuditImportSource {
+	batch_id: number
+	source_name: string
+	source_kind: string
+	file_name: string
+	rows: number
+	first_row: number
+	facts: number
+	origin: 'evidence_sources' | 'import_members' | 'company_batch'
+}
+
 export interface AuditFinding {
 	id: number
 	run_id: number
@@ -69,6 +81,8 @@ export interface AuditFinding {
 	members: AuditMember[]
 	reasons: string[]
 	truncated: boolean
+	/** Per company member id; only for company findings. */
+	sources?: Record<string, AuditImportSource[]>
 	status: 'open' | 'archived' | 'linked' | 'dismissed' | 'stale'
 	ai_status: 'none' | 'running' | 'suggested' | 'failed'
 	ai_suggestion: {

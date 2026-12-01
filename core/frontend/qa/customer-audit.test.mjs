@@ -74,3 +74,11 @@ test('quality findings can only be dismissed and every reason has a label', asyn
 	}
 	assert.ok(labels.classLabels.quality)
 })
+
+test('import sources render as plain text with rows, facts and origin', async () => {
+	const labels = await moduleAt('outreach/audit/labels.ts', {})
+	const line = labels.sourceText({ batch_id: 9, source_name: 'Synthetic customs', source_kind: 'customs', file_name: 'customs.csv', rows: 2, first_row: 1, facts: 1, origin: 'evidence_sources' })
+	assert.equal(line, '#9 Synthetic customs（customs.csv）· 第 1 行起共 2 行，1 条事实 · 导入事实已逐条关联')
+	const legacy = labels.sourceText({ batch_id: 3, source_name: '', source_kind: 'customs', file_name: 'a.csv', rows: 1, first_row: 0, facts: 0, origin: 'company_batch' })
+	assert.equal(legacy, '#3 a.csv（a.csv）· 1 行 · 原始导入批次')
+})

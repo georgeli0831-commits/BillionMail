@@ -28,6 +28,8 @@ type Finding struct {
 	AISuggestion  map[string]interface{} `json:"ai_suggestion"`
 	ActionID      int64                  `json:"action_id"`
 	UpdatedAt     int64                  `json:"updated_at"`
+	// Sources lists, per company member id, the import batches it came from.
+	Sources map[int64][]ImportSource `json:"sources,omitempty"`
 }
 
 func findingFromRow(row gdb.Record) Finding {
@@ -83,8 +85,30 @@ func (s *Store) Findings(ctx context.Context, q FindingQuery) ([]Finding, int, e
 		return nil, 0, err
 	}
 	out := []Finding{}
+	companyIDs := []int64{}
 	for _, row := range rows {
-		out = append(out, findingFromRow(row))
+		f := findingFromRow(row)
+		if f.Kind == KindCompany {
+			companyIDs = append(companyIDs, memberIDs(f.Members)...)
+		}
+		out = append(out, f)
+	}
+	sources, err := companySources(ctx, s.DB, companyIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range out {
+		if out[i].Kind != KindCompany {
+			continue
+		}
+		for _, id := range memberIDs(out[i].Members) {
+			if list := sources[id]; len(list) > 0 {
+				if out[i].Sources == nil {
+					out[i].Sources = map[int64][]ImportSource{}
+				}
+				out[i].Sources[id] = list
+			}
+		}
 	}
 	return out, total.Int(), nil
 }

@@ -1,5 +1,5 @@
 // Plain-language labels and helpers for the customer data audit page.
-import type { AuditFinding, AuditKind, AuditRun } from '@/api/modules/customer-audit'
+import type { AuditFinding, AuditImportSource, AuditKind, AuditRun } from '@/api/modules/customer-audit'
 
 export const kindLabels: Record<AuditKind, string> = {
 	company: '候选公司',
@@ -96,6 +96,20 @@ export const allowedDecisions = (finding: AuditFinding): ('archive' | 'link' | '
 	if (finding.kind === 'whatsapp_identity' || finding.kind === 'prospect') return ['link', 'dismiss']
 	if (finding.reasons.includes('same_email_in_different_groups_never_auto')) return ['link', 'dismiss']
 	return ['archive', 'link', 'dismiss']
+}
+
+const originText: Record<AuditImportSource['origin'], string> = {
+	evidence_sources: '导入事实已逐条关联',
+	import_members: '导入批次成员',
+	company_batch: '原始导入批次',
+}
+
+/** One line per import source, plain text only (file names are not links). */
+export const sourceText = (source: AuditImportSource) => {
+	const name = source.source_name || source.file_name || '导入批次'
+	const rows = source.first_row ? `第 ${source.first_row} 行起共 ${source.rows} 行` : `${source.rows} 行`
+	const facts = source.facts ? `，${source.facts} 条事实` : ''
+	return `#${source.batch_id} ${name}（${source.file_name || '无文件名'}）· ${rows}${facts} · ${originText[source.origin] || source.origin}`
 }
 
 export const fieldText = (value: unknown) => {
