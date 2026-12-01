@@ -205,3 +205,48 @@ func TestSourcedFactValueConflictIsReviewed(t *testing.T) {
 		t.Fatal("the audit changed a company or its evidence")
 	}
 }
+
+// Review of df52868: evidence was read with LIMIT 100 and the cut was silent,
+// so a conflict in the 101st row passed with quality=0. Every row is now
+// evaluated; the finding shows at most 100, conflicts first, and says so.
+func TestEveryClassificationEvidenceRowIsEvaluated(t *testing.T) {
+	s, db := fixture(t)
+	ctx := context.Background()
+	exec(t, db, `INSERT INTO okwhip_sourcing_strategies(id,name,config,created_at,updated_at) VALUES(1,'s','{}',1,1)`)
+	exec(t, db, `INSERT INTO okwhip_sourcing_strategy_versions(strategy_id,version,name,status,config,created_at,updated_at)
+ VALUES(1,1,'s','active','{"filters":{"countries":["US"],"company_types":["bakery"]}}',1,1)`)
+	id := company(t, db, "Many Facts Bakery", "many.example", `{"country":"US","state":"CA","company_type":"bakery","industry":"Food service","products":["cream chargers"]}`)
+	insert := func(field, value string) int64 {
+		v, err := db.GetValue(ctx, `INSERT INTO okwhip_sourcing_evidence(company_id,data,created_at,updated_at) VALUES(?,jsonb_build_object('field',?::text,'value',?::text,'label','fact','kind','web_page','source_url','https://example.invalid/e','retrieved_at',5),1,1) RETURNING id`, id, field, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Int64()
+	}
+	insert("company_type", "bakery")
+	insert("products", "cream chargers")
+	for i := 0; i < 99; i++ {
+		insert("industry", "Food service")
+	}
+	conflict := insert("industry", "Automotive manufacturing") // the 102nd row, beyond the old limit
+	run, err := s.CreateRun(ctx, 1, Scope{Kinds: []string{KindCompany}}, "run-key-evidence-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run = complete(t, s, run.ID)
+	if run.Quality != 1 || !containsString(qualityReasons(t, s, run.ID)[id], "conflicting_industry") {
+		t.Fatalf("a conflict beyond the first 100 rows was missed: quality=%d %v", run.Quality, qualityReasons(t, s, run.ID)[id])
+	}
+	for _, f := range findings(t, s, run.ID, "quality") {
+		summary := f.Members[0].Summary
+		raw, _ := json.Marshal(summary["classification_evidence"])
+		var shown []EvidenceCheck
+		_ = json.Unmarshal(raw, &shown)
+		if len(shown) != 100 || summary["classification_evidence_total"] != float64(102) || summary["classification_evidence_truncated"] != true {
+			t.Fatalf("display must be bounded and say it was cut: shown=%d total=%v truncated=%v", len(shown), summary["classification_evidence_total"], summary["classification_evidence_truncated"])
+		}
+		if shown[0].ID != conflict || shown[0].Verdict != "conflict" {
+			t.Fatalf("the conflict must be shown first: %+v", shown[0])
+		}
+	}
+}

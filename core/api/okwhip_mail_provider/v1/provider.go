@@ -21,6 +21,6 @@ type SettingsSaveReq struct {
 	Enabled     bool     `json:"enabled"`
 	APIKey      string   `json:"api_key" v:"max-length:256"`
 	ClearAPIKey bool     `json:"clear_api_key"`
-	Domains     []string `json:"domains" v:"max-length:10"`
+	Domains     []string `json:"domains" v:"array"`
 	Password    string   `json:"password" v:"required|max-length:256"`
 }

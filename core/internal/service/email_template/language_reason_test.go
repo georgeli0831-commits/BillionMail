@@ -14,7 +14,7 @@ func TestTranslationValidationReasonsKeepStrictGatesAndHideContent(t *testing.T)
 	}
 	for _, item := range []struct{ reason, raw string }{
 		{"OUTPUT_LIMIT", strings.Repeat("x", (128<<10)+1)},
-		{"JSON_INVALID", "```json\n" + items("Food 21+", "Hello") + "\n```"},
+		{"JSON_SYNTAX", "```json\n" + items("Food 21+", "Hello") + "\n```"},
 		{"JSON_TRAILING", items("Food 21+", "Hello") + `{}`},
 		{"TEXT_COUNT", `{"translations":[]}`},
 		{"TEXT_ID_DUPLICATE", translationOutput([]TranslationText{{ID: "t0", Text: "Food 21+"}, {ID: "t0", Text: "Hello"}})},

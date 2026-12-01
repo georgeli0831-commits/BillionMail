@@ -6,6 +6,7 @@ package customeraudit
 // used total go negative or shrink. Nothing is retried.
 
 import (
+	"math"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -30,6 +31,8 @@ func TestUntrustedUsageKeepsTheReservation(t *testing.T) {
 		{"beyond the reservation", map[string]int64{"prompt_tokens": 9000000, "completion_tokens": 20}, false},
 		{"zero", map[string]int64{"prompt_tokens": 0, "completion_tokens": 0}, false},
 		{"absent", nil, false},
+		// Review of df52868: the sum used to be computed first and wrapped.
+		{"overflowing sum", map[string]int64{"prompt_tokens": math.MaxInt64, "completion_tokens": 20, "total_tokens": math.MinInt64 + 19}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -84,5 +87,23 @@ func TestUntrustedUsageKeepsTheReservation(t *testing.T) {
 				t.Fatalf("settled findings=%d calls=%d", n.Int(), calls.Load())
 			}
 		})
+	}
+}
+
+// The parts are bounded before they are added, so no provider value can wrap
+// the sum into the reservation.
+func TestTrustedUsageCannotOverflow(t *testing.T) {
+	for _, usage := range []string{
+		`{"usage":{"prompt_tokens":9223372036854775807,"completion_tokens":20}}`,
+		`{"usage":{"prompt_tokens":9223372036854775807,"completion_tokens":20,"total_tokens":-9223372036854775789}}`,
+		`{"usage":{"prompt_tokens":20,"completion_tokens":9223372036854775807}}`,
+		`{"usage":{"prompt_tokens":9223372036854775807,"completion_tokens":9223372036854775807,"total_tokens":-2}}`,
+	} {
+		if got := trustedUsage([]byte(usage), 5000); got.Known {
+			t.Fatalf("overflowing usage trusted: %s -> %+v", usage, got)
+		}
+	}
+	if got := trustedUsage([]byte(`{"usage":{"prompt_tokens":4000,"completion_tokens":1000,"total_tokens":5000}}`), 5000); !got.Known {
+		t.Fatal("usage exactly at the reservation must settle")
 	}
 }
