@@ -56,6 +56,10 @@ func SchemaStatements() []string {
 		`ALTER TABLE okwhip_customer_audit_findings DROP CONSTRAINT IF EXISTS okwhip_customer_audit_findings_class_check`,
 		`ALTER TABLE okwhip_customer_audit_findings ADD CONSTRAINT okwhip_customer_audit_findings_class_check CHECK(class IN ('exact','conflict','review','quality'))`,
 		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS drifted BIGINT NOT NULL DEFAULT 0`,
+		// MCP execution: the client and token that created a run. 0 = owner UI.
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS origin_client TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS origin_token BIGINT NOT NULL DEFAULT 0`,
+		`CREATE INDEX IF NOT EXISTS okwhip_customer_audit_runs_origin ON okwhip_customer_audit_runs(origin_token) WHERE origin_token>0`,
 		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS quality BIGINT NOT NULL DEFAULT 0`,
 		// Whole-run AI budget with reservations taken before each paid call.
 		`ALTER TABLE okwhip_customer_audit_runs ADD COLUMN IF NOT EXISTS ai_budget_calls BIGINT NOT NULL DEFAULT 50`,

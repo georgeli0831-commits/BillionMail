@@ -118,11 +118,17 @@ func (s *Store) Start(ctx context.Context, input StartInput, p authz.Principal, 
 			return Run{}, err
 		}
 		now := time.Now().Unix()
-		httpCap := strategy.Config.MaxPages * 16
+		// The stored run budget is the runtime authority: reservePage rejects
+		// every page past it, whatever domains appear after the MCP pre-check.
+		maxPages := strategy.Config.MaxPages
+		if authz.IsAcquisitionClient(p.ClientID) && maxPages > authz.AcquisitionAIMaxPages {
+			maxPages = authz.AcquisitionAIMaxPages
+		}
+		httpCap := maxPages * 16
 		if httpCap > 1000 {
 			httpCap = 1000
 		}
-		run := Run{ID: id, Version: 1, StrategyID: strategy.ID, StrategyVersion: strategy.Version, Filters: input.Filters, Mode: input.Mode, TargetChannel: input.TargetChannel, ExecutionMode: execution, SupplierName: input.SupplierName, ModelID: input.ModelID, Status: "queued", Total: len(companies), Budget: Budget{MaxPages: strategy.Config.MaxPages, MaxHTTPRequests: httpCap, MaxModelCalls: strategy.Config.MaxModelCalls, MaxTokens: strategy.Config.MaxTokens}, CreatedAt: now, UpdatedAt: now}
+		run := Run{ID: id, Version: 1, StrategyID: strategy.ID, StrategyVersion: strategy.Version, Filters: input.Filters, Mode: input.Mode, TargetChannel: input.TargetChannel, ExecutionMode: execution, SupplierName: input.SupplierName, ModelID: input.ModelID, Status: "queued", Total: len(companies), Budget: Budget{MaxPages: maxPages, MaxHTTPRequests: httpCap, MaxModelCalls: strategy.Config.MaxModelCalls, MaxTokens: strategy.Config.MaxTokens}, CreatedAt: now, UpdatedAt: now}
 		_, err = tx.Exec(`INSERT INTO okwhip_sourcing_ai_runs(id,status,actor_id,actor_label,actor_source,principal,input,strategy,companies,data,budget,created_at,updated_at) VALUES(?,?,?,?,?,CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),CAST(? AS JSONB),?,?)`, id, "queued", actor.ID, actor.Label, actor.Source, encode(p), encode(input), encode(strategy), encode(companies), encode(run), encode(run.Budget), now, now)
 		if err != nil {
 			return Run{}, err

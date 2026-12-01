@@ -90,11 +90,15 @@ type Run struct {
 	AIInputTokens  int64    `json:"ai_input_tokens"`
 	AIOutputTokens int64    `json:"ai_output_tokens"`
 	AIBudget       AIBudget `json:"ai_budget"`
-	Error          string   `json:"error"`
-	CreatedBy      int64    `json:"created_by"`
-	CreatedAt      int64    `json:"created_at"`
-	UpdatedAt      int64    `json:"updated_at"`
-	CompletedAt    int64    `json:"completed_at"`
+	// OriginClient / OriginToken name the MCP token that created the run;
+	// empty / 0 for a run started in the owner console.
+	OriginClient string `json:"origin_client"`
+	OriginToken  int64  `json:"origin_token"`
+	Error        string `json:"error"`
+	CreatedBy    int64  `json:"created_by"`
+	CreatedAt    int64  `json:"created_at"`
+	UpdatedAt    int64  `json:"updated_at"`
+	CompletedAt  int64  `json:"completed_at"`
 }
 
 func runFromRow(row gdb.Record) Run {
@@ -105,6 +109,7 @@ func runFromRow(row gdb.Record) Run {
 		Error: row["error"].String(), CreatedBy: row["created_by"].Int64(), CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64(),
 		CompletedAt: row["completed_at"].Int64()}
 	r.AIBudget = budgetFromRow(row)
+	r.OriginClient, r.OriginToken = row["origin_client"].String(), row["origin_token"].Int64()
 	_ = json.Unmarshal(row["scope"].Bytes(), &r.Scope)
 	_ = json.Unmarshal(row["snapshot"].Bytes(), &r.Snapshot)
 	r.Full = r.Scope.Full()
@@ -114,8 +119,12 @@ func runFromRow(row gdb.Record) Run {
 // CreateRun freezes the snapshot: for each kind the current max id and the
 // real number of rows in scope. Only one run scans at a time.
 func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key string) (Run, error) {
+	return s.createRun(ctx, actor, scope, key, nil)
+}
+
+func (s *Store) createRun(ctx context.Context, actor int64, scope Scope, key string, origin *Origin) (Run, error) {
 	scope, err := scope.normalized()
-	if err != nil || actor <= 0 || !idemPattern.MatchString(key) {
+	if err != nil || actor <= 0 || !idemPattern.MatchString(key) || origin != nil && (!origin.valid() || !scope.hasFilter()) {
 		return Run{}, ErrInvalid
 	}
 	var out Run
@@ -138,10 +147,17 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 		} else if !row.IsEmpty() {
 			out = runFromRow(row)
 			wanted, _ := json.Marshal(scope)
-			if canonicalJSON(row["scope"].Bytes()) != canonicalJSON(wanted) {
+			if canonicalJSON(row["scope"].Bytes()) != canonicalJSON(wanted) || origin != nil && out.OriginToken != origin.TokenID || origin == nil && out.OriginToken != 0 {
 				return ErrIdempotency
 			}
 			return nil
+		}
+		if origin != nil {
+			if n, err := tx.GetValue(`SELECT count(*) FROM okwhip_customer_audit_runs WHERE origin_token=?`, origin.TokenID); err != nil {
+				return err
+			} else if n.Int() >= MCPMaxRunsPerToken {
+				return ErrLimit
+			}
 		}
 		if busy, err := tx.GetValue(`SELECT count(*) FROM okwhip_customer_audit_runs WHERE state IN ('scanning','pairing')`); err != nil {
 			return err
@@ -178,8 +194,14 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 		scopeJSON, _ := json.Marshal(scope)
 		cursorJSON, _ := json.Marshal(runCursor{})
 		now := s.now()
-		row, err := tx.GetOne(`INSERT INTO okwhip_customer_audit_runs(policy_version,scope,snapshot,cursor,state,total,created_by,idempotency_key,created_at,updated_at)
- VALUES(?,?,'{}',?,'scanning',0,?,?,?,?) RETURNING *`, PolicyVersion, string(scopeJSON), string(cursorJSON), actor, key, now, now)
+		originClient, originToken, budgetCalls, budgetTokens := "", int64(0), int64(50), int64(150000)
+		if origin != nil {
+			originClient, originToken, budgetCalls, budgetTokens = origin.ClientID, origin.TokenID, MCPAIBudgetCalls, MCPAIBudgetTokens
+		}
+		row, err := tx.GetOne(`INSERT INTO okwhip_customer_audit_runs(policy_version,scope,snapshot,cursor,state,total,created_by,idempotency_key,created_at,updated_at,
+ origin_client,origin_token,ai_budget_calls,ai_budget_tokens)
+ VALUES(?,?,'{}',?,'scanning',0,?,?,?,?,?,?,?,?) RETURNING *`, PolicyVersion, string(scopeJSON), string(cursorJSON), actor, key, now, now,
+			originClient, originToken, budgetCalls, budgetTokens)
 		if err != nil {
 			return err
 		}
@@ -208,6 +230,9 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 			snap.Total = n
 			snapshot[kind] = snap
 			total += n
+		}
+		if origin != nil && total > MCPMaxRunRows {
+			return ErrLimit
 		}
 		snapJSON, _ := json.Marshal(snapshot)
 		row, err = tx.GetOne(`UPDATE okwhip_customer_audit_runs SET snapshot=?,total=? WHERE id=? RETURNING *`, string(snapJSON), total, runID)

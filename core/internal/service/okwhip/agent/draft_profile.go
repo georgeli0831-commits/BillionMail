@@ -13,7 +13,10 @@ func RemoteManagementProfile() (string, []authz.Action) {
 		actions = append(actions, authz.DraftAgentActions()...)
 	}
 	if audit {
-		actions = append(actions, authz.CustomerAuditAgentActions()...)
+		actions = append(actions, authz.CustomerAuditReadActions()...)
+		if authz.CustomerAuditExecAvailable() {
+			actions = append(actions, authz.CustomerAuditExecActions()...)
+		}
 	}
 	if acquire {
 		actions = append(actions, AcquisitionAvailableActions(actions)...)

@@ -54,7 +54,7 @@ type auditFindings struct {
 var customerAuditStore = func(db gdb.DB) *customeraudit.Store { return customeraudit.NewStore(db) }
 
 func executeCustomerAudit(ctx context.Context, db gdb.DB, p authz.Principal, action authz.Action, raw json.RawMessage) (any, bool, error) {
-	if !authz.IsCustomerAuditAction(action) || authz.Authorize(ctx, db, p, action) != nil || !authz.CustomerAuditIssuerIsAdmin(ctx, db, p) {
+	if !authz.IsCustomerAuditAction(action) || authz.IsCustomerAuditExecAction(action) || authz.Authorize(ctx, db, p, action) != nil || !authz.CustomerAuditIssuerIsAdmin(ctx, db, p) {
 		return nil, false, agent.ErrForbidden
 	}
 	store := customerAuditStore(db)
