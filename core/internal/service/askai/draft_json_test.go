@@ -47,6 +47,10 @@ func TestDraftJSONFourSavedModelsUseOneBoundedBrokerRequest(t *testing.T) {
 			if thinking["type"] != "disabled" {
 				t.Fatal("thinking not disabled")
 			}
+			format, _ := body["response_format"].(map[string]any)
+			if format["type"] != "json_object" {
+				t.Fatal("DeepSeek JSON output mode not requested")
+			}
 		}
 		if r.URL.Host == "dashscope-intl.aliyuncs.com" && body["enable_thinking"] != false {
 			t.Fatal("thinking not disabled")

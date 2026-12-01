@@ -45,6 +45,7 @@ func GenerateDraftJSON(ctx context.Context, supplier, model, system, input strin
 	case "deepseek":
 		body["max_tokens"] = limit
 		body["thinking"] = map[string]string{"type": "disabled"}
+		body["response_format"] = map[string]string{"type": "json_object"}
 	case "qwen":
 		body["max_tokens"] = limit
 		body["enable_thinking"] = false
