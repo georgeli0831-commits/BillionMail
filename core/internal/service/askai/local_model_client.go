@@ -89,54 +89,89 @@ func configuredAIClient(name, base, key string, timeout time.Duration) (*openai.
 }
 
 func authenticatedModels(ctx context.Context, name, base, key string) ([]ModelInfo, error) {
+	listing, err := authenticatedModelListing(ctx, name, base, key)
+	return listing.Models, err
+}
+
+type modelListing struct {
+	Models  []ModelInfo
+	HasMore bool
+}
+
+func authenticatedModelListing(ctx context.Context, name, base, key string) (modelListing, error) {
 	if !supplierIDPattern.MatchString(canonicalSupplier(name)) {
-		return nil, errors.New("供应商标识无效")
+		return modelListing{}, errors.New("供应商标识无效")
 	}
 	base, err := validatedAIBase(name, base)
 	if err != nil {
-		return nil, err
+		return modelListing{}, err
 	}
 	if key == "" || len(key) > 8192 || strings.ContainsAny(key, "\r\n\x00") {
-		return nil, errors.New("请先保存有效 API Key")
+		return modelListing{}, errors.New("请先保存有效 API Key")
 	}
 	client, err := newAIClient(15 * time.Second)
 	if err != nil {
-		return nil, errors.New("AI 连接代理不可用")
+		return modelListing{}, errors.New("AI 连接代理不可用")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
 	if err != nil {
-		return nil, errors.New("AI 模型请求无效")
+		return modelListing{}, errors.New("AI 模型请求无效")
 	}
-	request.Header.Set("Authorization", "Bearer "+key)
+	if canonicalSupplier(name) == "claude" {
+		request.Header.Set("X-Api-Key", key)
+		request.Header.Set("Anthropic-Version", "2026-10-21")
+	} else {
+		request.Header.Set("Authorization", "Bearer "+key)
+	}
 	request.Header.Set("Accept", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, errors.New("AI 模型列表连接失败")
+		return modelListing{}, errors.New("AI 模型列表连接失败")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, errors.New("模型列表验证失败；不支持列表时可手动填写模型并运行生成测试")
+		switch response.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return modelListing{}, errors.New("账号模型读取失败：请核对 API Key、地域与模型权限")
+		case http.StatusTooManyRequests:
+			return modelListing{}, errors.New("账号模型读取被限流，请稍后刷新")
+		default:
+			return modelListing{}, errors.New("供应商暂未返回模型列表")
+		}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 	if err != nil || len(raw) > 1<<20 {
-		return nil, errors.New("AI 模型列表响应无效")
+		return modelListing{}, errors.New("AI 模型列表响应无效")
 	}
 	var decoded struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			DisplayName string `json:"display_name"`
+			Lifecycle   string `json:"lifecycle"`
 		} `json:"data"`
+		HasMore bool `json:"has_more"`
 	}
 	if json.Unmarshal(raw, &decoded) != nil || decoded.Data == nil || len(decoded.Data) > 1000 {
-		return nil, errors.New("AI 模型列表结构无效")
+		return modelListing{}, errors.New("AI 模型列表结构无效")
 	}
 	models := make([]ModelInfo, 0, len(decoded.Data))
 	for _, entry := range decoded.Data {
 		if !validModelID(entry.ID) {
-			return nil, errors.New("AI 模型列表结构无效")
+			return modelListing{}, errors.New("AI 模型列表结构无效")
 		}
-		models = append(models, ModelInfo{SupplierName: canonicalSupplier(name), ModelId: entry.ID, Title: entry.ID, MaxTokens: 8192, Capability: []string{"llm"}, Status: true})
+		if entry.Lifecycle == "retired" {
+			continue
+		}
+		title := entry.ID
+		if validModelID(entry.Name) {
+			title = entry.Name
+		} else if validModelID(entry.DisplayName) {
+			title = entry.DisplayName
+		}
+		models = append(models, ModelInfo{SupplierName: canonicalSupplier(name), ModelId: entry.ID, Title: title, MaxTokens: 8192, Capability: []string{"llm"}, Status: true})
 	}
-	return models, nil
+	return modelListing{Models: models, HasMore: decoded.HasMore}, nil
 }
 
 func validModelID(model string) bool {
@@ -144,14 +179,16 @@ func validModelID(model string) bool {
 }
 
 type GenerateTestResult struct {
-	Model     string        `json:"model"`
-	Content   string        `json:"content"`
-	Usage     *openai.Usage `json:"usage,omitempty"`
-	ElapsedMS int64         `json:"elapsed_ms"`
+	Model      string        `json:"model"`
+	Content    string        `json:"content"`
+	Usage      *openai.Usage `json:"usage,omitempty"`
+	ElapsedMS  int64         `json:"elapsed_ms"`
+	ModelSaved bool          `json:"model_saved"`
+	Warning    string        `json:"warning,omitempty"`
 }
 
 // GenerateTest is a single explicit saved-credential text probe, not research,
-// a website tool, or mail delivery. The SDK and this function do not retry.
+// a website tool, or mail delivery. The explicit HTTP probe does not retry.
 func GenerateTest(ctx context.Context, supplier, model, prompt string) (*GenerateTestResult, error) {
 	if !brokerhttp.Enabled() {
 		return nil, errors.New("生成测试仅在本地 AI 功能模式可用")
@@ -169,22 +206,12 @@ func GenerateTest(ctx context.Context, supplier, model, prompt string) (*Generat
 	if err != nil || config == nil || config.ApiKey == "" {
 		return nil, errors.New("请先保存该供应商的 API Key")
 	}
-	client, err := configuredAIClient(supplier, config.BaseUrl, config.ApiKey, 60*time.Second)
-	if err != nil {
-		return nil, err
-	}
 	child, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	request := openai.ChatCompletionRequest{Model: model, Messages: []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: prompt}}, Stream: false}
-	if canonicalSupplier(supplier) == "openai" {
-		request.MaxCompletionTokens = 256
-	} else {
-		request.MaxTokens = 256
-	}
 	start := time.Now()
-	response, err := client.CreateChatCompletion(child, request)
+	response, err := generationProbe(child, supplier, config.BaseUrl, config.ApiKey, model, prompt)
 	if err != nil {
-		return nil, errors.New("生成测试失败；请核对模型、Key 和额度")
+		return nil, err
 	}
 	if len(response.Choices) != 1 || response.Choices[0].Message.Content == "" || len(response.Choices[0].Message.Content) > 64<<10 || len(response.Choices[0].Message.ToolCalls) > 0 {
 		return nil, errors.New("生成测试未返回有效文本")
@@ -192,6 +219,10 @@ func GenerateTest(ctx context.Context, supplier, model, prompt string) (*Generat
 	result := &GenerateTestResult{Model: model, Content: response.Choices[0].Message.Content, ElapsedMS: time.Since(start).Milliseconds()}
 	if response.Usage.TotalTokens > 0 {
 		result.Usage = &response.Usage
+	}
+	result.ModelSaved, err = saveTestedModel(supplier, model, config)
+	if err != nil {
+		result.Warning = "模型已响应，但模型配置未保存；请刷新配置后重试保存。"
 	}
 	return result, nil
 }

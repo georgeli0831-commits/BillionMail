@@ -52,6 +52,15 @@ func TestLocalAIFourOfficialSuppliersSingleBoundedGeneration(t *testing.T) {
 		} else if body["max_tokens"] != float64(256) {
 			t.Fatal("compatible output cap missing")
 		}
+		if request.URL.Host == "api.deepseek.com" {
+			thinking, ok := body["thinking"].(map[string]any)
+			if !ok || thinking["type"] != "disabled" {
+				t.Fatal("short DeepSeek probe must disable default thinking")
+			}
+		}
+		if request.URL.Host == "dashscope-intl.aliyuncs.com" && body["enable_thinking"] != false {
+			t.Fatal("short Qwen probe must disable default thinking")
+		}
 		if _, ok := request.Context().Deadline(); !ok {
 			t.Fatal("generation deadline missing")
 		}
@@ -67,7 +76,7 @@ func TestLocalAIFourOfficialSuppliersSingleBoundedGeneration(t *testing.T) {
 	}
 	for index, name := range []string{"openai", "deepseek", "qwen", "claude"} {
 		result, err := GenerateTest(context.Background(), name, "manual-model", "synthetic prompt")
-		if err != nil || result.Content != "合成测试 café" || result.Model != "manual-model" || result.Usage.TotalTokens != 7 {
+		if err != nil || result.Content != "合成测试 café" || result.Model != "manual-model" || result.Usage.TotalTokens != 7 || !result.ModelSaved {
 			t.Fatal("generation probe failed", name, err)
 		}
 		if calls != index+1 {

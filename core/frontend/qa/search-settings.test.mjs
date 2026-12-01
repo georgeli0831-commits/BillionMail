@@ -6,7 +6,7 @@ import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 import { keyUpdate } from '../src/views/settings/ai-model/providers.ts'
 import { providerLabel, searchProviders } from '../src/views/settings/search/providers.ts'
 
-test('sidebar puts Settings and Customer Development after WhatsApp and preserves the remaining order', async () => {
+test('sidebar puts AI Center, Settings and Customer Development after WhatsApp and preserves the remaining order', async () => {
 	const file = ts.createSourceFile(
 		'router.ts',
 		await fs.readFile(new URL('../src/router/router.ts', import.meta.url), 'utf8'),
@@ -22,6 +22,7 @@ test('sidebar puts Settings and Customer Development after WhatsApp and preserve
 	visit(file)
 	assert.deepEqual(order, [
 		'WhatsApp',
+		'AI Center',
 		'Settings',
 		'Customer Development',
 		'Overview',
@@ -34,7 +35,6 @@ test('sidebar puts Settings and Customer Development after WhatsApp and preserve
 		'SMTP',
 		'Logs',
 		'Automation',
-		'AI Center',
 	])
 })
 

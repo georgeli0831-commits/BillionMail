@@ -12,6 +12,7 @@ import {
 
 const base = new URL('../src/views/', import.meta.url)
 import { moduleAt, componentAt } from './local-ai-fixtures.mjs'
+import * as discovery from '../src/views/settings/ai-model/discovery.ts'
 const formStore = () => ({
 	currentProvider: vue.ref({
 		supplierName: 'openai',
@@ -37,13 +38,21 @@ test('four supplier presets and Qwen regions are explicit; blank secret update o
 	assert.deepEqual(keyUpdate('   '), {})
 	assert.deepEqual(keyUpdate(' fixture-secret '), { apiKey: 'fixture-secret' })
 })
-test('settings save retains key on blank, clears new key after success, and does not test or enable', async () => {
+test('settings save retains blank key, clears a new key and discovers models without generating or enabling', async () => {
 	const calls = []
 	const controller = await moduleAt('settings/ai-model/controller/index.ts', {
-		'@/api': { instance: { post: async (...args) => calls.push(args) } },
+		'@/api': {
+			instance: {
+				post: async (...args) => {
+					calls.push(args)
+					return { models: [], source: 'account', checked_at: 1 }
+				},
+			},
+		},
 		'@/utils': {},
 		'@/i18n': { i18n: { global: { t: key => key } } },
 		'../providers': { keyUpdate },
+		'../discovery': discovery,
 	})
 	const store = formStore()
 	await controller.setProviderConfiguration(store)
@@ -52,9 +61,11 @@ test('settings save retains key on blank, clears new key after success, and does
 	assert.equal(store.currentProvider.value.status, false)
 	store.currentProvider.value.apiKey = 'fixture-replacement'
 	await controller.setProviderConfiguration(store)
-	assert.equal(calls[1][1].apiKey, 'fixture-replacement')
+	assert.equal(calls[1][0], '/askai/supplier/discover_models')
+	assert.equal(calls[2][1].apiKey, 'fixture-replacement')
 	assert.equal(store.currentProvider.value.apiKey, '')
-	assert.equal(calls.length, 2)
+	assert.equal(calls.length, 4)
+	assert.ok(!calls.some(call => call[0].includes('generate_test')))
 	assert.equal(
 		Object.hasOwn(
 			controller.publicProvider({ ...store.currentProvider.value, apiKey: 'fixture-secret' }),
@@ -77,6 +88,7 @@ test('adding provider validates before saving and never invokes testing', async 
 		'@/utils': {},
 		'@/i18n': { i18n: { global: { t: key => key } } },
 		'../providers': { keyUpdate },
+		'../discovery': discovery,
 	})
 	const store = {
 		...formStore(),
@@ -101,6 +113,7 @@ test('generation test does not request on setup; explicit action uses saved supp
 		models: [{ title: 'Account model', modelId: 'account-model', status: true }],
 	})
 	const state = await componentAt('settings/ai-model/components/GenerationTest.vue', props, {
+		'../discovery': discovery,
 		'@/api': {
 			instance: {
 				post: async (...args) => {
