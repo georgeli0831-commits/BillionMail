@@ -13,8 +13,9 @@ import (
 // outside the separate profile; registration never makes them public.
 // 210 original/okwhip routes + 12 unified sign-in routes (2026-11-30)
 // + POST /api/askai/supplier/discover_models (#40, protected)
-// + GET/POST optional sign-in settings (2026-12-01, admin only).
-const baselineAPIEndpointCount = 225
+// + GET/POST optional sign-in settings (2026-12-01, admin only)
+// + 4 email template language routes (2026-12-01, admin only).
+const baselineAPIEndpointCount = 229
 
 var localAIEndpoints = []authz.Endpoint{
 	{Method: "POST", Path: "/api/askai/supplier/generate_test"},
