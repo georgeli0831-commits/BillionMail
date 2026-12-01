@@ -34,11 +34,14 @@
 			<n-alert v-if="searchClient(form.client_id)" type="info" class="mb-16px">
 				{{ t('outreach.mcp.searchPresetHelp') }}
 			</n-alert>
+			<n-alert v-if="remotePreset" type="info" class="mb-16px">
+				{{ t('outreach.mcp.remotePresetHelp') }}
+			</n-alert>
 			<n-alert v-if="blocked" type="warning" class="mb-16px">{{
 				t('outreach.mcp.revokeFirst')
 			}}</n-alert>
 			<n-form-item :label="t('outreach.mcp.scopesLabel')">
-				<n-checkbox-group v-model:value="form.scopes" :disabled="saving">
+				<n-checkbox-group v-model:value="form.scopes" :disabled="saving || remotePreset">
 					<n-space vertical>
 						<n-checkbox
 							v-for="scope in selectableScopes"
@@ -49,13 +52,14 @@
 					</n-space>
 				</n-checkbox-group>
 			</n-form-item>
-			<n-form-item :label="t('outreach.mcp.validDays')">
+			<n-form-item
+				:label="t(remotePreset ? 'outreach.mcp.remoteValidDays' : 'outreach.mcp.validDays')">
 				<n-input-number
 					v-model:value="form.valid_days"
-					:min="1"
-					:max="90"
+					:min="remotePreset ? REMOTE_VALID_DAYS : 1"
+					:max="remotePreset ? REMOTE_VALID_DAYS : 90"
 					:precision="0"
-					:disabled="saving" />
+					:disabled="saving || remotePreset" />
 			</n-form-item>
 			<n-checkbox v-model:checked="confirmed" :disabled="saving" class="mb-20px">
 				{{ t('outreach.mcp.issueConsent') }}
@@ -81,7 +85,10 @@ import { issueMcpToken } from '@/api/modules/outreach/mcp'
 import { writeIntent, type WriteIntent } from '../suppressions/state'
 import {
 	OneTimeIssue,
-	MCP_CLIENT_IDS,
+	REMOTE_PROFILE,
+	REMOTE_VALID_DAYS,
+	clientIdsForProfile,
+	remoteClient,
 	searchClient,
 	scopesForClient,
 	clientNeedsRevocation,
@@ -95,15 +102,20 @@ const props = defineProps<{
 	canWrite: boolean
 	clients: TokenMetadata[]
 	availableScopes: McpScope[]
+	profile?: typeof REMOTE_PROFILE
 }>()
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 const secret = reactive(new OneTimeIssue())
+const remotePreset = computed(() => props.profile === REMOTE_PROFILE)
+const preset = () => ({
+	client_id: (remotePreset.value ? 'codex-remote' : 'codex-desktop') as ClientId,
+	scopes: remotePreset.value ? scopesForClient('codex-remote', props.availableScopes) : [],
+	valid_days: remotePreset.value ? REMOTE_VALID_DAYS : 30,
+})
 const form = reactive<{ client_id: ClientId; scopes: McpScope[]; valid_days: number | null }>({
-	client_id: 'codex-desktop',
-	scopes: [],
-	valid_days: 30,
+	...preset(),
 })
 const confirmed = ref(false)
 const saving = ref(false)
@@ -112,7 +124,7 @@ let intent: WriteIntent | null = null
 const blocked = computed(() => clientNeedsRevocation(props.clients, form.client_id))
 const selectableScopes = computed(() => scopesForClient(form.client_id, props.availableScopes))
 const clientOptions = computed(() =>
-	MCP_CLIENT_IDS.map(client => ({
+	clientIdsForProfile(props.profile).map(client => ({
 		value: client,
 		label: t(`outreach.mcp.clients.${client}`),
 	}))
@@ -120,7 +132,11 @@ const clientOptions = computed(() =>
 watch(
 	() => form.client_id,
 	client => {
-		form.scopes = searchClient(client) ? scopesForClient(client, props.availableScopes) : []
+		form.scopes =
+			searchClient(client) || remoteClient(client)
+				? scopesForClient(client, props.availableScopes)
+				: []
+		if (remoteClient(client)) form.valid_days = REMOTE_VALID_DAYS
 		confirmed.value = false
 		failed.value = false
 		intent = null
@@ -139,18 +155,14 @@ const canSubmit = computed(
 		!saving.value &&
 		confirmed.value &&
 		!blocked.value &&
-		validIssueInput(input.value, props.availableScopes)
+		validIssueInput(input.value, props.availableScopes, props.profile)
 )
 watch(
 	show,
 	open => {
 		secret.clear()
 		if (!open) return
-		Object.assign(form, {
-			client_id: 'codex-desktop',
-			scopes: [],
-			valid_days: 30,
-		})
+		Object.assign(form, preset())
 		confirmed.value = false
 		failed.value = false
 		intent = null

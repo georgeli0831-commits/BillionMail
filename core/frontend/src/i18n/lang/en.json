@@ -1768,6 +1768,8 @@
 			"lastUsedAt": "Last successful call",
 			"neverUsed": "No successful calls",
 			"agentAddress": "Local agent address",
+			"remotePresetHelp": "Server connections are read-only and valid for exactly 7 days. They can read authorized customer, search and assessment records, but cannot modify customer data or send email. Issue and revoke each desktop client's credential separately.",
+			"remoteValidDays": "Valid days (server read-only connections: 7 days)",
 			"configurationUnknown": "Desktop configuration is unknown; the owner must enter and verify it",
 			"validDays": "Valid days (1–90; default 30)",
 			"issueWarning": "This creates a new restricted agent account and credential. It does not configure a desktop client. The credential is displayed only once.",
@@ -1790,7 +1792,9 @@
 				"codex-desktop": "Codex desktop",
 				"claude-desktop": "Claude desktop",
 				"codex-search": "Codex search only (separate credential)",
-				"claude-search": "Claude search only (separate credential)"
+				"claude-search": "Claude search only (separate credential)",
+				"codex-remote": "Codex desktop · server read-only",
+				"claude-remote": "Claude desktop · server read-only"
 			},
 			"scopes": {
 				"suppression_check": "Check do-not-contact",
