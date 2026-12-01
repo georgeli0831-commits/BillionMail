@@ -39,7 +39,9 @@ func IsCustomerAuditAction(a Action) bool {
 	return false
 }
 
-func IsCustomerAuditClient(client string) bool { return client == "codex-audit" || client == "claude-audit" }
+func IsCustomerAuditClient(client string) bool {
+	return client == "codex-audit" || client == "claude-audit"
+}
 
 // CustomerAuditMCPAvailable never turns on because a token has a scope.
 func CustomerAuditMCPAvailable() bool {

@@ -313,7 +313,11 @@ func containsID(ids []int64, id int64) bool {
 // lockLive reads and row-locks the members' current values.
 func lockLive(tx gdb.TX, kind string, ids []int64) (map[int64]entity, error) {
 	def := kindDefs[kind]
-	rows, err := tx.GetAll(`SELECT `+def.columns+` FROM `+def.table+` t WHERE id IN(?) ORDER BY id FOR UPDATE OF t`, ids)
+	columns, err := columnsFor(tx, kind)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.GetAll(`SELECT `+columns+` FROM `+def.table+` t WHERE id IN(?) ORDER BY id FOR UPDATE OF t`, ids)
 	if err != nil {
 		return nil, err
 	}

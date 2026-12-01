@@ -350,7 +350,11 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 		}
 		// Walk the frozen ids. A row deleted or moved out of scope since the
 		// snapshot is counted as drifted, never as scanned data.
-		rows, err := tx.GetAll(`SELECT s.entity_id AS scope_id, `+recordedCol+def.columns+`, (t.id IS NOT NULL AND (`+where+`)) AS in_scope,
+		columns, err := columnsFor(tx, kind)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.GetAll(`SELECT s.entity_id AS scope_id, `+recordedCol+columns+`, (t.id IS NOT NULL AND (`+where+`)) AS in_scope,
  EXISTS(SELECT 1 FROM okwhip_customer_audit_archive a WHERE a.kind=? AND a.entity_id=s.entity_id AND a.active) AS archived
  FROM okwhip_customer_audit_scope s LEFT JOIN `+def.table+` t ON t.id=s.entity_id WHERE s.run_id=? AND s.kind=? AND s.entity_id>? ORDER BY s.entity_id LIMIT ?`,
 			append(append([]interface{}{}, args...), kind, run.ID, kind, cursor.LastID, scanBatch)...)

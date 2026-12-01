@@ -31,7 +31,8 @@ Deterministic keys first:
 - The same member set is reported once, by its strongest key.
 - A key group larger than 50 is split into parts, and each part keeps the lowest id as canonical. Every member is reported and no part is truncated.
 - **quality** (one record each, never archived or linked, dismiss only):
-  - Companies: missing name, missing website, invalid domain, missing country, missing state for a US company, no evidence, evidence with neither a source URL nor an import batch, excluded without a reason, or a contact email whose domain differs from the company website.
+  - Companies: missing name, missing website, invalid domain, missing country, missing state for a US company, no evidence, evidence with no source URL, no legacy import batch and no link in the immutable `okwhip_sourcing_import_evidence_sources` table, excluded without a reason, or a contact email whose domain differs from the company website.
+  - Companies, business classification (basic format checks are not business quality): company type unclassified (`unknown` with no manual label), missing industry, missing products; a recorded type / industry / products with no sourced fact for that field (label `fact`, retrieved, and a source URL, an import row ≥ 2 or a multi-source link; `inference` does not count); the company fails its own strategy version's D4 recorded-field conditions (`strategy_mismatch`) or cannot be checked because a compared field is missing (`strategy_unverified`), using `sourcingsearch.RecordedStatus`. Nothing is inferred, filled in or approved: unknown stays unknown and goes to manual review.
   - Company contacts: invalid email, missing email source, verification marked invalid, email domain differs from the company website, or the company is missing.
   - Prospects: invalid email, missing email source, or the company is missing.
   - Original contacts: invalid email or no group.

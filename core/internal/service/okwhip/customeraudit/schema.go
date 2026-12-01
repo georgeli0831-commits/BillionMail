@@ -19,7 +19,7 @@ package customeraudit
 
 // PolicyVersion is stored on every run, finding and action. A finding made
 // under another policy cannot be applied; it has to be rescanned.
-const PolicyVersion = "customer-audit-2026-12-01.2"
+const PolicyVersion = "customer-audit-2026-12-01.3"
 
 // SchemaStatements is run by startup initialization, never by a request.
 func SchemaStatements() []string {

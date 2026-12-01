@@ -61,7 +61,7 @@ const reasonText: Record<string, string> = {
 	missing_country: '缺少国家',
 	missing_state: '美国公司缺少州',
 	no_evidence: '没有任何证据',
-	evidence_without_source: '有证据缺少来源网址或导入批次',
+	evidence_without_source: '有证据缺少来源（网址、导入批次或多源导入链接都没有）',
 	excluded_without_reason: '已排除但没有原因',
 	contact_domain_mismatch: '联系人邮箱域名与公司官网不一致',
 	invalid_email: '邮箱格式不正确',
@@ -72,6 +72,14 @@ const reasonText: Record<string, string> = {
 	missing_group: '没有所属分组',
 	invalid_phone: '电话不是国际格式（+国家码）',
 	blocked_without_reason: '已屏蔽但没有原因',
+	unclassified_company_type: '企业类型未分类（unknown），需人工核实',
+	missing_industry: '缺少行业',
+	missing_products: '缺少相关产品',
+	unsourced_company_type: '企业类型没有带来源的事实证据',
+	unsourced_industry: '行业没有带来源的事实证据',
+	unsourced_products: '产品没有带来源的事实证据',
+	strategy_mismatch: '与所属策略版本的 D4 条件不符',
+	strategy_unverified: '缺少字段，无法确认是否符合所属策略',
 }
 
 export const reasonLabel = (reason: string) =>

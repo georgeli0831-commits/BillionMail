@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strings"
 
+	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingsearch"
+
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
@@ -25,6 +28,10 @@ var QualityReasons = []string{
 	"no_evidence", "evidence_without_source", "excluded_without_reason", "contact_domain_mismatch",
 	"invalid_email", "missing_email_source", "verification_invalid", "email_domain_mismatch",
 	"missing_company", "missing_group", "invalid_phone", "blocked_without_reason",
+	// Business classification: basic format checks are not business quality.
+	"unclassified_company_type", "missing_industry", "missing_products",
+	"unsourced_company_type", "unsourced_industry", "unsourced_products",
+	"strategy_mismatch", "strategy_unverified",
 }
 
 func validEmail(email string) bool {
@@ -80,6 +87,7 @@ func qualityIssues(kind string, row gdb.Record) []string {
 			}
 		}
 		add(!mismatch, "contact_domain_mismatch")
+		issues = append(issues, businessIssues(row)...)
 	case KindCompanyContact:
 		email := str(row, "email")
 		var data struct {
@@ -126,4 +134,71 @@ func (s *Store) recordQuality(tx gdb.TX, run *Run, e entity, issues []string) er
 		run.Quality++
 	}
 	return nil
+}
+
+// Evidence field names that support each business classification.
+var (
+	typeFields     = []string{"company_type", "company_type_label", "business_type"}
+	industryFields = []string{"industry", "category"}
+	productFields  = []string{"products", "product", "hs_codes"}
+)
+
+// businessIssues reviews a company's business classification: company type
+// (unknown is unclassified), industry and products are recorded, each recorded
+// value is backed by a sourced fact (label fact, retrieved, with a URL, an
+// import row or an immutable multi-source link), and the record matches its
+// own strategy version's D4 recorded-field conditions with the search's
+// comparison. Nothing is inferred or filled in: a missing value stays
+// unknown and is listed for manual review.
+func businessIssues(row gdb.Record) []string {
+	var data sourcing.CompanyInput
+	_ = json.Unmarshal(row["data"].Bytes(), &data)
+	facts := map[string]bool{}
+	for _, field := range strings.Split(str(row, "fact_fields"), ",") {
+		facts[strings.TrimSpace(field)] = true
+	}
+	sourced := func(fields []string) bool {
+		for _, field := range fields {
+			if facts[field] {
+				return true
+			}
+		}
+		return false
+	}
+	products := 0
+	for _, product := range data.Products {
+		if strings.TrimSpace(product) != "" {
+			products++
+		}
+	}
+	typed := (data.CompanyType != "" && data.CompanyType != "unknown") || strings.TrimSpace(data.CompanyTypeLabel) != ""
+	industry := strings.TrimSpace(data.Industry) != ""
+	issues := []string{}
+	add := func(ok bool, reason string) {
+		if !ok {
+			issues = append(issues, reason)
+		}
+	}
+	add(typed, "unclassified_company_type")
+	add(industry, "missing_industry")
+	add(products > 0, "missing_products")
+	add(!typed || sourced(typeFields), "unsourced_company_type")
+	add(!industry || sourced(industryFields), "unsourced_industry")
+	add(products == 0 || sourced(productFields), "unsourced_products")
+	if raw := row["strategy_filters"].Bytes(); len(raw) > 0 && string(raw) != "null" {
+		var f sourcing.Filters
+		if json.Unmarshal(raw, &f) == nil {
+			recorded := sourcingsearch.RecordedFilters{Countries: f.Countries, States: f.States, CompanyTypes: f.CompanyTypes, CompanyTypeLabels: f.CompanyTypeLabels,
+				Industries: f.Industries, SizeBands: f.SizeBands, Products: f.Purchase.Products, HSCodes: f.Purchase.HSCodes}
+			if !recorded.Empty() {
+				switch sourcingsearch.RecordedStatus(data, recorded) {
+				case "failed":
+					issues = append(issues, "strategy_mismatch")
+				case "unknown":
+					issues = append(issues, "strategy_unverified")
+				}
+			}
+		}
+	}
+	return issues
 }

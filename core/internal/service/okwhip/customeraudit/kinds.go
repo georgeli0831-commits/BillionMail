@@ -129,7 +129,32 @@ const companyRelatedColumns = `(SELECT COALESCE(string_agg(lower(trim(rc.email))
  (SELECT count(*)||':'||COALESCE(max(re.id),0)||':'||COALESCE(max(re.updated_at),0)||':'||COALESCE(md5(string_agg(md5(re.data::text), ',' ORDER BY re.id)),'')
  FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id) AS related_evidence,
  (SELECT count(*) FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND COALESCE(re.data->>'source_url','')=''
- AND COALESCE(re.data->>'import_batch_id','0') IN ('','0')) AS evidence_without_source`
+ AND COALESCE(re.data->>'import_batch_id','0') IN ('','0')/*evidence_links*/) AS evidence_without_source,
+ (SELECT sv.config->'filters' FROM okwhip_sourcing_strategy_versions sv WHERE sv.strategy_id=t.strategy_id AND sv.version=t.strategy_version) AS strategy_filters,
+ (SELECT COALESCE(string_agg(DISTINCT re.data->>'field', ','),'') FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND re.data->>'label'='fact'
+ AND COALESCE(re.data->>'retrieved_at','0') NOT IN ('','0') AND (COALESCE(re.data->>'source_url','')<>''
+ OR (COALESCE(re.data->>'import_batch_id','0') NOT IN ('','0') AND CASE WHEN re.data->>'import_row' ~ '^[0-9]{1,9}$' THEN (re.data->>'import_row')::int ELSE 0 END>=2)/*linked_fact*/)) AS fact_fields`
+
+// columnsFor returns a kind's scan columns. Evidence linked through the
+// immutable multi-source table (okwhip_sourcing_import_evidence_sources) is
+// sourced even without a legacy import_batch_id; the clause is added only
+// when that table exists.
+func columnsFor(tx gdb.TX, kind string) (string, error) {
+	columns := kindDefs[kind].columns
+	if kind != KindCompany {
+		return columns, nil
+	}
+	links, err := tx.GetValue(`SELECT to_regclass('okwhip_sourcing_import_evidence_sources') IS NOT NULL`)
+	if err != nil {
+		return "", err
+	}
+	linked, unlinked := "", ""
+	if links.Bool() {
+		exists := `EXISTS(SELECT 1 FROM okwhip_sourcing_import_evidence_sources l WHERE l.evidence_id=re.id AND l.company_id=re.company_id)`
+		linked, unlinked = " OR "+exists, " AND NOT "+exists
+	}
+	return strings.NewReplacer("/*linked_fact*/", linked, "/*evidence_links*/", unlinked).Replace(columns), nil
+}
 
 // companyOf is the owning company's domain and whether it still exists, used
 // by the data quality checks of rows that belong to a company.
