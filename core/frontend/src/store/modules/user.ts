@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
-import { confirm } from '@/utils'
+import { confirm, Message } from '@/utils'
 import { logout as logoutApi } from '@/api/modules/user'
+import { logoutWorkspaceSession } from '@/api/modules/okwhip-auth'
 import i18n from '@/i18n'
 import router from '@/router'
 
@@ -46,6 +47,18 @@ export default defineStore(
 				title: t('user.logout.title'),
 				content: t('user.logout.content'),
 				onConfirm: async () => {
+					// Shared workspace session first: it needs no Bearer token. A
+					// revocation failure is reported and the session is kept.
+					const workspace = await logoutWorkspaceSession()
+					if (workspace === 'failed') {
+						Message.error(t('user.logout.failed'), { close: true })
+						return
+					}
+					if (workspace === 'ok') {
+						resetLoginInfo()
+						router.push('/login')
+						return
+					}
 					try {
 						await logoutApi()
 					} catch {

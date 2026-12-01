@@ -9,7 +9,7 @@
 
 			<h2 class="login-title">OK Whip</h2>
 
-			<n-form ref="formRef" size="large" :model="form" :rules="rules">
+			<n-form v-show="!restoring" ref="formRef" size="large" :model="form" :rules="rules">
 				<n-form-item :show-label="false" path="username">
 					<n-input v-model:value="form.username" :placeholder="t('login.form.usernamePlaceholder')">
 					</n-input>
@@ -83,11 +83,13 @@ import {
 	accessSignInPath,
 	exchangeSignInTicket,
 	getSignInMethods,
+	restoreWorkspaceSession,
 	signInErrorText,
 	startGoogleSignIn,
 	takeSignInTicket,
 	type SignInMethods,
 } from '@/api/modules/okwhip-auth'
+import { resolveAdminReturnTarget, resolveAdminReturnUrl } from '@/utils/admin-return'
 
 const { t } = useI18n()
 
@@ -153,21 +155,46 @@ const loading = ref(false)
 
 interface LoginResponse {
 	token: string
-	refresh_token: string
+	refresh_token?: string
+	refreshToken?: string
 	ttl: number
 }
 
-const finishLogin = (res: unknown) => {
+// Where to go after sign-in: an allowed N2O admin path, or the console home.
+const returnTarget = resolveAdminReturnTarget(
+	resolveAdminReturnUrl(
+		import.meta.env.ADMIN_RETURN_URL,
+		import.meta.env.ADMIN_RETURN_LOCAL_PREVIEW === true
+	),
+	new URLSearchParams(window.location.search).get('return_to')
+)
+
+const finishLogin = (res: unknown, delay = 1000) => {
 	if (isObject<LoginResponse>(res)) {
 		userStore.setLoginInfo({
 			token: res.token,
-			refresh_token: res.refresh_token,
+			refresh_token: res.refresh_token || res.refreshToken || '',
 			ttl: res.ttl,
 		})
 		setTimeout(() => {
-			router.push('/')
-		}, 1000)
+			if (returnTarget) window.location.assign(returnTarget)
+			else router.push('/')
+		}, delay)
 	}
+}
+
+// One password sign-in serves the console and the N2O admin: an existing
+// workspace session is restored without asking for the password again.
+const restoring = ref(true)
+const tryRestore = async () => {
+	const restored = await restoreWorkspaceSession()
+	if (restored) {
+		finishLogin(restored, 0)
+		return true
+	}
+	userStore.resetLoginInfo()
+	restoring.value = false
+	return false
 }
 
 // Google and Cloudflare Access end in the same account session; there is no
@@ -237,8 +264,11 @@ const handleLogin = async () => {
 	}
 }
 
-getCode()
-initSignIn()
+tryRestore().then(restored => {
+	if (restored) return
+	getCode()
+	initSignIn()
+})
 </script>
 
 <style lang="scss" scoped>

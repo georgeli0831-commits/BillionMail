@@ -37,7 +37,11 @@ router.beforeEach(async (to, from, next) => {
 	// User is logged in
 	if (userStore.isLogin) {
 		// If the visited route is in the white list, jump to the home page
-		if (whitePathList.includes(to.path)) {
+		// A return from the N2O admin always re-checks the server session on
+		// the login page, so a locally cached token cannot loop the redirect.
+		if (to.path === '/login' && to.query.return_to) {
+			next()
+		} else if (whitePathList.includes(to.path)) {
 			next('/')
 		} else {
 			next()

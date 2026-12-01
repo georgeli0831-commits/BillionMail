@@ -3,13 +3,16 @@ package rbac
 import (
 	"billionmail-core/api/rbac/v1"
 	"billionmail-core/internal/consts"
+	"billionmail-core/internal/service/okwhip/workspace"
 	"billionmail-core/internal/service/public"
 	service "billionmail-core/internal/service/rbac"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/gogf/gf/util/gconv"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
+	"net/http"
 	"time"
 )
 
@@ -91,14 +94,21 @@ func (c *ControllerV1) Login(ctx context.Context, req *v1.LoginReq) (res *v1.Log
 		err = nil
 		return
 	}
+	if workspace.Enabled() {
+		if err := workspace.Begin(g.RequestFromCtx(ctx), session); err != nil {
+			res.SetError(gerror.New("Failed to start session"))
+			return res, nil
+		}
+	}
 	FillLoginRes(res, session)
 
 	loginSuccessFlag = true
 
+	// The log records who signed in, never the issued tokens.
 	_ = public.WriteLog(ctx, public.LogParams{
 		Type: consts.LOGTYPE.Login,
 		Log:  "The user:" + req.Username + " login was successful",
-		Data: res.Data,
+		Data: g.Map{"account_id": session.Account.AccountId, "method": "password", "success": true},
 	})
 	return
 }
@@ -136,8 +146,12 @@ func (c *ControllerV1) Logout(ctx context.Context, req *v1.LogoutReq) (res *v1.L
 		return
 	}
 
-	// Destroy the session
-	_ = g.RequestFromCtx(ctx).Session.RemoveAll()
+	// Revoke the stored session tokens, destroy the session and clear the
+	// shared workspace cookie.
+	if err = workspace.End(g.RequestFromCtx(ctx)); err != nil {
+		err = fmt.Errorf("Logout failed: session could not be revoked")
+		return
+	}
 
 	// reset the safe path pass
 	_ = g.RequestFromCtx(ctx).Session.Set("safe_path_pass", true)
@@ -160,6 +174,13 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 		return
 	}
 
+	// A workspace refresh token is consumed once and stays bound to its session.
+	guard, guardErr := workspace.BeginRefresh(ctx, claims)
+	if guardErr != nil {
+		refreshRefused(ctx, res, guardErr)
+		return
+	}
+
 	// Generate new JWT token
 	token, _, err := service.JWT().GenerateToken(claims.AccountId, claims.Username, []string{})
 	if err != nil {
@@ -171,6 +192,11 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 	refreshToken, err := service.JWT().GenerateRefreshToken(claims.AccountId, claims.Username)
 	if err != nil {
 		res.SetError(gerror.New("Failed to generate refresh token"))
+		return
+	}
+
+	if finishErr := guard.Finish(g.RequestFromCtx(ctx), token, refreshToken); finishErr != nil {
+		refreshRefused(ctx, res, finishErr)
 		return
 	}
 
@@ -244,3 +270,14 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 //
 //	return
 //}
+
+// refreshRefused answers a refused workspace refresh: storage failure is a
+// 503 (the undelivered pair was already revoked), anything else is invalid.
+func refreshRefused(ctx context.Context, res *v1.RefreshTokenRes, cause error) {
+	if errors.Is(cause, workspace.ErrUnavailable) {
+		g.RequestFromCtx(ctx).Response.WriteHeader(http.StatusServiceUnavailable)
+		res.Success, res.Code, res.Msg = false, http.StatusServiceUnavailable, "Session storage unavailable, please retry"
+		return
+	}
+	res.SetError(gerror.New("Invalid or expired refresh token"))
+}

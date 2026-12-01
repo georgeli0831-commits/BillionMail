@@ -5,7 +5,7 @@ import { createPinia, defineStore } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { moduleAt } from './local-ai-fixtures.mjs'
 
-async function session(logoutApi = async () => {}) {
+async function session(logoutApi = async () => {}, workspaceLogout = async () => 'disabled') {
 	const storage = new Map([
 		[
 			'UserStore',
@@ -30,6 +30,7 @@ async function session(logoutApi = async () => {}) {
 	)
 	createApp({}).use(pinia)
 	const navigations = []
+	const errors = []
 	let confirmation, store
 	const router = {
 		push: path => {
@@ -43,13 +44,15 @@ async function session(logoutApi = async () => {}) {
 			confirm: options => {
 				confirmation = options
 			},
+			Message: { error: message => errors.push(message) },
 		},
 		'@/api/modules/user': { logout: logoutApi },
+		'@/api/modules/okwhip-auth': { logoutWorkspaceSession: workspaceLogout },
 		'@/i18n': { default: { global: { t: value => value } } },
 		'@/router': { default: router },
 	})
 	store = source.default(pinia)
-	return { store, router, navigations, storage, confirm: () => confirmation.onConfirm() }
+	return { store, router, navigations, storage, errors, confirm: () => confirmation.onConfirm() }
 }
 
 async function client(user) {
@@ -158,4 +161,44 @@ test('successful explicit logout still calls the server once and resolves confir
 	assert.equal(calls, 1)
 	assert.equal(Boolean(user.store.isLogin), false)
 	assert.deepEqual(user.navigations, [{ path: '/login', loggedIn: false }])
+})
+
+test('workspace logout ok clears the store without the Bearer-dependent legacy logout', async () => {
+	let legacy = 0,
+		workspace = 0
+	const user = await session(
+		async () => {
+			legacy++
+		},
+		async () => {
+			workspace++
+			return 'ok'
+		}
+	)
+	user.store.logout()
+	await user.confirm()
+	assert.equal(workspace, 1)
+	assert.equal(legacy, 0)
+	assert.equal(Boolean(user.store.isLogin), false)
+	assert.deepEqual(user.navigations, [{ path: '/login', loggedIn: false }])
+	assert.deepEqual(user.errors, [])
+	await nextTick()
+	assert.equal(JSON.parse(user.storage.get('UserStore')).login.token, '')
+})
+
+test('workspace logout failure keeps the session, reports it and does not navigate', async () => {
+	let legacy = 0
+	const user = await session(
+		async () => {
+			legacy++
+		},
+		async () => 'failed'
+	)
+	user.store.logout()
+	await assert.doesNotReject(user.confirm())
+	assert.equal(legacy, 0)
+	assert.equal(user.store.login.token, 'synthetic-stale-token')
+	assert.equal(Boolean(user.store.isLogin), true)
+	assert.deepEqual(user.navigations, [])
+	assert.deepEqual(user.errors, ['user.logout.failed'])
 })
