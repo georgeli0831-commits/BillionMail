@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"time"
 
+	"billionmail-core/internal/service/okwhip/authz"
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
@@ -73,13 +74,19 @@ func TokenActorCheck(origin Origin) func(tx gdb.TX, actor int64) error {
 		if err := liveAdminTx(tx, actor); err != nil {
 			return err
 		}
-		n, err := tx.GetValue(`SELECT count(*) FROM (SELECT 1 FROM okwhip_agent_tokens WHERE id=? AND client_id=? AND revoked_at=0 AND expires_at>? FOR SHARE) live`,
+		subject, err := tx.GetOne(`SELECT account_id FROM okwhip_agent_tokens WHERE id=? AND client_id=? AND revoked_at=0 AND expires_at>? FOR SHARE`,
 			origin.TokenID, origin.ClientID, time.Now().Unix())
 		if err != nil {
 			return err
 		}
-		if n.Int() == 0 {
+		if subject.IsEmpty() {
 			return ErrActor
+		}
+		if err := authz.LockActiveAgentTx(tx, subject["account_id"].Int64()); err != nil {
+			if errors.Is(err, authz.ErrActionDenied) {
+				return ErrActor
+			}
+			return err
 		}
 		return nil
 	}

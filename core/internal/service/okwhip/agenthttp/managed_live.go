@@ -47,7 +47,7 @@ func managedLiveTx(tx gdb.TX, p authz.Principal, action authz.Action) error {
 	if live.Int() == 0 {
 		return authz.ErrActionDenied
 	}
-	return nil
+	return authz.LockActiveAgentTx(tx, p.AccountID)
 }
 
 // finishCall records the call's completion in the business transaction,
