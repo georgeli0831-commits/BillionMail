@@ -181,7 +181,7 @@
 </template>
 
 <script lang="ts" setup>
-import { useMessage } from 'naive-ui'
+import { Message as message } from '@/utils'
 import {
 	autoCleanAudit,
 	cancelAuditRun,
@@ -224,7 +224,6 @@ import { getStrategy } from '@/api/modules/sourcing'
 import { FILTER_COMPANY_TYPES } from '@/types/sourcing-schema'
 import { companyTypeOptions } from '../sourcing/state'
 
-const message = useMessage()
 const overview = ref<AuditOverview | null>(null)
 const failed = ref('')
 const mode = ref<'full' | 'filtered'>('full')
