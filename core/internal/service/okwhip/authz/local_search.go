@@ -37,6 +37,12 @@ func ValidAgentScopeProfile(client string, scopes []string) bool {
 	if IsCustomerAuditClient(client) || UsesCustomerAuditScopes(scopes) {
 		return ValidCustomerAuditProfile(client, scopes)
 	}
+	if IsAcquisitionClient(client) {
+		return ValidAcquisitionProfile(client, scopes)
+	}
+	if IsImportClient(client) {
+		return ValidImportProfile(client, scopes)
+	}
 	if len(scopes) == 0 {
 		return false
 	}

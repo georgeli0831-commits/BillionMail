@@ -8,7 +8,7 @@ export interface SSHProfile {
   host: string;
   port: number;
   user: 'okwhip-mcp';
-  client_id: 'claude-remote' | 'codex-remote' | 'claude-drafts' | 'codex-drafts' | 'claude-audit' | 'codex-audit';
+  client_id: 'claude-remote' | 'codex-remote' | 'claude-drafts' | 'codex-drafts' | 'claude-audit' | 'codex-audit' | 'claude-acquire' | 'codex-acquire' | 'claude-import' | 'codex-import';
   identity_file: string;
   known_hosts_file: string;
 }
@@ -52,7 +52,7 @@ export function sshProfile(value: unknown): SSHProfile {
     host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) && !/^[0-9.]+$/.test(host);
   if (value.version !== 1 || typeof host !== 'string' || (isIP(host) !== 4 && !hostname) ||
     typeof value.port !== 'number' || !Number.isInteger(value.port) || value.port < 1 || value.port > 65535 || value.user !== 'okwhip-mcp' ||
-    !['claude-remote', 'codex-remote', 'claude-drafts', 'codex-drafts', 'claude-audit', 'codex-audit'].includes(value.client_id as string) ||
+    !['claude-remote', 'codex-remote', 'claude-drafts', 'codex-drafts', 'claude-audit', 'codex-audit', 'claude-acquire', 'codex-acquire', 'claude-import', 'codex-import'].includes(value.client_id as string) ||
     !canonicalPath(value.identity_file) || !canonicalPath(value.known_hosts_file) || value.identity_file === value.known_hosts_file) {
     throw new Error('SSH bridge profile refused.');
   }

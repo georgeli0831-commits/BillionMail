@@ -13,8 +13,13 @@ func TestMCPRunsAreBoundCappedAndRevocableInsideTheTransaction(t *testing.T) {
 	s, db := fixture(t)
 	seed(t, db)
 	ctx := context.Background()
-	exec(t, db, `CREATE TABLE okwhip_agent_tokens(id BIGINT PRIMARY KEY, client_id TEXT NOT NULL, revoked_at BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL)`)
-	exec(t, db, `INSERT INTO okwhip_agent_tokens VALUES(7,'codex-audit',0,4102444800)`)
+	// Production-managed tokens belong to their own agent account, while
+	// account 1 remains the issuing administrator.
+	exec(t, db, `INSERT INTO account VALUES(3,1)`)
+	exec(t, db, `INSERT INTO role VALUES(3,'agent',1)`)
+	exec(t, db, `INSERT INTO account_role VALUES(3,3)`)
+	exec(t, db, `CREATE TABLE okwhip_agent_tokens(id BIGINT PRIMARY KEY, account_id BIGINT NOT NULL, client_id TEXT NOT NULL, revoked_at BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL)`)
+	exec(t, db, `INSERT INTO okwhip_agent_tokens VALUES(7,3,'codex-audit',0,4102444800)`)
 	origin := Origin{ClientID: "codex-audit", TokenID: 7}
 	s.ActorCheck = TokenActorCheck(origin)
 
@@ -47,5 +52,42 @@ func TestMCPRunsAreBoundCappedAndRevocableInsideTheTransaction(t *testing.T) {
 	}
 	if n, _ := db.GetValue(ctx, `SELECT count(*) FROM okwhip_customer_audit_runs WHERE origin_token=7`); n.Int() != 1 {
 		t.Fatal("an oversized run was committed")
+	}
+}
+
+func TestMCPAuditSubjectDisableAndAgentRemovalRefuseTheWrite(t *testing.T) {
+	for _, change := range []string{"disable", "remove_agent"} {
+		t.Run(change, func(t *testing.T) {
+			s, db := fixture(t)
+			seed(t, db)
+			ctx := context.Background()
+			exec(t, db, `INSERT INTO account VALUES(3,1)`)
+			exec(t, db, `INSERT INTO role VALUES(3,'agent',1)`)
+			exec(t, db, `INSERT INTO account_role VALUES(3,3)`)
+			exec(t, db, `CREATE TABLE okwhip_agent_tokens(id BIGINT PRIMARY KEY, account_id BIGINT NOT NULL, client_id TEXT NOT NULL, revoked_at BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL)`)
+			exec(t, db, `INSERT INTO okwhip_agent_tokens VALUES(7,3,'codex-audit',0,4102444800)`)
+			origin := Origin{ClientID: "codex-audit", TokenID: 7}
+			s.ActorCheck = TokenActorCheck(origin)
+			run, err := s.CreateRunFor(ctx, 1, Scope{Kinds: []string{KindContact}, GroupID: 1}, "mcp-subject-boundary-0001", origin)
+			if err != nil {
+				t.Fatal("valid managed subject cannot create run", err)
+			}
+			before, err := db.GetValue(ctx, `SELECT processed FROM okwhip_customer_audit_runs WHERE id=?`, run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "disable" {
+				exec(t, db, `UPDATE account SET status=0 WHERE account_id=3`)
+			} else {
+				exec(t, db, `DELETE FROM account_role WHERE account_id=3 AND role_id=3`)
+			}
+			if _, err := s.Step(ctx, 1, run.ID); !errors.Is(err, ErrActor) {
+				t.Fatal("changed managed subject advanced the audit", err)
+			}
+			after, err := db.GetValue(ctx, `SELECT processed FROM okwhip_customer_audit_runs WHERE id=?`, run.ID)
+			if err != nil || after.Int() != before.Int() {
+				t.Fatal("refused subject changed persisted progress", err)
+			}
+		})
 	}
 }

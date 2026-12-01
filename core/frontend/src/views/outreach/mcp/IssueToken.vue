@@ -41,7 +41,11 @@
 							? 'outreach.mcp.draftPresetHelp'
 							: auditClient(form.client_id)
 								? 'outreach.mcp.auditPresetHelp'
-								: 'outreach.mcp.remotePresetHelp'
+								: acquireClient(form.client_id)
+									? 'outreach.mcp.acquirePresetHelp'
+									: importClient(form.client_id)
+										? 'outreach.mcp.importPresetHelp'
+										: 'outreach.mcp.remotePresetHelp'
 					)
 				}}
 			</n-alert>
@@ -109,6 +113,8 @@ import {
 	isRemoteProfile,
 	draftClient,
 	auditClient,
+	acquireClient,
+	importClient,
 	AUDIT_READ_SCOPES,
 	DRAFT_VALID_DAYS,
 	REMOTE_VALID_DAYS,
@@ -154,8 +160,10 @@ const clientOptions = computed(() =>
 		label: t(`outreach.mcp.clients.${client}`),
 	}))
 )
-// Draft and customer audit clients are both fixed to one day (DRAFT_VALID_DAYS === AUDIT_VALID_DAYS).
-const oneDayClient = (client: string) => draftClient(client) || auditClient(client)
+// Draft, customer audit and acquisition clients are all fixed to one day
+// (DRAFT_VALID_DAYS === AUDIT_VALID_DAYS === ACQUIRE_VALID_DAYS === IMPORT_VALID_DAYS).
+const oneDayClient = (client: string) =>
+	draftClient(client) || auditClient(client) || acquireClient(client) || importClient(client)
 watch(
 	() => form.client_id,
 	client => {

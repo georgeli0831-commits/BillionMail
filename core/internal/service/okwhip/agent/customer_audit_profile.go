@@ -1,6 +1,10 @@
 package agent
 
-import "billionmail-core/internal/service/okwhip/authz"
+import (
+	"strings"
+
+	"billionmail-core/internal/service/okwhip/authz"
+)
 
 // Okwhip modification, 2026-12-01: customer audit MCP profile. A separate
 // opt-in purpose like the draft clients: owner-issued, read-only audit scopes
@@ -12,15 +16,25 @@ func CustomerAuditTokenAllowed(client string, scopes []string, createdAt, expire
 	return authz.CustomerAuditMCPAvailable() && authz.ValidCustomerAuditProfile(client, scopes) && createdAt > 0 && expiresAt > createdAt && expiresAt-createdAt <= CustomerAuditLifetime
 }
 
-// managementProfile names the opt-in purposes that are currently offered.
-func managementProfile(drafts, audit bool) string {
-	switch {
-	case drafts && audit:
-		return RemoteProfile + "-with-drafts-and-customer-audit"
-	case drafts:
-		return DraftRemoteProfile
-	case audit:
-		return RemoteProfile + "-with-customer-audit"
+// managementProfile names the opt-in purposes that are currently offered,
+// in a fixed order: drafts, customer-audit, acquisition, import. The existing names
+// are unchanged.
+func managementProfile(drafts, audit, acquire, imports bool) string {
+	parts := []string{}
+	if drafts {
+		parts = append(parts, "drafts")
 	}
-	return RemoteProfile
+	if audit {
+		parts = append(parts, "customer-audit")
+	}
+	if acquire {
+		parts = append(parts, "acquisition")
+	}
+	if imports {
+		parts = append(parts, "import")
+	}
+	if len(parts) == 0 {
+		return RemoteProfile
+	}
+	return RemoteProfile + "-with-" + strings.Join(parts, "-and-")
 }

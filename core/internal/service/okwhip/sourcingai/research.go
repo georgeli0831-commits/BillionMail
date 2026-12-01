@@ -53,8 +53,16 @@ func sourceURLs(j job, company sourcing.Company) []string {
 		return []string{}
 	}
 	base := "https://" + company.Domain
-	return []string{base + "/", base + "/contact", base + "/about"}
+	urls := []string{}
+	for _, path := range DefaultResearchPaths {
+		urls = append(urls, base+path)
+	}
+	return urls
 }
+
+// DefaultResearchPaths are fetched for a company without explicit URLs.
+var DefaultResearchPaths = []string{"/", "/contact", "/about"}
+
 func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnapshot) (CompanyResult, error) {
 	result := CompanyResult{CompanyID: snapshot.ID, CompanyVersion: snapshot.Version, ResultVersion: snapshot.Version, Name: snapshot.Name, Status: "success", Findings: []Finding{}, FilterResult: unknownFilters()}
 	detail, err := sourcing.NewStore(s.DB).GetCompany(ctx, snapshot.ID)

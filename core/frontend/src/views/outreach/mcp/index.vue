@@ -20,16 +20,21 @@
 				<p class="mt-8px mb-0">
 					{{
 						t(
-							data?.profile === DRAFT_REMOTE_PROFILE
-								? 'outreach.mcp.draftManagementHelp'
-								: data?.profile === AUDIT_REMOTE_PROFILE ||
-									  data?.profile === DRAFT_AUDIT_REMOTE_PROFILE
-									? 'outreach.mcp.auditManagementHelp'
+							profileHasAudit(data?.profile)
+								? 'outreach.mcp.auditManagementHelp'
+								: profileHasDrafts(data?.profile)
+									? 'outreach.mcp.draftManagementHelp'
 								: remotePreset
 									? 'outreach.mcp.remotePresetHelp'
 									: 'outreach.mcp.limitations'
 						)
 					}}
+				</p>
+				<p v-if="profileHasAcquisition(data?.profile)" class="mt-8px mb-0">
+					{{ t('outreach.mcp.acquisitionManagementHelp') }}
+				</p>
+				<p v-if="profileHasImport(data?.profile)" class="mt-8px mb-0">
+					{{ t('outreach.mcp.importManagementHelp') }}
 				</p>
 				<p class="mt-8px mb-0">{{ t('outreach.mcp.historyOnly') }}</p>
 			</n-alert>
@@ -98,9 +103,10 @@ import {
 	validClientList,
 	MCP_CLIENT_IDS,
 	isRemoteProfile,
-	DRAFT_REMOTE_PROFILE,
-	AUDIT_REMOTE_PROFILE,
-	DRAFT_AUDIT_REMOTE_PROFILE,
+	profileHasAcquisition,
+	profileHasImport,
+	profileHasAudit,
+	profileHasDrafts,
 	legacySearchCollision,
 	type ClientList,
 	type TokenMetadata,
