@@ -53,3 +53,17 @@ The prompt now asks the model to omit unavailable fields or emit entirely empty 
 Offline regression mixes a valid source-quoted fact with untrusted unknown extras and verifies their removal. It also verifies unsupported/duplicate/oversized fields and unknown contact labels still fail, and that false sources, fact values and quotations remain rejected. The isolated PG regression verifies one model call and one existing page fetch, known usage, only the valid new evidence, no guessed contact, no approval, preserved known classification, and no discarded unknown payload in results, runs or evidence. Whole `sourcingai` PG regression is run under the shared fixture lease.
 
 This local fix makes no production or paid request. Normal review/build/deployment and one explicit live-company acceptance remain separate steps.
+
+## Preserve independently valid findings with explicit partial results
+
+A later controlled single-company diagnostic returned `FACT_VALUE_NOT_VERBATIM`. The old validator rejected the complete reply as soon as any item failed. Without retaining that reply, no claim is made about which other items in that live reply were valid or about earlier batch failures.
+
+The validator now performs all global JSON, field, uniqueness, bounds, label and contact-fact checks first. Those failures still reject the complete reply. It then applies the same source, quote, literal fact, classification and contact predicates independently. Only three item-level reasons may be isolated: `FACT_VALUE_NOT_VERBATIM`, `QUOTE_NOT_VERBATIM` and `SOURCE_URL_NOT_SEEN`. A rejected item is discarded whole; it is never reclassified as inference, guessed, fetched or written as evidence/contact data.
+
+If at least one strictly valid non-unknown finding remains, it can be applied through the existing transaction and authorization guards. A deduplicated, bounded `output_warnings` array stores only a closed field name and closed reason code, never the rejected value, quote or URL. The company and run are marked partial with `MODEL_OUTPUT_PARTIAL`; unrelated stronger errors retain their own code. If all items fail, the result remains `ErrInvalid`/`MODEL_OUTPUT_INVALID` and no finding is exposed. An empty or all-unknown model reply is not business success: the company stays unknown and the run becomes partial with `MODEL_NO_USABLE_FINDINGS`.
+
+The prompt now explicitly asks for inference when industry/products are summaries; fact values must still be a continuous quote substring. Code does not downgrade a bad fact. Timeout, output cap, thinking controls, budget settlement, source list, fetch policy and retry behavior are unchanged.
+
+Offline tests cover mixed valid/rejected findings, full rejection by global guards, closed warnings, invalid contacts and all-invalid responses. An isolated PG case verifies one model call/page fetch, known usage, persisted partial status/warnings, only the valid product evidence, no discarded payload, no contacts/approval and no retry. Empty/all-unknown cases verify honest unknown/partial status. The entire sourcingai PG package passes under the shared lease (8.503 seconds). Fourteen UI tests, targeted ESLint and strict TypeScript checks pass; UI distinguishes retained partial results, fully rejected output and no usable conclusions.
+
+This is a local source fix awaiting independent review, normal build/deployment and a controlled live acceptance. No extra provider request was made by this implementation task.

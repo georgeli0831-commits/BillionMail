@@ -90,6 +90,7 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 	}
 	seen := map[string]bool{}
 	failures := 0
+	modelAnswered, usableOutput := false, false
 	for _, raw := range urls {
 		current, stop, err := s.refreshEvaluation(ctx, j, detail, &result)
 		if err != nil || stop {
@@ -124,6 +125,7 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 			}
 			failures++
 			result.ErrorCode = safeCode(err)
+			result.OutputErrorReason = ""
 			continue
 		}
 		current, stop, err = s.refreshEvaluation(ctx, j, detail, &result)
@@ -161,14 +163,21 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 		if callErr != nil {
 			return result, callErr
 		}
-		findings, err := validateOutputForTarget(response.Content, promptPages, j.Input.TargetChannel, detail.Company.Domain)
+		modelAnswered = true
+		validated, err := validateOutputDetailedForTarget(response.Content, promptPages, j.Input.TargetChannel, detail.Company.Domain)
+		result.OutputWarnings = mergeOutputWarnings(result.OutputWarnings, validated.Warnings)
 		if err != nil {
 			return result, err
 		}
-		for index, finding := range findings {
+		if len(result.OutputWarnings) > 0 && (result.ErrorCode == "" || result.ErrorCode == modelOutputPartial) {
+			result.ErrorCode = modelOutputPartial
+			result.OutputErrorReason = result.OutputWarnings[0].Reason
+		}
+		for index, finding := range validated.Findings {
 			critical := sourcing.HasExplicitMisuseEvidence([]sourcing.Evidence{{EvidenceInput: sourcing.EvidenceInput{Field: finding.Field, Value: finding.Value, Label: finding.Label}}})
 			identityReview := finding.Field == "entity_role" && (finding.Value == "forwarder" || finding.Value == "broker")
 			if finding.Label != "unknown" && filledForTarget(detail, finding.Field, j.Input.TargetChannel) && !critical && !identityReview {
+				usableOutput = true
 				continue
 			}
 			updated, applied, err := s.addFinding(ctx, j, detail, finding, result.PagesUsed*10+index)
@@ -178,12 +187,14 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 			detail = updated
 			result.ResultVersion = detail.Company.Version
 			result.Findings = mergeFinding(result.Findings, applied)
+			usableOutput = usableOutput || applied.Label != "unknown"
 			if stop, err := updateEvaluation(detail, j, &result); err != nil || stop {
 				return result, err
 			}
 			if applied.Field == "entity_role" && (applied.Value == "forwarder" || applied.Value == "broker") {
 				result.Status = "unknown"
 				result.ErrorCode = "IDENTITY_REVIEW_REQUIRED"
+				result.OutputErrorReason = ""
 				return result, nil
 			}
 		}
@@ -199,6 +210,20 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 	}
 	if failures > 0 && len(result.Findings) == 0 {
 		result.Status = "partial"
+	}
+	if len(result.OutputWarnings) > 0 && !usableOutput {
+		result.Findings = nil
+		return result, invalidOutput(result.OutputWarnings[0].Reason)
+	}
+	if len(result.OutputWarnings) > 0 && result.Status != "filtered_out" && !result.Screening.Excluded {
+		result.Status = "partial"
+		if result.ErrorCode == "" || result.ErrorCode == modelOutputPartial {
+			result.ErrorCode = modelOutputPartial
+			result.OutputErrorReason = result.OutputWarnings[0].Reason
+		}
+	} else if modelAnswered && !usableOutput {
+		result.Status = "unknown"
+		result.ErrorCode = modelNoUsableFindings
 	}
 	return result, nil
 }

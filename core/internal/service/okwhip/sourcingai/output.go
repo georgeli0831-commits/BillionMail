@@ -28,100 +28,130 @@ func validateOutput(raw string, pages []sourcingweb.Page) ([]Finding, error) {
 }
 
 func validateOutputForTarget(raw string, pages []sourcingweb.Page, target, domain string) ([]Finding, error) {
+	validated, err := validateOutputDetailedForTarget(raw, pages, target, domain)
+	return validated.Findings, err
+}
+
+func validateOutputDetailedForTarget(raw string, pages []sourcingweb.Page, target, domain string) (validatedOutput, error) {
 	var output modelOutput
 	if len(raw) > 64<<10 {
-		return nil, invalidOutput(OutputSize)
+		return validatedOutput{}, invalidOutput(OutputSize)
 	}
 	if strictjson.DecodeNested([]byte(raw), &output) != nil {
-		return nil, invalidOutput(diagnoseOutputJSON([]byte(raw)))
+		return validatedOutput{}, invalidOutput(diagnoseOutputJSON([]byte(raw)))
 	}
 	if len(output.Findings) > 8 {
-		return nil, invalidOutput(OutputFindingLimit)
+		return validatedOutput{}, invalidOutput(OutputFindingLimit)
 	}
 	sources := map[string]sourcingweb.Page{}
 	for _, page := range pages {
 		sources[page.SourceURL] = page
 	}
-	findings := []Finding{}
 	seen := map[string]bool{}
 	allowed := []string{"company_type", "entity_role", "industry", "products", "email", "food_fit_reason", "purchase_signal_reason"}
 	if target == targetWhatsApp {
 		allowed = append(allowed, "phone", "whatsapp_url")
 	}
+	// Reject structural violations for the entire response before considering
+	// any per-item semantic warning. No finding is applied during validation.
 	for _, item := range output.Findings {
 		if !includes(allowed, item.Field) {
-			return nil, invalidOutput(OutputField)
+			return validatedOutput{}, invalidOutput(OutputField)
 		}
 		if seen[item.Field] {
-			return nil, invalidOutput(OutputDuplicateField)
+			return validatedOutput{}, invalidOutput(OutputDuplicateField)
 		}
 		if !bounded(item.Value, 0, 1000) {
-			return nil, invalidOutput(OutputValueBounds)
+			return validatedOutput{}, invalidOutput(OutputValueBounds)
 		}
 		if !bounded(item.Quote, 0, 1000) {
-			return nil, invalidOutput(OutputQuoteBounds)
+			return validatedOutput{}, invalidOutput(OutputQuoteBounds)
 		}
 		if !includes([]string{"fact", "inference", "unknown"}, item.Label) {
-			return nil, invalidOutput(OutputLabel)
+			return validatedOutput{}, invalidOutput(OutputLabel)
+		}
+		if (item.Field == "phone" || item.Field == "whatsapp_url") && item.Label != "fact" {
+			return validatedOutput{}, invalidOutput(OutputContactLabel)
 		}
 		seen[item.Field] = true
-		contact := item.Field == "phone" || item.Field == "whatsapp_url"
-		if contact && item.Label != "fact" {
-			return nil, invalidOutput(OutputContactLabel)
-		}
+	}
+	result := validatedOutput{Findings: []Finding{}, Warnings: []OutputWarning{}}
+	usable := 0
+	var firstRejected error
+	for _, item := range output.Findings {
 		if item.Label == "unknown" {
-			// Unknown carries no evidence. Discard model-supplied placeholders,
-			// quotes and URLs instead of losing unrelated, strictly valid facts.
-			findings = append(findings, Finding{Field: item.Field, Label: "unknown", BasisEvidenceIDs: []int64{}})
+			result.Findings = append(result.Findings, Finding{Field: item.Field, Label: "unknown", BasisEvidenceIDs: []int64{}})
 			continue
 		}
-		finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
-		page, ok := sources[item.SourceURL]
-		if !ok {
-			return nil, invalidOutput(OutputSource)
-		}
-		if item.Quote == "" {
-			return nil, invalidOutput(OutputQuoteEmpty)
-		}
-		if item.Value == "" {
-			return nil, invalidOutput(OutputValueEmpty)
-		}
-		if !strings.Contains(page.Text, item.Quote) {
-			return nil, invalidOutput(OutputQuoteNotVerbatim)
-		}
-		finding.RetrievedAt = page.RetrievedAt
-		if contact {
-			if !strings.Contains(item.Quote, item.Value) {
-				return nil, invalidOutput(OutputContactQuote)
+		finding, err := validateFindingSemantics(item, sources, domain)
+		if err != nil {
+			reason := outputErrorReason(err)
+			if !separableOutputError(reason) {
+				return validatedOutput{}, err
 			}
-			if !contactCompanySite(item.SourceURL, domain) {
-				return nil, invalidOutput(OutputContactSource)
+			result.Warnings = mergeOutputWarnings(result.Warnings, []OutputWarning{{Field: OutputWarningField(item.Field), Reason: reason}})
+			if firstRejected == nil {
+				firstRejected = err
 			}
-			if page.RetrievedAt <= 0 || page.RetrievedAt > time.Now().Add(5*time.Minute).Unix() {
-				return nil, invalidOutput(OutputContactTime)
-			}
-			if !validContactValue(item.Field, item.Value) {
-				return nil, invalidOutput(OutputContactValue)
-			}
+			continue
 		}
-		if item.Label == "fact" && !strings.Contains(strings.ToLower(item.Quote), strings.ToLower(item.Value)) {
-			return nil, invalidOutput(OutputFactNotVerbatim)
-		}
-		if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
-			return nil, invalidOutput(OutputInferenceLabel)
-		}
-		if item.Field == "company_type" && !includes(companyTypeValues, item.Value) {
-			return nil, invalidOutput(OutputCompanyType)
-		}
-		if item.Field == "entity_role" && !includes(entityRoleValues, item.Value) {
-			return nil, invalidOutput(OutputEntityRole)
-		}
-		if item.Field == "email" && item.Label != "fact" {
-			return nil, invalidOutput(OutputEmailLabel)
-		}
-		findings = append(findings, finding)
+		result.Findings = append(result.Findings, finding)
+		usable++
 	}
-	return findings, nil
+	if firstRejected != nil && usable == 0 {
+		result.Findings = nil
+		return result, firstRejected
+	}
+	return result, nil
+}
+
+func validateFindingSemantics(item modelFinding, sources map[string]sourcingweb.Page, domain string) (Finding, error) {
+	finding := Finding{Field: item.Field, Value: item.Value, Label: item.Label, Quote: item.Quote, SourceURL: item.SourceURL, BasisEvidenceIDs: []int64{}}
+	contact := item.Field == "phone" || item.Field == "whatsapp_url"
+	page, ok := sources[item.SourceURL]
+	if !ok {
+		return Finding{}, invalidOutput(OutputSource)
+	}
+	if item.Quote == "" {
+		return Finding{}, invalidOutput(OutputQuoteEmpty)
+	}
+	if item.Value == "" {
+		return Finding{}, invalidOutput(OutputValueEmpty)
+	}
+	if !strings.Contains(page.Text, item.Quote) {
+		return Finding{}, invalidOutput(OutputQuoteNotVerbatim)
+	}
+	finding.RetrievedAt = page.RetrievedAt
+	if contact {
+		if !strings.Contains(item.Quote, item.Value) {
+			return Finding{}, invalidOutput(OutputContactQuote)
+		}
+		if !contactCompanySite(item.SourceURL, domain) {
+			return Finding{}, invalidOutput(OutputContactSource)
+		}
+		if page.RetrievedAt <= 0 || page.RetrievedAt > time.Now().Add(5*time.Minute).Unix() {
+			return Finding{}, invalidOutput(OutputContactTime)
+		}
+		if !validContactValue(item.Field, item.Value) {
+			return Finding{}, invalidOutput(OutputContactValue)
+		}
+	}
+	if item.Label == "fact" && !strings.Contains(strings.ToLower(item.Quote), strings.ToLower(item.Value)) {
+		return Finding{}, invalidOutput(OutputFactNotVerbatim)
+	}
+	if includes([]string{"company_type", "entity_role", "food_fit_reason", "purchase_signal_reason"}, item.Field) && item.Label != "inference" {
+		return Finding{}, invalidOutput(OutputInferenceLabel)
+	}
+	if item.Field == "company_type" && !includes(companyTypeValues, item.Value) {
+		return Finding{}, invalidOutput(OutputCompanyType)
+	}
+	if item.Field == "entity_role" && !includes(entityRoleValues, item.Value) {
+		return Finding{}, invalidOutput(OutputEntityRole)
+	}
+	if item.Field == "email" && item.Label != "fact" {
+		return Finding{}, invalidOutput(OutputEmailLabel)
+	}
+	return finding, nil
 }
 
 func companySite(raw, domain string) bool {
