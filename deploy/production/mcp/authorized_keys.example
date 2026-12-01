@@ -1,0 +1,6 @@
+# /var/lib/okwhip-mcp/.ssh/authorized_keys (root:root 0644; .ssh and home root:root 0755).
+# One line per desktop client. The command fixes the client; the key decides it.
+# The public keys below are placeholders: each desktop generates its own key pair
+# and only the public half is placed here by root.
+restrict,command="/usr/local/libexec/okwhip-mcp-relay claude-remote" ssh-ed25519 AAAA...claude-remote-public-key claude-remote
+restrict,command="/usr/local/libexec/okwhip-mcp-relay codex-remote" ssh-ed25519 AAAA...codex-remote-public-key codex-remote

@@ -1,0 +1,171 @@
+#!/usr/bin/python3 -I
+"""okwhip remote read-only MCP relay (SSH forced command), contract v1.
+
+Installed as /usr/local/libexec/okwhip-mcp-relay, owned by root, mode 0755.
+Each authorized_keys line fixes the client:
+  restrict,command="/usr/local/libexec/okwhip-mcp-relay claude-remote" ssh-ed25519 ...
+The SSH client must send exactly the marker command okwhip-mcp-v1.
+
+stdin: one strict JSON envelope (at most 80 KiB)
+  {"version":1,"operation":"catalog","authorization":"Bearer bmcp_..."}
+  {"version":1,"operation":"call","authorization":"Bearer bmcp_...","tool":"...","arguments":{...}}
+stdout (exit 0, any HTTP status): {"version":1,"status":<int>,"body":<Go JSON>}
+Any local failure: nothing on stdout, one fixed line on stderr, exit 64
+(invalid request) or 69 (unavailable). No retry, no redirect, 8 s total.
+
+The relay builds method, path, Host and every header itself. The caller can
+choose only the bearer token, the tool name and the tool arguments; the client
+identity comes from argv, never from the request.
+Okwhip modification, 2026-12-01.
+"""
+import http.client
+import json
+import re
+import signal
+import socket
+import sys
+
+SOCKET = "/run/okwhip-mcp/agent.sock"
+MARKER = "okwhip-mcp-v1"
+CLIENTS = ("claude-remote", "codex-remote")
+INPUT_LIMIT = 80 * 1024
+ARGUMENTS_LIMIT = 64 * 1024
+RESPONSE_LIMIT = 16 * 1024 * 1024
+DEADLINE = 8
+PATHS = {"catalog": ("GET", "/api/okwhip/agent/v1/catalog"), "call": ("POST", "/api/okwhip/agent/v1/call")}
+TOKEN = re.compile(r"Bearer bmcp_[A-Za-z0-9_-]{43}")
+TOOL = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+class Refused(Exception):
+    code = 64
+    message = "okwhip MCP relay: request refused."
+
+
+class Unavailable(Exception):
+    code = 69
+    message = "okwhip MCP relay: backend unavailable."
+
+
+def _pairs(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise Refused()
+        result[key] = value
+    return result
+
+
+def _constant(_):
+    raise Refused()
+
+
+def strict_json(raw, error):
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_constant)
+    except (UnicodeDecodeError, ValueError, RecursionError, Refused):
+        raise error()
+
+
+def envelope(raw):
+    if len(raw) > INPUT_LIMIT:
+        raise Refused()
+    data = strict_json(raw, Refused)
+    if type(data) is not dict or data.get("version") != 1 or type(data.get("version")) is not int:
+        raise Refused()
+    operation = data.get("operation")
+    if type(operation) is not str:
+        raise Refused()
+    keys = {"version", "operation", "authorization"} | ({"tool", "arguments"} if operation == "call" else set())
+    if operation not in PATHS or set(data) != keys:
+        raise Refused()
+    if type(data["authorization"]) is not str or not TOKEN.fullmatch(data["authorization"]):
+        raise Refused()
+    body = None
+    if operation == "call":
+        if type(data["tool"]) is not str or not TOOL.fullmatch(data["tool"]) or type(data["arguments"]) is not dict:
+            raise Refused()
+        try:
+            arguments = json.dumps(data["arguments"], separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, RecursionError):
+            raise Refused()
+        if len(arguments) > ARGUMENTS_LIMIT:
+            raise Refused()
+        body = b'{"tool":' + json.dumps(data["tool"]).encode() + b',"arguments":' + arguments + b"}"
+    return operation, data["authorization"], body
+
+
+class UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("okwhip-mcp", timeout=DEADLINE)
+        self.path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(DEADLINE)
+            sock.connect(self.path)
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
+
+
+def forward(socket_path, client, operation, authorization, body):
+    method, path = PATHS[operation]
+    headers = {"Authorization": authorization, "Accept": "application/json", "X-Okwhip-Remote-Client": client, "Connection": "close"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    connection = UnixConnection(socket_path)
+    try:
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        raw = response.read(RESPONSE_LIMIT + 1)
+        status = response.status
+    except (OSError, http.client.HTTPException):
+        raise Unavailable()
+    finally:
+        connection.close()
+    if len(raw) > RESPONSE_LIMIT or not 100 <= status <= 599:
+        raise Unavailable()
+    strict_json(raw, Unavailable)
+    return b'{"version":1,"status":' + str(status).encode() + b',"body":' + raw.strip() + b"}\n"
+
+
+def read_input(stream):
+    parts, size = [], 0
+    while True:
+        chunk = stream.read(65536)
+        if not chunk:
+            return b"".join(parts)
+        size += len(chunk)
+        if size > INPUT_LIMIT:
+            raise Refused()
+        parts.append(chunk)
+
+
+def main(argv, environ, stdin, stdout, stderr, socket_path=SOCKET):
+    try:
+        if len(argv) != 2 or argv[1] not in CLIENTS or environ.get("SSH_ORIGINAL_COMMAND") != MARKER:
+            raise Refused()
+        operation, authorization, body = envelope(read_input(stdin))
+        output = forward(socket_path, argv[1], operation, authorization, body)
+    except (Refused, Unavailable) as error:
+        stderr.write((error.message + "\n").encode())
+        stderr.flush()
+        return error.code
+    stdout.write(output)
+    stdout.flush()
+    return 0
+
+
+def _deadline(*_):
+    sys.stderr.buffer.write((Unavailable.message + "\n").encode())
+    sys.stderr.buffer.flush()
+    raise SystemExit(Unavailable.code)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGALRM, _deadline)
+    signal.alarm(DEADLINE)
+    sys.exit(main(sys.argv, dict(__import__("os").environ), sys.stdin.buffer, sys.stdout.buffer, sys.stderr.buffer))

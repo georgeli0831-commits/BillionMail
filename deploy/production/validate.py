@@ -44,6 +44,10 @@ def bind(source, target):
     return ("bind", str(source), target, True)
 
 
+def bind_rw(source, target):
+    return ("bind", str(source), target, False)
+
+
 def volume(source, target, ro=False):
     return ("volume", source, target, ro)
 
@@ -59,7 +63,7 @@ def compose_env(values, state_dir):
             "ORIGIN_TLS_PATH": str(state_dir / "origin-tls"), "SSO_SECRETS_PATH": str(state_dir / "sso"),
             "ADMIN_SECRETS_PATH": str(state_dir / "admin"),
             "TUNNEL_TOKEN_PATH": str(state_dir / "tunnel-token"), "ORIGIN_CA_PATH": str(state_dir / "origin-ca.pem"),
-            "EDGE_IPV6": values.get("EDGE_IPV6", "")}
+            "EDGE_IPV6": values.get("EDGE_IPV6", ""), "MCP_SOCKET_DIR": profile.MCP_SOCKET_DIR}
 
 
 def base_command(state_dir):
@@ -80,6 +84,7 @@ def expected_mounts(state_dir):
                  bind(state_dir / "origin-tls", "/etc/ssl/mail"),
                  bind(state_dir / "sso", "/run/secrets/okwhip-sso"),
                  bind(state_dir / "admin", "/run/secrets/okwhip-admin"),
+                 bind_rw(profile.MCP_SOCKET_DIR, "/run/okwhip-mcp"),
                  volume("core-guard-state", "/run/production-guard", True),
                  volume("pg-socket", "/opt/billionmail/postgresql-socket", True),
                  volume("core-conf", "/opt/billionmail/conf"), volume("core-data", "/opt/billionmail/core/data"),
@@ -148,6 +153,10 @@ def validate(config, values, state_dir, inspect):
         if mounts(service) != mounts_wanted[name] or len(service.get("volumes", [])) != len(mounts_wanted[name]):
             fail("unexpected storage or bind mount: " + name)
         for mount in service.get("volumes", []):
+            # The only writable bind: the MCP socket directory, never auto-created.
+            if mount["type"] == "bind" and not mount.get("read_only") and (
+                    mount["source"] != profile.MCP_SOCKET_DIR or mount.get("bind", {}).get("create_host_path") is not False):
+                fail("writable bind must be the existing MCP socket directory")
             if mount["type"] == "bind":
                 path = Path(mount["source"])
                 mode = path.lstat()
@@ -260,6 +269,20 @@ def origin_handshake(state_dir, host):
         worker.join(5)
     if errors:
         fail("origin certificate pair refused")
+
+
+def mcp_socket_dir(directory=None):
+    """Host directory for the remote MCP socket: root-owned, setgid 2750,
+    group okwhip-mcp, a real directory (tmpfiles recreates it at boot)."""
+    import grp
+    path = Path(directory or profile.MCP_SOCKET_DIR)
+    try:
+        meta = path.lstat()
+        group = grp.getgrnam(profile.MCP_GROUP).gr_gid
+    except (OSError, KeyError):
+        fail("MCP socket directory or okwhip-mcp group missing; install the reviewed tmpfiles entry first")
+    if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != 0 or meta.st_gid != group or group == 0 or stat.S_IMODE(meta.st_mode) != 0o2750:
+        fail("MCP socket directory must be a real root:okwhip-mcp 2750 directory")
 
 
 def sso_files(values, state_dir):

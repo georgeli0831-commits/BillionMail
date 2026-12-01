@@ -38,8 +38,11 @@ func normalizeIssue(input IssueInput) (IssueInput, error) {
 	}
 	if input.ValidDays == 0 {
 		input.ValidDays = 30
+		if IsRemoteClient(input.ClientID) {
+			input.ValidDays = RemoteValidDays
+		}
 	}
-	if input.ValidDays < 1 || input.ValidDays > 90 {
+	if input.ValidDays < 1 || input.ValidDays > 90 || (IsRemoteClient(input.ClientID) && input.ValidDays != RemoteValidDays) || (ProductionRemote() && !IsRemoteClient(input.ClientID)) {
 		return input, ErrInvalid
 	}
 	seen := map[string]bool{}
@@ -182,5 +185,5 @@ func (s *Store) Authenticate(ctx context.Context, raw string) (Identity, error) 
 		return Identity{}, ErrUnauthorized
 	}
 	p := authz.Principal{Channel: "mcp", AccountID: meta.AccountID, ClientID: meta.ClientID, TokenID: meta.ID, Scopes: meta.Scopes}
-	return Identity{Principal: p, ClientID: meta.ClientID, TokenID: meta.ID}, nil
+	return Identity{Principal: p, ClientID: meta.ClientID, TokenID: meta.ID, CreatedAt: meta.CreatedAt, ExpiresAt: meta.ExpiresAt}, nil
 }

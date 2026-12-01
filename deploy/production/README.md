@@ -26,7 +26,7 @@ broker（broker-guard 命名空间）→ 公网 TCP 443（协议白名单由 bro
 | broker | 只接受 core 到 8088 的连接 | 只到非内网地址的 TCP 443，以及固定解析器的 53 端口 |
 | connector | 只接受回包 | 只到 core:443、经审核的 Cloudflare 边缘地址的 TCP 7844，以及固定解析器的 53 端口 |
 
-三个 guard 各自只改自己容器命名空间的 nftables（`guard/rules.py`），不动宿主防火墙。任何角色都没有 25/465/587/2525 出站；core 带 `BILLIONMAIL_MAIL_DELIVERY_ENABLED=false`，也没有邮件容器、队列或 Docker socket。MCP 在 v1 中固定关闭。
+三个 guard 各自只改自己容器命名空间的 nftables（`guard/rules.py`），不动宿主防火墙。任何角色都没有 25/465/587/2525 出站；core 带 `BILLIONMAIL_MAIL_DELIVERY_ENABLED=false`，也没有邮件容器、队列或 Docker socket。MCP 只允许远程只读模式（SSH 强制命令 + Unix socket，见 [MCP-REMOTE-SSH](../../docs/okwhip/MCP-REMOTE-SSH.md)），默认关闭。
 
 ## 源站必须的修正：可信代理
 

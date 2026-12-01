@@ -80,6 +80,12 @@ class Fixture(unittest.TestCase):
         self.path = make_state(self.root)
         place_owner_files(self.path, self.ca, self.cert, self.key)
         self.values, self.subnets = profile.load(self.path)
+        # The host's /run/okwhip-mcp is replaced by a synthetic directory.
+        self.socket_dir = self.root / "okwhip-mcp"
+        self.socket_dir.mkdir()
+        original = profile.MCP_SOCKET_DIR
+        profile.MCP_SOCKET_DIR = str(self.socket_dir)
+        self.addCleanup(setattr, profile, "MCP_SOCKET_DIR", original)
 
 
 @unittest.skipUnless(shutil.which("openssl") and os.geteuid() == 0, "needs openssl and root to chown the synthetic token")
@@ -116,6 +122,62 @@ class StateTests(Fixture):
                 with self.assertRaises(ValueError):
                     profile.load(self.path)
                 (self.path / "runtime.env").write_text(original)
+
+    def test_mcp_only_remote_read_only(self):
+        original = (self.path / "runtime.env").read_text()
+        refused = [
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true"},
+            {"BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly"},
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly"},  # U1 missing
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "local", "BILLIONMAIL_OKWHIP_U1_ENABLED": "true"},
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "yes", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly", "BILLIONMAIL_OKWHIP_U1_ENABLED": "true"},
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "false", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly"},
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly", "BILLIONMAIL_OKWHIP_U1_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_AGENT_PORT": "18951"},
+            {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly", "BILLIONMAIL_OKWHIP_U1_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_PUBLIC_HOST": "mcp.example.com"},
+        ]
+        for change in refused:
+            with self.subTest(change=change):
+                for key, value in change.items():
+                    self.rewrite(key, value)
+                with self.assertRaises(ValueError):
+                    profile.load(self.path)
+                (self.path / "runtime.env").write_text(original)
+        for key, value in {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly", "BILLIONMAIL_OKWHIP_U1_ENABLED": "true"}.items():
+            self.rewrite(key, value)
+        values, _ = profile.load(self.path)
+        self.assertEqual(values["BILLIONMAIL_OKWHIP_MCP_MODE"], "remote-readonly")
+        (self.path / "runtime.env").write_text(original)
+        self.rewrite("BILLIONMAIL_OKWHIP_MCP_ENABLED", None)
+        profile.load(self.path)  # absent means off
+
+    def test_mcp_socket_directory(self):
+        import grp
+        group = next(g for g in grp.getgrall() if g.gr_gid != 0)
+        original = profile.MCP_GROUP
+        profile.MCP_GROUP = group.gr_name
+        self.addCleanup(setattr, profile, "MCP_GROUP", original)
+        directory = self.socket_dir
+        os.chown(directory, 0, group.gr_gid)
+        os.chmod(directory, 0o2750)
+        validate.mcp_socket_dir(directory)
+        validate.mcp_socket_dir()  # the patched default
+        for owner, gid, mode in ((0, group.gr_gid, 0o750), (0, group.gr_gid, 0o2770), (0, group.gr_gid, 0o2755), (0, 0, 0o2750), (1234, group.gr_gid, 0o2750), (0, group.gr_gid, 0o3750)):
+            with self.subTest(owner=owner, gid=gid, mode=oct(mode)):
+                os.chown(directory, owner, gid)
+                os.chmod(directory, mode)
+                with self.assertRaises(ValueError):
+                    validate.mcp_socket_dir(directory)
+        os.chown(directory, 0, group.gr_gid)
+        os.chmod(directory, 0o2750)
+        link = self.root / "linked"
+        link.symlink_to(directory)
+        with self.assertRaises(ValueError):
+            validate.mcp_socket_dir(link)
+        with self.assertRaises(ValueError):
+            validate.mcp_socket_dir(self.root / "missing")
+        profile.MCP_GROUP = "okwhip-mcp-group-that-does-not-exist"
+        with self.assertRaises(ValueError):
+            validate.mcp_socket_dir(directory)
 
     def test_complete_sign_in_configuration_accepted(self):
         self.rewrite("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "123456789-abcdefghijk.apps.googleusercontent.com")
@@ -217,6 +279,15 @@ class ComposeTests(Fixture):
             lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_DEPLOY_PROFILE=""),
             lambda c: c[s]["core"]["environment"].update(ADMIN_PASSWORD="x"),
             lambda c: c[s]["core"]["volumes"].pop(next(i for i, m in enumerate(c[s]["core"]["volumes"]) if m["target"] == "/run/secrets/okwhip-admin")),
+            # MCP socket directory: exact, writable only for core, never auto-created.
+            lambda c: c[s]["core"]["volumes"].pop(next(i for i, m in enumerate(c[s]["core"]["volumes"]) if m["target"] == "/run/okwhip-mcp")),
+            lambda c: next(m for m in c[s]["core"]["volumes"] if m["target"] == "/run/okwhip-mcp").update(bind={"create_host_path": True}),
+            lambda c: next(m for m in c[s]["core"]["volumes"] if m["target"] == "/run/okwhip-mcp").update(source="/run"),
+            lambda c: next(m for m in c[s]["core"]["volumes"] if m["target"] == "/run/okwhip-mcp").update(target="/opt/billionmail/core"),
+            lambda c: next(m for m in c[s]["core"]["volumes"] if m["target"] == "/etc/ssl/mail").update(read_only=False),
+            lambda c: c[s]["cloudflared"]["volumes"].append(copy.deepcopy(next(m for m in c[s]["core"]["volumes"] if m["target"] == "/run/okwhip-mcp"))),
+            lambda c: c[s]["broker"]["volumes"].append(copy.deepcopy(next(m for m in c[s]["core"]["volumes"] if m["target"] == "/run/okwhip-mcp"))),
+            lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_MCP_MODE="remote-readonly"),
         ]
         for index, mutate in enumerate(cases):
             config = copy.deepcopy(self.config)
@@ -332,6 +403,20 @@ class EntryTests(unittest.TestCase):
     def test_core_entry_attests_before_exec(self):
         source = (REPO / "deploy/production/core_entry.py").read_text()
         self.assertLess(source.index('guard("core")'), source.index("os.execv"))
+        self.assertLess(source.index('mode != "remote-readonly"'), source.index("os.execv"))
+        self.assertLess(source.index("never opens a TCP port"), source.index("os.execv"))
+
+    def test_host_files_for_mcp(self):
+        tmpfiles = (REPO / "deploy/production/mcp/okwhip-mcp.tmpfiles.conf").read_text().split("\n")
+        self.assertIn("d /run/okwhip-mcp 2750 root okwhip-mcp - -", tmpfiles)
+        sshd = (REPO / "deploy/production/mcp/okwhip-mcp.sshd.conf").read_text()
+        for line in ("Match User okwhip-mcp", "AuthenticationMethods publickey", "PermitTTY no", "AllowTcpForwarding no",
+                     "X11Forwarding no", "AllowAgentForwarding no", "PermitTunnel no", "PermitUserRC no", "AllowStreamLocalForwarding no"):
+            self.assertIn(line, sshd)
+        self.assertFalse(any(line.strip().startswith("ForceCommand") for line in sshd.splitlines()))  # fixed per key line
+        keys = (REPO / "deploy/production/mcp/authorized_keys.example").read_text()
+        for client in ("claude-remote", "codex-remote"):
+            self.assertIn('restrict,command="/usr/local/libexec/okwhip-mcp-relay ' + client + '" ', keys)
 
 
 if __name__ == "__main__":

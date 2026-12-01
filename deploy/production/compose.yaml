@@ -100,7 +100,6 @@ services:
     environment:
       BILLIONMAIL_MAIL_DELIVERY_ENABLED: "false"
       BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED: "true"
-      BILLIONMAIL_OKWHIP_MCP_ENABLED: "false"
       BILLIONMAIL_OKWHIP_DEPLOY_PROFILE: production-v1
       BILLIONMAIL_OKWHIP_BM4_ENABLED: "true"
       BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE: /run/secrets/okwhip-admin/initial-password
@@ -124,6 +123,11 @@ services:
       - ${ORIGIN_TLS_PATH:?}:/etc/ssl/mail:ro
       - ${SSO_SECRETS_PATH:?}:/run/secrets/okwhip-sso:ro
       - ${ADMIN_SECRETS_PATH:?}:/run/secrets/okwhip-admin:ro
+      # Remote read-only MCP socket; the host directory must already exist.
+      - type: bind
+        source: ${MCP_SOCKET_DIR:?}
+        target: /run/okwhip-mcp
+        bind: {create_host_path: false}
       - core-guard-state:/run/production-guard:ro
       - pg-socket:/opt/billionmail/postgresql-socket:ro
       - core-conf:/opt/billionmail/conf
