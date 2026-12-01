@@ -3,13 +3,14 @@ export interface Keyword {
 	match: 'exact' | 'fuzzy'
 }
 export interface SourcingFilters {
-	schema_version: 1
+	schema_version: 1 | 2
 	include_all: Keyword[]
 	include_any: Keyword[]
 	exclude: Keyword[]
 	countries: string[]
 	states: string[]
 	company_types: string[]
+	company_type_labels?: string[]
 	industries: string[]
 	size_bands: string[]
 	purchase: {
@@ -54,6 +55,7 @@ export interface CompanyInput {
 	state: string
 	entity_role: 'buyer' | 'forwarder' | 'broker' | 'unknown'
 	company_type: string
+	company_type_label?: string
 	industry: string
 	size_band: string
 	products: string[]
@@ -151,6 +153,7 @@ export type ImportMappingField =
 	| 'state'
 	| 'entity_role'
 	| 'company_type'
+	| 'company_type_label'
 	| 'industry'
 	| 'size_band'
 	| 'products'

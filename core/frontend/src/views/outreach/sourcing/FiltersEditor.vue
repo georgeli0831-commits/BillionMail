@@ -1,6 +1,6 @@
 <template>
 	<n-alert type="info" class="mb-16px"
-		>筛选条件随策略保存并生成新版本。精确匹配忽略大小写；近似匹配按来源支持的词干与近似词规则执行。运行时会列出“已筛选”与“此来源不支持，未筛选”，未知信息保留可见。</n-alert
+		>筛选条件随策略保存并生成新版本。精确匹配忽略大小写；近似匹配按来源支持的词干与近似词规则执行。运行时会列出“已筛选”与“此来源不支持，未筛选”，未知信息保留可见。标准与自定义企业类型同时选择时，任一类型符合即可；手动标签不等于已核验企业身份。</n-alert
 	>
 	<n-form label-placement="top">
 		<n-form-item label="必须全部包含"
@@ -29,7 +29,12 @@
 					:options="companyTypeOptions.filter(item => FILTER_COMPANY_TYPES.includes(item.value))"
 					aria-label="企业类型"
 			/></n-form-item>
-			<n-form-item label="行业"><list-field v-model="model.industries" label="行业" /></n-form-item>
+			<n-form-item label="自定义企业类型"
+				><taxonomy-field v-model="customTypes" kind="company_type" label="自定义企业类型" />
+			</n-form-item>
+			<n-form-item label="行业"
+				><taxonomy-field v-model="model.industries" kind="industry" label="行业"
+			/></n-form-item>
 			<n-form-item label="企业规模"
 				><list-field
 					v-model="model.size_bands"
@@ -37,7 +42,7 @@
 					placeholder="使用数据源已有的规模字段"
 			/></n-form-item>
 			<n-form-item label="相关采购产品"
-				><list-field v-model="model.purchase.products" label="相关采购产品"
+				><taxonomy-field v-model="model.purchase.products" kind="product" label="相关采购产品"
 			/></n-form-item>
 			<n-form-item label="HS 编码"
 				><list-field
@@ -96,7 +101,14 @@ import {
 import { companyTypeOptions } from './state'
 import ListField from './ListField.vue'
 import KeywordField from './KeywordField.vue'
+import TaxonomyField from './TaxonomyField.vue'
 const model = defineModel<SourcingFilters>({ required: true })
+const customTypes = computed({
+	get: () => model.value.company_type_labels || [],
+	set: (values: string[]) => {
+		model.value = { ...model.value, schema_version: 2, company_type_labels: values }
+	},
+})
 const presence = FILTER_PRESENCE.map(value => ({
 	value,
 	label: ({ any: '不限', required: '必须有', missing: '缺失' } as Record<string, string>)[value],

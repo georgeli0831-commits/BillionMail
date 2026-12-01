@@ -95,7 +95,7 @@ func ValidateFilters(filters Filters) error {
 	if sourcingschema.ValidateFilters(filters) != nil {
 		return invalid("invalid shared filter schema")
 	}
-	if filters.SchemaVersion != 1 || !oneOf(filters.Website, "any", "required", "missing") || !oneOf(filters.PublicEmail, "any", "required", "missing") || filters.MinEvidenceCompleteness < 0 || filters.MinEvidenceCompleteness > 100 || filters.Purchase.MinShipments < 0 || filters.Purchase.MinShipments > 1000000000 || !date(filters.Purchase.From) || !date(filters.Purchase.To) || filters.Purchase.From != "" && filters.Purchase.To != "" && filters.Purchase.From > filters.Purchase.To {
+	if (filters.SchemaVersion != 1 && filters.SchemaVersion != 2) || !oneOf(filters.Website, "any", "required", "missing") || !oneOf(filters.PublicEmail, "any", "required", "missing") || filters.MinEvidenceCompleteness < 0 || filters.MinEvidenceCompleteness > 100 || filters.Purchase.MinShipments < 0 || filters.Purchase.MinShipments > 1000000000 || !date(filters.Purchase.From) || !date(filters.Purchase.To) || filters.Purchase.From != "" && filters.Purchase.To != "" && filters.Purchase.From > filters.Purchase.To {
 		return invalid("invalid filter schema or parameters")
 	}
 	for _, keywords := range [][]Keyword{filters.IncludeAll, filters.IncludeAny, filters.Exclude} {
@@ -108,7 +108,7 @@ func ValidateFilters(filters Filters) error {
 			}
 		}
 	}
-	for _, list := range [][]string{filters.Countries, filters.States, filters.CompanyTypes, filters.Industries, filters.SizeBands, filters.Purchase.Products, filters.Purchase.HSCodes} {
+	for _, list := range [][]string{filters.Countries, filters.States, filters.CompanyTypes, filters.CompanyTypeLabels, filters.Industries, filters.SizeBands, filters.Purchase.Products, filters.Purchase.HSCodes} {
 		if !stringList(list) {
 			return invalid("invalid filter list")
 		}
@@ -132,6 +132,10 @@ func validateCompany(input CompanyInput) (CompanyInput, error) {
 	}
 	if input.CompanyType == "" {
 		input.CompanyType = "unknown"
+	}
+	input.CompanyTypeLabel = strings.TrimSpace(input.CompanyTypeLabel)
+	if !bounded(input.CompanyTypeLabel, 0, 100) {
+		return input, invalid("invalid custom company type")
 	}
 	if !bounded(input.Name, 1, 200) || normalizedName(input.Name) == "" || !bounded(input.Country, 0, 100) || !bounded(input.State, 0, 100) || !bounded(input.Industry, 0, 100) || !bounded(input.SizeBand, 0, 100) || !bounded(input.Notes, 0, 2000) || !oneOf(input.EntityRole, "buyer", "forwarder", "broker", "unknown") || !validCompanyType(input.CompanyType) || !stringList(input.Products) || !stringList(input.HSCodes) || !date(input.ShipmentDate) || input.ShipmentCount < 0 || input.ShipmentCount > 1000000000 {
 		return input, invalid("invalid company fields")

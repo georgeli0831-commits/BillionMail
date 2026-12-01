@@ -39,6 +39,9 @@ func Execute(ctx context.Context, db gdb.DB, principal authz.Principal, action a
 		actor.Source = "browser_file"
 	}
 	store := sourcing.NewStore(db)
+	if authz.IsTaxonomyAction(action) {
+		return executeTaxonomy(ctx, store, action, raw, actor)
+	}
 	if authz.IsAIAction(action) {
 		return executeAI(ctx, db, principal, action, raw, actor)
 	}
@@ -167,5 +170,5 @@ func ReadOnly(action authz.Action) bool {
 	if authz.IsSearchAction(action) {
 		return action != authz.SourcingSearchStart && action != authz.SourcingSearchDiscover
 	}
-	return action == authz.SourcingStrategiesList || action == authz.SourcingStrategiesGet || action == authz.SourcingCompaniesList || action == authz.SourcingCompaniesGet || action == authz.SourcingImportPreview
+	return action == authz.SourcingLabelsList || action == authz.SourcingStrategiesList || action == authz.SourcingStrategiesGet || action == authz.SourcingCompaniesList || action == authz.SourcingCompaniesGet || action == authz.SourcingImportPreview
 }

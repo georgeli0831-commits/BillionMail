@@ -1,4 +1,4 @@
-import schema from '../../../internal/service/okwhip/sourcingschema/filters.v1.json'
+import schema from '../../../internal/service/okwhip/sourcingschema/filters.v2.json'
 
 // This is the same versioned document embedded and enforced by Go and exposed
 // in MCP tool schemas. The editor consumes its bounds and supported enums.

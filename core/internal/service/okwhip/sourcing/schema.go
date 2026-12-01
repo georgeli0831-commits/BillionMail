@@ -3,7 +3,7 @@ package sourcing
 // SchemaStatements is run by startup initialization, never by a request.
 // JSONB columns contain the corresponding exported input/config structures.
 func SchemaStatements() []string {
-	return []string{
+	statements := []string{
 		`CREATE TABLE IF NOT EXISTS okwhip_sourcing_strategies (
  id BIGSERIAL PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1,
  name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', config JSONB NOT NULL,
@@ -54,4 +54,5 @@ func SchemaStatements() []string {
  source TEXT NOT NULL, idempotency_key TEXT NOT NULL, input_hash TEXT NOT NULL, result JSONB NOT NULL,
  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE(actor_id,idempotency_key))`,
 	}
+	return append(statements, LabelSchemaStatements()...)
 }

@@ -73,6 +73,7 @@ type Filters struct {
 	Countries               []string        `json:"countries"`
 	States                  []string        `json:"states"`
 	CompanyTypes            []string        `json:"company_types"`
+	CompanyTypeLabels       []string        `json:"company_type_labels,omitempty"`
 	Industries              []string        `json:"industries"`
 	SizeBands               []string        `json:"size_bands"`
 	Purchase                PurchaseFilters `json:"purchase"`
@@ -82,19 +83,20 @@ type Filters struct {
 }
 
 type CompanyInput struct {
-	Name          string   `json:"name"`
-	Domain        string   `json:"domain"`
-	Country       string   `json:"country"`
-	State         string   `json:"state"`
-	EntityRole    string   `json:"entity_role"`
-	CompanyType   string   `json:"company_type"`
-	Industry      string   `json:"industry"`
-	SizeBand      string   `json:"size_band"`
-	Products      []string `json:"products"`
-	HSCodes       []string `json:"hs_codes"`
-	ShipmentDate  string   `json:"shipment_date"`
-	ShipmentCount int      `json:"shipment_count"`
-	Notes         string   `json:"notes"`
+	Name             string   `json:"name"`
+	Domain           string   `json:"domain"`
+	Country          string   `json:"country"`
+	State            string   `json:"state"`
+	EntityRole       string   `json:"entity_role"`
+	CompanyType      string   `json:"company_type"`
+	CompanyTypeLabel string   `json:"company_type_label,omitempty"`
+	Industry         string   `json:"industry"`
+	SizeBand         string   `json:"size_band"`
+	Products         []string `json:"products"`
+	HSCodes          []string `json:"hs_codes"`
+	ShipmentDate     string   `json:"shipment_date"`
+	ShipmentCount    int      `json:"shipment_count"`
+	Notes            string   `json:"notes"`
 }
 
 type Company struct {

@@ -144,7 +144,7 @@ func boundSchema(owner, name string, s map[string]any) {
 		s["maxLength"] = 255
 	case "client_declared_sha256":
 		s["maxLength"] = 64
-	case "country", "state", "industry", "size_band", "field", "role", "checker":
+	case "country", "state", "company_type_label", "industry", "size_band", "field", "role", "checker":
 		s["maxLength"] = 100
 	case "columns":
 		s["minItems"] = 1
@@ -157,7 +157,7 @@ func boundSchema(owner, name string, s map[string]any) {
 	case "mapping":
 		s["additionalProperties"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 59}
 		s["required"] = []string{"name"}
-		s["propertyNames"] = map[string]any{"enum": []string{"name", "domain", "country", "state", "entity_role", "company_type", "industry", "size_band", "products", "hs_codes", "shipment_date", "shipment_count", "notes", "email", "email_source_url", "contact_name", "phone", "phone_source_url", "whatsapp_url", "whatsapp_source_url"}}
+		s["propertyNames"] = map[string]any{"enum": []string{"name", "domain", "country", "state", "entity_role", "company_type", "company_type_label", "industry", "size_band", "products", "hs_codes", "shipment_date", "shipment_count", "notes", "email", "email_source_url", "contact_name", "phone", "phone_source_url", "whatsapp_url", "whatsapp_source_url"}}
 	case "entity_role":
 		s["enum"] = []string{"buyer", "forwarder", "broker", "unknown"}
 	case "company_type":
@@ -173,7 +173,9 @@ func boundSchema(owner, name string, s map[string]any) {
 			s["enum"] = []string{"customs_shipment", "web_page", "listing", "open_data_row", "owner_note"}
 		}
 	case "label":
-		s["enum"] = []string{"fact", "inference", "unknown"}
+		if owner == "EvidenceInput" {
+			s["enum"] = []string{"fact", "inference", "unknown"}
+		}
 	case "status":
 		if owner == "StrategyUpdateArgs" {
 			s["enum"] = []string{"active", "archived"}

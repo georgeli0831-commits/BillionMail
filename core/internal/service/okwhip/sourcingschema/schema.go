@@ -1,5 +1,6 @@
 // Package sourcingschema is the single versioned filter contract. The Vue editor
-// imports filters.v1.json and MCP embeds the same document in its input schema.
+// imports the current version and MCP embeds both closed versions. Historical
+// v1 snapshots remain valid without accepting the v2-only custom label field.
 package sourcingschema
 
 import (
@@ -14,16 +15,29 @@ import (
 //go:embed filters.v1.json
 var FilterJSON []byte
 
+//go:embed filters.v2.json
+var FilterV2JSON []byte
+
 var once sync.Once
 var compiled *jsonschema.Schema
 var compileErr error
 
 func FilterSchema() map[string]any {
-	var value map[string]any
-	_ = json.Unmarshal(FilterJSON, &value)
-	delete(value, "$id")
-	delete(value, "$schema")
-	return value
+	versions := []any{}
+	for _, raw := range [][]byte{FilterJSON, FilterV2JSON} {
+		var value map[string]any
+		_ = json.Unmarshal(raw, &value)
+		delete(value, "$id")
+		delete(value, "$schema")
+		versions = append(versions, value)
+	}
+	var root map[string]any
+	_ = json.Unmarshal(FilterV2JSON, &root)
+	delete(root, "$id")
+	delete(root, "$schema")
+	root["properties"].(map[string]any)["schema_version"] = map[string]any{"type": "integer", "enum": []int{1, 2}}
+	root["oneOf"] = versions
+	return root
 }
 
 // Only internal typed Go slices may be nil; the exact wire decoder rejects
@@ -49,10 +63,10 @@ func ValidateFilters(value any) error {
 		compiler := jsonschema.NewCompiler()
 		compiler.AssertFormat()
 		var document any
-		if compileErr = json.Unmarshal(FilterJSON, &document); compileErr != nil {
+		if compileErr = json.Unmarshal(mustJSON(FilterSchema()), &document); compileErr != nil {
 			return
 		}
-		const resource = "urn:okwhip:sourcing-filters:v1"
+		const resource = "urn:okwhip:sourcing-filters:versions"
 		if compileErr = compiler.AddResource(resource, document); compileErr != nil {
 			return
 		}
@@ -71,3 +85,5 @@ func ValidateFilters(value any) error {
 	}
 	return nil
 }
+
+func mustJSON(value any) []byte { raw, _ := json.Marshal(value); return raw }

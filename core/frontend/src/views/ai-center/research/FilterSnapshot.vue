@@ -12,6 +12,9 @@
 				.map(type => companyTypeOptions.find(item => item.value === type)?.label || type)
 				.join('、') || '不限'
 		}}</n-descriptions-item>
+		<n-descriptions-item label="自定义企业类型">{{
+			list(filters.company_type_labels || [])
+		}}</n-descriptions-item>
 		<n-descriptions-item label="行业">{{ list(filters.industries) }}</n-descriptions-item>
 		<n-descriptions-item label="企业规模">{{ list(filters.size_bands) }}</n-descriptions-item>
 		<n-descriptions-item label="采购日期范围"

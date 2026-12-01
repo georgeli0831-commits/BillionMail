@@ -29,7 +29,7 @@ func SourcingAgentActions() []Action {
 }
 
 func IsSourcingAction(action Action) bool {
-	if action == SourcingCompaniesApprove {
+	if IsTaxonomyAction(action) || action == SourcingCompaniesApprove {
 		return true
 	}
 	for _, known := range SourcingAgentActions() {

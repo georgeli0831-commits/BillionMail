@@ -72,6 +72,7 @@ export interface SearchHit {
 	state: string
 	entity_role: string
 	company_type: string
+	company_type_label?: string
 	company_status: string
 	domain_suppressed: boolean
 	contact_suppressed: boolean

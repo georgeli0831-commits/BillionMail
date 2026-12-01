@@ -54,7 +54,7 @@ func IsAgentAction(action Action) bool {
 }
 
 func knownAction(action Action) bool {
-	if IsAgentAction(action) || IsWhatsAppAction(action) || IsWhatsAppAcquisitionAction(action) {
+	if IsTaxonomyAction(action) || IsAgentAction(action) || IsWhatsAppAction(action) || IsWhatsAppAcquisitionAction(action) {
 		return true
 	}
 	switch action {
@@ -76,6 +76,9 @@ func hasScope(scopes []string, action Action) bool {
 // Authorize retains legacy UI policy with BM4 off, but never gives MCP a
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
+	if IsTaxonomyAction(action) && principal.Channel != "ui" {
+		return ErrActionDenied
+	}
 	if IsDraftAction(action) && (principal.Channel != "mcp" || !DraftAuthoringAvailable() || !ValidDraftProfile(principal.ClientID, principal.Scopes)) {
 		return ErrActionDenied
 	}
