@@ -602,9 +602,19 @@ func memberIDs(members []Member) []int64 {
 
 func idsAfterFirst(members []Member) []int64 { return memberIDs(members)[1:] }
 
+var refTable = regexp.MustCompile(`FROM ([a-z_]+)`)
+
+// countRefs counts referencing rows. A referencing module that is not set up
+// (its table does not exist) has no references, rather than failing the run.
 func countRefs(tx gdb.TX, query string, ids []int64) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
+	}
+	if m := refTable.FindStringSubmatch(query); m != nil {
+		exists, err := tx.GetValue(`SELECT to_regclass(?) IS NOT NULL`, m[1])
+		if err != nil || !exists.Bool() {
+			return 0, err
+		}
 	}
 	v, err := tx.GetValue(query, ids)
 	return v.Int(), err

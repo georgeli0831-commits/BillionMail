@@ -103,4 +103,4 @@ List fields (`kinds`, `archive_ids`, `finding_ids`) carry no GF `max-length` rul
 A real-HTTP test covers this: `internal/controller/okwhip_customer_audit/http_test.go`.
 
 ## Boundaries
-No MCP tool reaches these routes. The routes are not readonly or public, so neither the 15 read-only tools nor the draft scope can call them. No mail is sent.
+The HTTP routes are not readonly or public, so neither the 15 read-only tools nor the draft scope can call them. A separate opt-in read-only MCP contract (overview, runs, one run, findings; one-day `codex-audit`/`claude-audit` tokens, issuer must stay admin) is described in [MCP-CUSTOMER-AUDIT.md](MCP-CUSTOMER-AUDIT.md); every write stays in the console. No mail is sent.

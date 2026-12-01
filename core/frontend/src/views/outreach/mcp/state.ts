@@ -12,11 +12,36 @@ export const DRAFT_REMOTE_PROFILE = 'production-ssh-readonly-with-drafts' as con
 export const DRAFT_CLIENT_IDS = ['codex-drafts', 'claude-drafts'] as const
 export const DRAFT_SCOPES = ['email_draft_create', 'email_draft_get', 'email_draft_update'] as const
 export const DRAFT_VALID_DAYS = 1
-export type RemoteProfile = typeof REMOTE_PROFILE | typeof DRAFT_REMOTE_PROFILE
+// Customer data audit: a separate opt-in read-only contract, one-day tokens.
+export const AUDIT_REMOTE_PROFILE = 'production-ssh-readonly-with-customer-audit' as const
+export const DRAFT_AUDIT_REMOTE_PROFILE =
+	'production-ssh-readonly-with-drafts-and-customer-audit' as const
+export const AUDIT_CLIENT_IDS = ['codex-audit', 'claude-audit'] as const
+export const AUDIT_SCOPES = [
+	'customer_audit_overview',
+	'customer_audit_runs_list',
+	'customer_audit_run_get',
+	'customer_audit_findings_list',
+] as const
+export const AUDIT_VALID_DAYS = 1
+export type RemoteProfile =
+	| typeof REMOTE_PROFILE
+	| typeof DRAFT_REMOTE_PROFILE
+	| typeof AUDIT_REMOTE_PROFILE
+	| typeof DRAFT_AUDIT_REMOTE_PROFILE
 export const isRemoteProfile = (profile?: string) =>
-	profile === REMOTE_PROFILE || profile === DRAFT_REMOTE_PROFILE
+	profile === REMOTE_PROFILE ||
+	profile === DRAFT_REMOTE_PROFILE ||
+	profile === AUDIT_REMOTE_PROFILE ||
+	profile === DRAFT_AUDIT_REMOTE_PROFILE
+export const profileHasDrafts = (profile?: string) =>
+	profile === DRAFT_REMOTE_PROFILE || profile === DRAFT_AUDIT_REMOTE_PROFILE
+export const profileHasAudit = (profile?: string) =>
+	profile === AUDIT_REMOTE_PROFILE || profile === DRAFT_AUDIT_REMOTE_PROFILE
 export const draftClient = (client: string) =>
 	(DRAFT_CLIENT_IDS as readonly string[]).includes(client)
+export const auditClient = (client: string) =>
+	(AUDIT_CLIENT_IDS as readonly string[]).includes(client)
 export const REMOTE_AGENT_ADDRESS = 'unix:/run/okwhip-mcp/agent.sock' as const
 export const REMOTE_VALID_DAYS = 7
 export const REMOTE_READ_SCOPES = [
@@ -40,6 +65,7 @@ export const MCP_CLIENT_IDS = [
 	...LOCAL_CLIENT_IDS,
 	...REMOTE_CLIENT_IDS,
 	...DRAFT_CLIENT_IDS,
+	...AUDIT_CLIENT_IDS,
 ] as const
 export const MCP_SCOPES = [
 	'sourcing_batches_list',
@@ -77,28 +103,35 @@ export const MCP_SCOPES = [
 	...ACQUISITION_SCOPES,
 	...LOCAL_SEARCH_SCOPES,
 	...DRAFT_SCOPES,
+	...AUDIT_SCOPES,
 ] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
 export type ClientId = (typeof MCP_CLIENT_IDS)[number]
 export const LEGACY_MCP_SCOPES = MCP_SCOPES.filter(
 	scope =>
 		!(LOCAL_SEARCH_SCOPES as readonly string[]).includes(scope) &&
-		!(DRAFT_SCOPES as readonly string[]).includes(scope)
+		!(DRAFT_SCOPES as readonly string[]).includes(scope) &&
+		!(AUDIT_SCOPES as readonly string[]).includes(scope)
 )
 export const searchClient = (client: string) =>
 	(SEARCH_CLIENT_IDS as readonly string[]).includes(client)
 export const remoteClient = (client: string) =>
 	(REMOTE_CLIENT_IDS as readonly string[]).includes(client)
 export const clientIdsForProfile = (profile?: string): readonly ClientId[] =>
-	profile === DRAFT_REMOTE_PROFILE
-		? [...REMOTE_CLIENT_IDS, ...DRAFT_CLIENT_IDS]
-		: profile === REMOTE_PROFILE
-			? REMOTE_CLIENT_IDS
-			: profile === undefined
-				? LOCAL_CLIENT_IDS
-				: []
-const clientAllowsScope = (client: string, scope: McpScope) =>
-	draftClient(client)
+	isRemoteProfile(profile)
+		? [
+				...REMOTE_CLIENT_IDS,
+				...(profileHasDrafts(profile) ? DRAFT_CLIENT_IDS : []),
+				...(profileHasAudit(profile) ? AUDIT_CLIENT_IDS : []),
+			]
+		: profile === undefined
+			? LOCAL_CLIENT_IDS
+			: []
+// Audit clients hold only audit scopes, and only audit clients hold them.
+const clientAllowsScope = (client: string, scope: McpScope): boolean =>
+	auditClient(client) || (AUDIT_SCOPES as readonly string[]).includes(scope)
+		? auditClient(client) && (AUDIT_SCOPES as readonly string[]).includes(scope)
+		: draftClient(client)
 		? (DRAFT_SCOPES as readonly string[]).includes(scope)
 		: (DRAFT_SCOPES as readonly string[]).includes(scope)
 			? false
@@ -174,6 +207,8 @@ export function validMetadata(data: unknown): data is TokenMetadata {
 			data.expires_at - data.created_at <= REMOTE_VALID_DAYS * 86400) &&
 		(!draftClient(data.client_id) ||
 			data.expires_at - data.created_at <= DRAFT_VALID_DAYS * 86400) &&
+		(!auditClient(data.client_id) ||
+			data.expires_at - data.created_at <= AUDIT_VALID_DAYS * 86400) &&
 		integer(data.revoked_at) &&
 		integer(data.last_used_at)
 	)
@@ -201,7 +236,8 @@ export function validClientList(data: unknown): data is ClientList {
 			data.available_scopes.every(
 				scope =>
 					clientAllowsScope('codex-remote', scope) ||
-					(data.profile === DRAFT_REMOTE_PROFILE && clientAllowsScope('codex-drafts', scope))
+					(profileHasDrafts(data.profile as string) && clientAllowsScope('codex-drafts', scope)) ||
+					(profileHasAudit(data.profile as string) && clientAllowsScope('codex-audit', scope))
 			)) &&
 		Array.isArray(data.clients) &&
 		data.clients.length <= 200 &&
@@ -223,6 +259,7 @@ export function validIssueInput(input: IssueInput, available: McpScope[], profil
 		input.valid_days <= 90 &&
 		(!remoteClient(input.client_id) || input.valid_days === REMOTE_VALID_DAYS) &&
 		(!draftClient(input.client_id) || input.valid_days === DRAFT_VALID_DAYS) &&
+		(!auditClient(input.client_id) || input.valid_days === AUDIT_VALID_DAYS) &&
 		validScopes(input.scopes) &&
 		input.scopes.every(scope => clientAllowsScope(input.client_id, scope)) &&
 		input.scopes.every(scope => available.includes(scope))

@@ -7,10 +7,15 @@ const DraftLifetime = int64(DraftValidDays * 86400)
 const DraftRemoteProfile = "production-ssh-readonly-with-drafts"
 
 func RemoteManagementProfile() (string, []authz.Action) {
-	if authz.DraftAuthoringAvailable() {
-		return DraftRemoteProfile, append(RemoteAvailableActions(), authz.DraftAgentActions()...)
+	drafts, audit := authz.DraftAuthoringAvailable(), authz.CustomerAuditMCPAvailable()
+	actions := RemoteAvailableActions()
+	if drafts {
+		actions = append(actions, authz.DraftAgentActions()...)
 	}
-	return RemoteProfile, RemoteAvailableActions()
+	if audit {
+		actions = append(actions, authz.CustomerAuditAgentActions()...)
+	}
+	return managementProfile(drafts, audit), actions
 }
 
 // The existing remote-readonly mode stays unchanged. Draft clients are a
@@ -20,12 +25,16 @@ func DraftTokenAllowed(client string, scopes []string, createdAt, expiresAt int6
 }
 
 func IsSocketClient(client string) bool {
-	return IsRemoteClient(client) || (authz.DraftAuthoringAvailable() && authz.IsDraftClient(client))
+	return IsRemoteClient(client) || (authz.DraftAuthoringAvailable() && authz.IsDraftClient(client)) ||
+		(authz.CustomerAuditMCPAvailable() && authz.IsCustomerAuditClient(client))
 }
 
 func SocketTokenAllowed(identity Identity) bool {
 	if authz.IsDraftClient(identity.ClientID) {
 		return DraftTokenAllowed(identity.ClientID, identity.Principal.Scopes, identity.CreatedAt, identity.ExpiresAt)
+	}
+	if authz.IsCustomerAuditClient(identity.ClientID) {
+		return CustomerAuditTokenAllowed(identity.ClientID, identity.Principal.Scopes, identity.CreatedAt, identity.ExpiresAt)
 	}
 	return RemoteTokenAllowed(identity.ClientID, identity.Principal.Scopes, identity.CreatedAt, identity.ExpiresAt)
 }

@@ -22,6 +22,9 @@
 						t(
 							data?.profile === DRAFT_REMOTE_PROFILE
 								? 'outreach.mcp.draftManagementHelp'
+								: data?.profile === AUDIT_REMOTE_PROFILE ||
+									  data?.profile === DRAFT_AUDIT_REMOTE_PROFILE
+									? 'outreach.mcp.auditManagementHelp'
 								: remotePreset
 									? 'outreach.mcp.remotePresetHelp'
 									: 'outreach.mcp.limitations'
@@ -96,6 +99,8 @@ import {
 	MCP_CLIENT_IDS,
 	isRemoteProfile,
 	DRAFT_REMOTE_PROFILE,
+	AUDIT_REMOTE_PROFILE,
+	DRAFT_AUDIT_REMOTE_PROFILE,
 	legacySearchCollision,
 	type ClientList,
 	type TokenMetadata,

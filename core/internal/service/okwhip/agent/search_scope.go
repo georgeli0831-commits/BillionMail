@@ -8,6 +8,9 @@ func validClientScope(client, scope string) bool {
 	if authz.IsDraftClient(client) || authz.IsDraftAction(authz.Action(scope)) {
 		return authz.DraftAuthoringAvailable() && authz.IsDraftClient(client) && authz.IsDraftAction(authz.Action(scope))
 	}
+	if authz.IsCustomerAuditClient(client) || authz.IsCustomerAuditAction(authz.Action(scope)) {
+		return authz.CustomerAuditMCPAvailable() && authz.IsCustomerAuditClient(client) && authz.IsCustomerAuditAction(authz.Action(scope))
+	}
 	// Remote read-only clients may hold only the closed read-only list.
 	if IsRemoteClient(client) {
 		return IsRemoteReadOnlyAction(authz.Action(scope))

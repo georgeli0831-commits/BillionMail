@@ -49,6 +49,9 @@ func AvailableAgentActions() []Action {
 		if IsDraftAction(action) && !DraftAuthoringAvailable() {
 			continue
 		}
+		if IsCustomerAuditAction(action) && !CustomerAuditMCPAvailable() {
+			continue
+		}
 		if IsLocalSearchAction(action) && !LocalSearchAvailable() {
 			continue
 		}

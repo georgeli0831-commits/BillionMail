@@ -77,6 +77,9 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	if authz.IsDraftAction(authz.Action(tool)) {
 		return executeDraft(ctx, db, principal, call, authz.Action(tool), raw)
 	}
+	if authz.IsCustomerAuditAction(authz.Action(tool)) {
+		return executeCustomerAudit(ctx, db, principal, authz.Action(tool), raw)
+	}
 	if authz.IsLocalSearchAction(authz.Action(tool)) {
 		result, err := executeLocalSearch(ctx, db, principal, call, authz.Action(tool), raw)
 		return result, false, err
