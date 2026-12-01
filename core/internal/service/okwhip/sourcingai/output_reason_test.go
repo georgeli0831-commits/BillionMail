@@ -61,7 +61,6 @@ func TestOutputFindingReasonsKeepEveryEvidenceGateClosed(t *testing.T) {
 		{"value-bounds", func(v *modelFinding) { v.Value = strings.Repeat("v", 1001) }, OutputValueBounds},
 		{"quote-bounds", func(v *modelFinding) { v.Quote = strings.Repeat("q", 1001) }, OutputQuoteBounds},
 		{"label", func(v *modelFinding) { v.Label = "verified" }, OutputLabel},
-		{"unknown-not-empty", func(v *modelFinding) { v.Label = "unknown" }, OutputUnknownValue},
 		{"source-not-seen", func(v *modelFinding) { v.SourceURL = "https://not-seen.example/" }, OutputSource},
 		{"quote-empty", func(v *modelFinding) { v.Quote = "" }, OutputQuoteEmpty},
 		{"value-empty", func(v *modelFinding) { v.Value = "" }, OutputValueEmpty},

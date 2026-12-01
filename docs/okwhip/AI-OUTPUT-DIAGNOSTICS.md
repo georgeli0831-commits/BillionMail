@@ -1,12 +1,12 @@
 # AI research output diagnostics
 
-This change exposes bounded rejection reasons. It does **not** establish why an earlier provider response failed, repair an unobserved response, or accept weaker evidence.
+The diagnostic commit exposes bounded rejection reasons. It does **not** establish why historical provider responses failed. The subsequent targeted unknown-placeholder compatibility fix is described separately below; it does not accept weaker evidence.
 
 ## Evidence and boundary
 
 The prior live acceptance completed with known token usage and repeated `MODEL_OUTPUT_INVALID` failures. The application did not retain raw replies; those historical failures cannot be retrospectively assigned a particular JSON, classification or quotation cause. Existing valid offline output fixtures pass the current prompt/validator contract.
 
-The adapter still uses its existing thirty-second constructor limit, output limit of 4096, non-streaming JSON mode and disabled DeepSeek/Qwen thinking. Existing usage settlement runs before content validation. No prompt, evidence rule, retry, token budget, supplier configuration or acceptance permission was changed.
+The adapter still uses its existing thirty-second constructor limit, output limit of 4096, non-streaming JSON mode and disabled DeepSeek/Qwen thinking. Existing usage settlement runs before content validation. The diagnostic-only commit did not change the prompt, evidence rules, retry, token budget, supplier configuration or acceptance permissions.
 
 ## Added diagnostic contract
 
@@ -39,3 +39,17 @@ No response body, prompt, customer value, quotation, source URL, credential, fie
 After normal source review, build and deployment, explicitly run **one company** with a one-call model allowance. Read the saved run/company `output_error_reason` and known usage. Do not repeat a batch or claim the historical failures are fixed. Use that concrete reason to reproduce and repair the actual contract mismatch locally; preserve the evidence and role/type gates and perform another narrow acceptance only when justified.
 
 This diagnostic change itself performed no production access, paid call, push or deployment.
+
+## Confirmed unknown-placeholder compatibility fix
+
+A subsequent controlled live diagnostic identified `UNKNOWN_NOT_EMPTY` for one company: a finding labelled unknown carried a value, quotation or source. The exact contents were not retained, and this does not establish the cause of the earlier batch failures.
+
+After the existing supported-field, uniqueness, value/quote bounds and label checks, an unknown finding is now reconstructed with empty value, quotation, source, retrieval time and evidence IDs. Those model-supplied extras are discarded, never fetched or persisted. This prevents an unsubstantiated placeholder from invalidating independently valid findings in the same reply.
+
+The change intentionally accepts this metadata shape by losing information. It does not convert unknown into fact/inference, write unknown evidence, overwrite an existing known classification, create a contact, grant channel consent or approve a prospect. The existing `addFinding` unknown branch performs no evidence/contact write. Phone and WhatsApp findings still require fact labels before normalization; unknown contact findings remain rejected. Email unknowns retain their pre-existing empty-unknown behavior. Every non-unknown source, literal quote, fact value, classification and contact rule stays unchanged.
+
+The prompt now asks the model to omit unavailable fields or emit entirely empty unknowns and explicitly to omit absent phone/WhatsApp fields. The old diagnostic enum remains readable for historical runs.
+
+Offline regression mixes a valid source-quoted fact with untrusted unknown extras and verifies their removal. It also verifies unsupported/duplicate/oversized fields and unknown contact labels still fail, and that false sources, fact values and quotations remain rejected. The isolated PG regression verifies one model call and one existing page fetch, known usage, only the valid new evidence, no guessed contact, no approval, preserved known classification, and no discarded unknown payload in results, runs or evidence. Whole `sourcingai` PG regression is run under the shared fixture lease.
+
+This local fix makes no production or paid request. Normal review/build/deployment and one explicit live-company acceptance remain separate steps.
