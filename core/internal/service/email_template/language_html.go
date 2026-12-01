@@ -300,8 +300,8 @@ func (doc *TranslationDocument) Apply(raw string) (string, error) {
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&output) != nil {
-		return "", translationInvalid("JSON_INVALID")
+	if err := decoder.Decode(&output); err != nil {
+		return "", translationJSONInvalid(raw, err)
 	}
 	if len(output.Translations) != len(doc.spans) {
 		return "", translationInvalid("TEXT_COUNT")
