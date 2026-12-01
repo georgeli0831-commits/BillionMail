@@ -94,3 +94,18 @@ python3 -m unittest qa/production-profile/test_mcp_acquisition.py
 ```
 
 Desktop client acceptance and a real Brave call are not covered by these tests.
+
+## Authorization inside the write transaction
+
+Every call from `codex-acquire` / `claude-acquire` commits only after a check inside the same business transaction, made after any native lock wait (`managedLiveTx`). It checks three things:
+
+- The token is unrevoked and unexpired, and still holds the action.
+- The token has exactly one issue record.
+- That issuer is still an active administrator.
+
+The token, the issue record and the issuer's account, role-link and role rows stay share-locked until commit:
+
+- A revocation, disabling or demotion committed first rolls the write back.
+- One started later waits for the transaction to end.
+
+The check covers database writes only. An external request made before the commit, such as a search preview, cannot be undone. Paid model and fetch calls in the AI runtime keep their own live authorization check before each request.

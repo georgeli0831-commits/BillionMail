@@ -98,7 +98,7 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	}
 	if authz.IsSourcingAction(authz.Action(tool)) {
 		return sourcingconsole.Execute(ctx, db, principal, authz.Action(tool), raw, func(ctx context.Context, tx gdb.TX, result any) error {
-			return agent.FinishTx(ctx, tx, call, "sha256:"+hash(result))
+			return finishCall(ctx, tx, principal, authz.Action(tool), call, "sha256:"+hash(result))
 		})
 	}
 	service := console.New(db)
