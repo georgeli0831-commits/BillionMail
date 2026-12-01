@@ -36,9 +36,12 @@ type Contact struct {
 	ID        int64 `json:"id"`
 	CompanyID int64 `json:"company_id"`
 	ContactInput
-	Suppressed bool  `json:"suppressed"`
-	CreatedAt  int64 `json:"created_at"`
-	UpdatedAt  int64 `json:"updated_at"`
+	Suppressed bool `json:"suppressed"`
+	// AuditArchived marks a duplicate the customer audit archived. It is a
+	// display flag only; the row is unchanged.
+	AuditArchived bool  `json:"audit_archived,omitempty"`
+	CreatedAt     int64 `json:"created_at"`
+	UpdatedAt     int64 `json:"updated_at"`
 }
 
 type ImportInput struct {

@@ -53,3 +53,15 @@ test('audit page compiles and states the scope boundary', async () => {
 	assert.match(source, /不会自动执行/)
 	assert.match(source, /不自动重试/)
 })
+
+test('company detail hides archived duplicate contacts from the list and the approval picker', async () => {
+	const path = fileURLToPath(new URL('../src/views/outreach/sourcing/CompanyDetail.vue', import.meta.url))
+	const source = await fs.readFile(path, 'utf8')
+	const { descriptor } = parse(source)
+	compileScript(descriptor, { id: 'company-detail' })
+	const template = descriptor.template.content
+	assert.ok(descriptor.scriptSetup.content.includes('!contact.audit_archived'))
+	assert.ok(template.includes('v-for="contact in listedContacts"'))
+	assert.ok(template.includes('listedContacts.map(contact =>'))
+	assert.ok(!template.includes('detail.contacts'), 'no view of contacts may bypass the archive filter')
+})

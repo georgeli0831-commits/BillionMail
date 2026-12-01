@@ -50,5 +50,25 @@ AI (optional): a saved, enabled model in the AI center. At most 10 conflict/revi
 - Auto-clean applies open exact findings only, one transaction each, keeping the lowest id. Each finding uses a deterministic key; a rule refusal moves the finding to manual review.
 - Undo deactivates only that action's archive rows and reopens the finding. Because originals were never written, later edits and opt-outs stay as they are; members changed since the action are reported.
 
+## How other modules treat archived records
+Archived records are hidden, not removed. Every module checks `okwhip_customer_audit_archive` through the dependency-free package `auditarchive`. If the table is missing, nothing is hidden.
+
+| Where | Effect |
+| --- | --- |
+| Candidate company list (`sourcing.ListCompanies`) | Archived companies are left out of the list and the total. |
+| Company detail contacts | Every contact is still returned, with `audit_archived: true` on archived ones. The page hides those from the list and from the approval picker and says how many are hidden. Write paths still see every contact, so deduplication is unchanged. |
+| Strategy search and WhatsApp acquisition pickers | Archived companies are not picked again, so no paid call is spent on a duplicate. |
+| WhatsApp identity list and company workspace summaries | Archived identities are hidden. A blocked or opted-out identity is always listed. Workspace totals and task counts still cover every identity. |
+| Original contact list (`GetContactsWithPage`) | Archived same-group duplicates are left out. |
+
+These stay unchanged:
+- reads by id;
+- exports;
+- suppression and unsubscribe;
+- send eligibility;
+- the audit page itself.
+
+After Undo, the record is listed again.
+
 ## Boundaries
 No MCP tool reaches these routes. The routes are not readonly or public, so neither the 15 read-only tools nor the draft scope can call them. No mail is sent.

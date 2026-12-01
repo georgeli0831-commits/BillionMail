@@ -1,6 +1,7 @@
 package whatsapp
 
 import (
+	"billionmail-core/internal/service/okwhip/auditarchive"
 	"context"
 	"strings"
 	"time"
@@ -124,11 +125,18 @@ func (s *Store) List(ctx context.Context, input ListInput) (Page[Identity], erro
 	}
 	input.Query = strings.ToLower(strings.TrimSpace(input.Query))
 	err := s.read(ctx, func(ctx context.Context, tx gdb.TX) error {
+		archive, err := auditarchive.PresentTX(tx)
+		if err != nil {
+			return err
+		}
 		where := ` WHERE (?=0 OR company_id=?) AND (?='' OR consent_status=?) AND
  (?=FALSE OR blocked=TRUE OR consent_status='opted_out' OR EXISTS(
  SELECT 1 FROM okwhip_sourcing_companies c WHERE c.id=okwhip_whatsapp_identities.company_id AND
  (c.status='excluded' OR EXISTS(SELECT 1 FROM okwhip_suppressions p WHERE p.kind='domain' AND c.domain<>'' AND (p.value=c.domain OR right(c.domain,length(p.value)+1)='.'||p.value)))))
- AND strpos(lower(display_name||' '||account_ref||' '||user_id||' '||phone),?)>0`
+ AND strpos(lower(display_name||' '||account_ref||' '||user_id||' '||phone),?)>0
+ AND (blocked=TRUE OR consent_status='opted_out' OR ` + auditarchive.Clause(archive, auditarchive.WhatsApp, "okwhip_whatsapp_identities.id") + `)`
+		// Archived duplicates are hidden, but a blocked or opted-out identity
+		// always stays listed so its opt-out remains visible.
 		args := []any{input.CompanyID, input.CompanyID, input.ConsentStatus, input.ConsentStatus, input.BlockedOnly, input.Query}
 		rows, err := tx.GetAll(`SELECT * FROM okwhip_whatsapp_identities`+where+` ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ? FOR SHARE`, append(args, input.Limit, input.Offset)...)
 		if err != nil {

@@ -3,6 +3,7 @@ package contact
 import (
 	v1 "billionmail-core/api/contact/v1"
 	"billionmail-core/internal/model/entity"
+	"billionmail-core/internal/service/okwhip/auditarchive"
 	"billionmail-core/internal/service/okwhip/webhook"
 	"context"
 	"database/sql"
@@ -198,7 +199,15 @@ func ContactsGroupWithPage(ctx context.Context, page, pageSize int, keyword stri
 }
 
 func GetContactsWithPage(ctx context.Context, page, pageSize int, groupId int, keyword string, status int) (total int, list []*entity.Contact, err error) {
-	model := g.DB().Model("bm_contacts").Safe()
+	// Okwhip modification, 2026-12-01: contacts the customer audit archived
+	// as same-group duplicates are left out of this list. Reads by id,
+	// exports and sending are unchanged.
+	archive, err := auditarchive.PresentDB(ctx, g.DB())
+	if err != nil {
+		return 0, nil, err
+	}
+	visible := auditarchive.Clause(archive, auditarchive.Contact, "bm_contacts.id")
+	model := g.DB().Model("bm_contacts").Safe().Where(visible)
 
 	// Add query conditions
 	if groupId > 0 {
@@ -236,7 +245,8 @@ func GetContactsWithPage(ctx context.Context, page, pageSize int, groupId int, k
 	}
 
 	subQuery := g.DB().Model("bm_contacts").
-		Fields("DISTINCT ON (email) id,attribs, status")
+		Fields("DISTINCT ON (email) id,attribs, status").
+		Where(visible)
 
 	if len(conditions) > 0 {
 		subQuery = subQuery.Where(conditions)
