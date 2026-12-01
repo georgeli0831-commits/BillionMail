@@ -39,6 +39,11 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 	server.BindHandler("/login", func(r *ghttp.Request) { r.Response.Write("spa") })
 	server.BindHandler("/settings/account-security", func(r *ghttp.Request) { r.Response.Write("spa") })
 	server.BindHandler("/api/okwhip/auth/cf/login", func(r *ghttp.Request) { r.Response.Write("ok") })
+	var verify string
+	server.BindHandler("/api/okwhip/whatsapp/webhook", func(r *ghttp.Request) {
+		verify = r.URL.Query().Get("hub.verify_token")
+		r.Response.Write("1")
+	})
 	server.BindHandler("/normal", func(r *ghttp.Request) { r.Response.Write("normal") })
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
@@ -50,6 +55,7 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 		"/login?sso=private-sso-ticket",
 		"/settings/account-security?bind_ticket=private-bind-ticket",
 		"/api/okwhip/auth/cf/login",
+		"/api/okwhip/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=private-verify-token&hub.challenge=1",
 		"/normal?keep=visible",
 	} {
 		req, _ := http.NewRequest("GET", origin+path, nil)
@@ -64,7 +70,7 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 		_, _ = io.Copy(io.Discard, res.Body)
 		res.Body.Close()
 	}
-	if code != "private-oauth-code" || state != "private-oauth-state" {
+	if code != "private-oauth-code" || state != "private-oauth-state" || verify != "private-verify-token" {
 		t.Fatal("redaction ran before the handler read its parameters")
 	}
 	var contents string
@@ -82,7 +88,7 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 	if !strings.Contains(contents, "/api/okwhip/auth/google/callback") || !strings.Contains(contents, "/login") {
 		t.Fatal("missing access log lines", contents)
 	}
-	for _, private := range []string{"private-oauth-code", "private-oauth-state", "private-sso-ticket", "private-bind-ticket", "private-referer-code", "private-access-assertion"} {
+	for _, private := range []string{"private-oauth-code", "private-oauth-state", "private-sso-ticket", "private-bind-ticket", "private-referer-code", "private-access-assertion", "private-verify-token"} {
 		if strings.Contains(contents, private) {
 			t.Fatal("access log leaked", private, contents)
 		}

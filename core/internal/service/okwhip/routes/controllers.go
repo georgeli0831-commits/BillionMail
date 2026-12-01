@@ -23,6 +23,7 @@ import (
 	"billionmail-core/internal/controller/okwhip_suppression"
 	"billionmail-core/internal/controller/okwhip_unsubscribe"
 	"billionmail-core/internal/controller/okwhip_whatsapp"
+	"billionmail-core/internal/controller/okwhip_whatsapp_cloud"
 	"billionmail-core/internal/controller/operation_log"
 	"billionmail-core/internal/controller/overview"
 	"billionmail-core/internal/controller/rbac"
@@ -61,6 +62,8 @@ func Controllers() []interface{} {
 	}
 	if authz.WhatsAppAvailable() {
 		controllers = append(controllers, okwhip_whatsapp.NewV1())
+		// Okwhip modification, 2026-12-01: official Cloud API on top of W1.
+		controllers = append(controllers, okwhip_whatsapp_cloud.NewV1())
 	}
 	if authz.WhatsAppAcquisitionAvailable() {
 		controllers = append(controllers, okwhip_acquisition.NewV1())

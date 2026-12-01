@@ -70,6 +70,12 @@
 										:write="session.write.bind(session)"
 										@page="session.page('drafts', $event)"
 								/></n-tab-pane>
+								<n-tab-pane name="cloud-send" tab="官方发送" display-directive="if"
+									><cloud-send
+										:identity="state.detail.identity"
+										:drafts="state.detail.drafts.list"
+										:busy="busy"
+								/></n-tab-pane>
 							</n-tabs>
 							<n-card v-else
 								><n-empty
@@ -104,6 +110,9 @@
 					:initial="editingDetail"
 					:busy="busy"
 					:write="session.write.bind(session)" />
+			</n-tab-pane>
+			<n-tab-pane name="cloud" tab="官方接口" display-directive="if">
+				<n-space vertical :size="16"><cloud-settings /><cloud-inbox /></n-space>
 			</n-tab-pane>
 			<n-tab-pane name="acquisition" tab="AI获客与筛选" display-directive="show">
 				<acquisition-view
@@ -150,6 +159,9 @@ import Timeline from './Timeline.vue'
 import Drafts from './Drafts.vue'
 import CompanyPane from './CompanyPane.vue'
 import Tasks from './Tasks.vue'
+import CloudSettings from './cloud/CloudSettings.vue'
+import CloudInbox from './cloud/CloudInbox.vue'
+import CloudSend from './cloud/CloudSend.vue'
 const { state, session } = useWhatsAppWorkspace()
 const capability = useWhatsAppStore(),
 	aiCenter = useAICenterStore()
