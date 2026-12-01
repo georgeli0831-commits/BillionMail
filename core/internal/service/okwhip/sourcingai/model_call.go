@@ -116,6 +116,9 @@ func modelPromptForTarget(name string, pages []sourcingweb.Page, output int, tar
 	}
 	raw, _ := json.Marshal(input)
 	system := researchSystem
+	// Use the same coded values as validation; natural-language categories
+	// cannot be safely applied to the existing candidate schema.
+	system += " For company_type use exactly one of [" + strings.Join(companyTypeValues, ", ") + "]; for entity_role use exactly one of [" + strings.Join(entityRoleValues, ", ") + "]. For company_type, entity_role, food_fit_reason and purchase_signal_reason use label inference (or unknown with empty value, quote and source_url). Emit at most one finding per field. For fact, value must occur verbatim as one continuous excerpt inside quote; do not summarize multiple products into one fact. Prefer short exact quotes under 240 characters."
 	if target == targetWhatsApp {
 		system += ` This job targets public WhatsApp contact research. Additional fields phone and whatsapp_url are allowed only as fact: the exact value must appear verbatim in the exact page quote. phone must explicitly start with + and include its international number; never guess a country code. whatsapp_url must be an explicit HTTPS wa.me international-number link in the supplied company page, never construct it from a phone. Omit contact fields when absent. Only the company's own website can support contact fields. Published numbers and links remain source_unverified, consent_unknown and platform_unverified; never invent a BSUID, account status, consent or service window. Prioritize company_type, entity_role, products, whatsapp_url and phone; existing email evidence does not complete this job.`
 	}
