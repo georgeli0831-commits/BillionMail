@@ -125,6 +125,7 @@ export interface CompanyDetail {
 	import_batches: ImportBatch[]
 }
 export interface ImportBatch {
+	batch_name: string
 	id: number
 	strategy_id: number
 	strategy_version: number
@@ -183,6 +184,11 @@ export interface ImportInput {
 	retrieved_at: number
 }
 export interface ImportPreview {
+	actions: { row: number; company_id?: number; disposition: string; reason: string }[]
+	new_count: number
+	reused_count: number
+	review_count: number
+	conflict_count: number
 	count: number
 	samples: { row: number; company: CompanyInput; email: string }[]
 	errors: { row: number; code: string }[]
@@ -195,6 +201,11 @@ export interface ImportPreview {
 	duplicate_suggestions_truncated: boolean
 }
 export interface ImportResult {
+	batch_name: string
+	new_count: number
+	reused_count: number
+	review_count: number
+	conflict_count: number
 	batch_id: number
 	count: number
 	company_ids: number[]

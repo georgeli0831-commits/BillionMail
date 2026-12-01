@@ -7,6 +7,8 @@ import (
 )
 
 type LocalSearchPreview struct {
+	BatchID            int64               `json:"batch_id,omitempty"`
+	BatchName          string              `json:"batch_name,omitempty"`
 	Results            []LocalSearchResult `json:"results"`
 	RequestsUsed       int                 `json:"requests_used"`
 	Ephemeral          bool                `json:"ephemeral"`

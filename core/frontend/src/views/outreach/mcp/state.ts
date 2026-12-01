@@ -42,6 +42,8 @@ export const MCP_CLIENT_IDS = [
 	...DRAFT_CLIENT_IDS,
 ] as const
 export const MCP_SCOPES = [
+	'sourcing_batches_list',
+	'sourcing_batch_companies',
 	'suppression_check',
 	'suppression_add',
 	'get_task_overview',

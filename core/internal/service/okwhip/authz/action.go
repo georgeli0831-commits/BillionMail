@@ -58,7 +58,7 @@ func knownAction(action Action) bool {
 		return true
 	}
 	switch action {
-	case SuppressionList, SuppressionRemove, SuppressionImport, AgentTokenIssue, AgentTokenList, AgentTokenRevoke, SourcingCompaniesApprove, LocalAIManage:
+	case SuppressionList, SuppressionRemove, SuppressionImport, AgentTokenIssue, AgentTokenList, AgentTokenRevoke, SourcingCompaniesApprove, SourcingCustomsDefault, LocalAIManage:
 		return true
 	}
 	return false

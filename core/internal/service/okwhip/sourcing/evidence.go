@@ -9,7 +9,7 @@ import (
 
 func evidenceReferencesTx(tx gdb.TX, companyID int64, input EvidenceInput) error {
 	if input.ImportBatchID > 0 {
-		row, err := tx.GetOne(`SELECT i.row_count FROM okwhip_sourcing_imports i JOIN okwhip_sourcing_companies c ON c.import_batch_id=i.id WHERE i.id=? AND c.id=? AND c.import_row=?`, input.ImportBatchID, companyID, input.ImportRow)
+		row, err := tx.GetOne(`SELECT i.row_count FROM okwhip_sourcing_imports i JOIN okwhip_sourcing_import_members m ON m.batch_id=i.id WHERE i.id=? AND m.company_id=? AND m.source_row=?`, input.ImportBatchID, companyID, input.ImportRow)
 		if err != nil {
 			return err
 		}

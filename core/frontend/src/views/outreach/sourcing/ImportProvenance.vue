@@ -5,11 +5,12 @@
 		:key="batch.id"
 		size="small"
 		class="mb-16px"
-		:title="`批次 #${batch.id} · ${batch.source_name}`">
+		:title="batch.batch_name || `批次 #${batch.id} · ${batch.source_name}`">
 		<n-descriptions label-placement="top" :column="2" bordered>
 			<n-descriptions-item label="进入方式">{{
 				batch.source === 'browser_file' ? '浏览器本地文件解析' : 'MCP 规范行'
 			}}</n-descriptions-item>
+			<n-descriptions-item label="原始来源说明">{{ batch.source_name }}</n-descriptions-item>
 			<n-descriptions-item label="数据类别">{{
 				sourceNames[batch.source_kind] || batch.source_kind
 			}}</n-descriptions-item>

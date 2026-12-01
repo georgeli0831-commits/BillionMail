@@ -1820,6 +1820,8 @@
 				"get_task_overview": "Read task overview",
 				"get_api_overview_stats": "Read API overview",
 				"get_task_send_count_summary": "Read task send summary",
+				"sourcing_batches_list": "Read date and source batches (no ephemeral results)",
+				"sourcing_batch_companies": "Read companies linked to a batch",
 				"sourcing_strategies_list": "读取开发策略列表",
 				"sourcing_strategies_get": "读取开发策略版本",
 				"sourcing_strategies_create": "创建开发策略",
@@ -1867,6 +1869,7 @@
 			"legacySearchCollision": "Legacy credential (search preset name collision; original scopes unchanged)"
 		},
 		"sourcing": {
+			"batches": "Source batches",
 			"strategies": "开发策略",
 			"companies": "候选公司",
 			"imports": "数据导入",

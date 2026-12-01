@@ -168,6 +168,16 @@ const route = useRoute(),
 	entryLoading = ref(false),
 	entryError = ref(''),
 	entryNotice = ref('')
+watch(
+	() => route.query.run_id,
+	id => {
+		if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) {
+			runID.value = id
+			load(id)
+		}
+	},
+	{ immediate: true }
+)
 let entryGeneration = 0
 watch(
 	() => ({

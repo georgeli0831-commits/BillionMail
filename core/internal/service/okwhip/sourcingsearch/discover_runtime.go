@@ -2,6 +2,7 @@ package sourcingsearch
 
 import (
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"context"
 	"encoding/json"
 	"errors"
@@ -128,7 +129,14 @@ func writeDiscovery(tx gdb.TX, run DiscoveryRun, lease int64) error {
 	run.Version++
 	run.UpdatedAt = time.Now().Unix()
 	_, err := tx.Exec(`UPDATE okwhip_sourcing_discovery_runs SET status=?,version=?,data=CAST(? AS JSONB),lease_until=?,updated_at=? WHERE id=?`, run.Status, run.Version, encoded(run), lease, run.UpdatedAt, run.ID)
-	return err
+	if err != nil {
+		return err
+	}
+	failed := 0
+	if run.Status == "failed" || run.Status == "interrupted" {
+		failed = 1
+	}
+	return customerbatch.UpdateTx(tx, "discovery", run.ID, run.Status, customerbatch.Counts{Results: len(run.Results), Failed: failed})
 }
 
 func (s *Store) executeDiscovery(ctx context.Context, job discoveryJob, deps discoveryDependencies) {

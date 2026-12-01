@@ -3,6 +3,9 @@ package authz
 import "os"
 
 const (
+	SourcingBatchCompanies   Action = "sourcing_batch_companies"
+	SourcingBatchesList      Action = "sourcing_batches_list"
+	SourcingCustomsDefault   Action = "sourcing_customs_default"
 	SourcingStrategiesList   Action = "sourcing_strategies_list"
 	SourcingStrategiesGet    Action = "sourcing_strategies_get"
 	SourcingStrategiesCreate Action = "sourcing_strategies_create"
@@ -22,14 +25,14 @@ const (
 // Newly added scopes are never added to an existing token. Token issuance must
 // explicitly select each action; approval remains a UI-only owner action.
 func SourcingAgentActions() []Action {
-	actions := append([]Action{SourcingStrategiesList, SourcingStrategiesGet, SourcingStrategiesCreate, SourcingStrategiesUpdate,
+	actions := append([]Action{SourcingBatchesList, SourcingBatchCompanies, SourcingStrategiesList, SourcingStrategiesGet, SourcingStrategiesCreate, SourcingStrategiesUpdate,
 		SourcingCompaniesList, SourcingCompaniesGet, SourcingCompaniesCreate, SourcingCompaniesUpdate,
 		SourcingCompaniesExclude, SourcingEvidenceAdd, SourcingContactsAdd, SourcingImportPreview, SourcingImportCommit}, SearchAgentActions()...)
 	return append(append(actions, AIAgentActions()...), LocalSearchAgentActions()...)
 }
 
 func IsSourcingAction(action Action) bool {
-	if IsTaxonomyAction(action) || action == SourcingCompaniesApprove {
+	if IsTaxonomyAction(action) || action == SourcingCompaniesApprove || action == SourcingCustomsDefault {
 		return true
 	}
 	for _, known := range SourcingAgentActions() {

@@ -74,7 +74,19 @@ type DuplicateSuggestion struct {
 	Reason    string `json:"reason"`
 }
 
+type ImportAction struct {
+	Row         int    `json:"row"`
+	CompanyID   int64  `json:"company_id,omitempty"`
+	Disposition string `json:"disposition"`
+	Reason      string `json:"reason"`
+}
+
 type ImportPreview struct {
+	Actions                       []ImportAction        `json:"actions"`
+	NewCount                      int                   `json:"new_count"`
+	ReusedCount                   int                   `json:"reused_count"`
+	ReviewCount                   int                   `json:"review_count"`
+	ConflictCount                 int                   `json:"conflict_count"`
 	Count                         int                   `json:"count"`
 	Samples                       []ImportSample        `json:"samples"`
 	Errors                        []ImportRowError      `json:"errors"`
@@ -88,6 +100,11 @@ type ImportPreview struct {
 }
 
 type ImportResult struct {
+	BatchName              string  `json:"batch_name"`
+	NewCount               int     `json:"new_count"`
+	ReusedCount            int     `json:"reused_count"`
+	ReviewCount            int     `json:"review_count"`
+	ConflictCount          int     `json:"conflict_count"`
 	BatchID                int64   `json:"batch_id"`
 	Count                  int     `json:"count"`
 	CompanyIDs             []int64 `json:"company_ids"`
@@ -97,6 +114,7 @@ type ImportResult struct {
 }
 
 type ImportBatch struct {
+	BatchName              string         `json:"batch_name"`
 	ID                     int64          `json:"id"`
 	StrategyID             int64          `json:"strategy_id"`
 	StrategyVersion        int            `json:"strategy_version"`

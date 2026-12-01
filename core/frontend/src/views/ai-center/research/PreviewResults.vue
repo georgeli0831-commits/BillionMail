@@ -1,4 +1,7 @@
 <template>
+	<n-alert v-if="result.batch_name" type="info" class="mb-16px"
+		>{{ result.batch_name }} · 临时结果未保存</n-alert
+	>
 	<div>
 		<p role="status">
 			{{ providerLabel(result.provider) }} · 临时结果 {{ result.results.length }} 条 · 请求

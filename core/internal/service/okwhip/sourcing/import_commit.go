@@ -1,8 +1,10 @@
 package sourcing
 
 import (
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,33 +74,73 @@ func (s *Store) CommitImport(ctx context.Context, input ImportInput, actor Actor
 			return ImportResult{}, err
 		}
 		result := ImportResult{BatchID: batchID, Count: len(parsed), CompanyIDs: []int64{}, Source: actor.Source, ClientDeclaredSHA256: input.ClientDeclaredSHA256, CanonicalPayloadSHA256: preview.CanonicalPayloadSHA256}
+		family := "other_import"
+		if input.SourceKind == "customs" {
+			family = "customs"
+		}
+		batch, err := customerbatch.RegisterTx(tx, customerbatch.Input{Family: family, Provider: input.SourceKind, Operation: "import", OriginKind: "import", OriginID: strconv.FormatInt(batchID, 10), SourceName: input.SourceName, StrategyID: input.StrategyID, Status: "completed", StorageMode: "stored", CreatedAt: time.Now().Unix()})
+		if err != nil {
+			return ImportResult{}, err
+		}
+		result.BatchName = batch.Name
 		for _, row := range parsed {
 			blocked, err := rowSuppressedTx(ctx, tx, row)
 			if err != nil {
 				return ImportResult{}, err
 			}
-			company, err := insertCompanyTx(tx, input.StrategyID, input.StrategyVersion, row.Company)
+			companyID, err := exactImportCompanyTx(tx, input.StrategyID, input.StrategyVersion, row, batchID)
 			if err != nil {
 				return ImportResult{}, err
 			}
-			if _, err := tx.Exec(`UPDATE okwhip_sourcing_companies SET import_batch_id=?,import_row=? WHERE id=?`, batchID, row.Number, company.ID); err != nil {
-				return ImportResult{}, err
-			}
-			if err := importEvidenceTx(tx, company.ID, batchID, row, input); err != nil {
-				return ImportResult{}, err
-			}
-			if row.Contact != nil {
-				if err := insertContactTx(tx, company.ID, *row.Contact); err != nil {
+			disposition := "reused"
+			if companyID == 0 {
+				similar, err := similarImportCompanyTx(tx, row)
+				if err != nil {
+					return ImportResult{}, err
+				}
+				company, err := insertCompanyTx(tx, input.StrategyID, input.StrategyVersion, row.Company)
+				if err != nil {
+					return ImportResult{}, err
+				}
+				companyID = company.ID
+				disposition = "new"
+				result.NewCount++
+				if _, err := tx.Exec(`UPDATE okwhip_sourcing_companies SET import_batch_id=?,import_row=? WHERE id=?`, batchID, row.Number, companyID); err != nil {
+					return ImportResult{}, err
+				}
+				if row.Contact != nil {
+					if err := insertContactTx(tx, companyID, *row.Contact); err != nil {
+						return ImportResult{}, err
+					}
+				}
+				if blocked || similar {
+					disposition = "review"
+					result.ReviewCount++
+					if similar {
+						result.ConflictCount++
+					}
+					if _, err := tx.Exec(`UPDATE okwhip_sourcing_companies SET status='review' WHERE id=?`, companyID); err != nil {
+						return ImportResult{}, err
+					}
+				}
+			} else {
+				result.ReusedCount++
+				if _, err := tx.Exec(`UPDATE okwhip_sourcing_companies SET version=version+1,updated_at=? WHERE id=?`, time.Now().Unix(), companyID); err != nil {
 					return ImportResult{}, err
 				}
 			}
-			if blocked {
-				if _, err := tx.Exec(`UPDATE okwhip_sourcing_companies SET status='review' WHERE id=?`, company.ID); err != nil {
-					return ImportResult{}, err
-				}
+			if err := importMemberTx(tx, batchID, companyID, input.StrategyID, row, disposition); err != nil {
+				return ImportResult{}, err
 			}
-			result.CompanyIDs = append(result.CompanyIDs, company.ID)
+			if err := importEvidenceTx(tx, companyID, batchID, row, input); err != nil {
+				return ImportResult{}, err
+			}
+			result.CompanyIDs = append(result.CompanyIDs, companyID)
 		}
+		if err := customerbatch.UpdateTx(tx, "import", strconv.FormatInt(batchID, 10), "completed", customerbatch.Counts{New: result.NewCount, Reused: result.ReusedCount, Review: result.ReviewCount, Conflict: result.ConflictCount, Results: len(parsed)}); err != nil {
+			return ImportResult{}, err
+		}
+
 		return result, nil
 	})
 }

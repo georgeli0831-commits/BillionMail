@@ -1,6 +1,7 @@
 package sourcingai
 
 import (
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"context"
 	"encoding/json"
@@ -44,7 +45,10 @@ func (s *Store) saveResult(ctx context.Context, j job, result CompanyResult) err
 		}
 		run.Completed = int(count)
 		_, err = tx.Exec(`UPDATE okwhip_sourcing_ai_runs SET data=CAST(? AS JSONB),version=version+1,updated_at=? WHERE id=?`, encode(run), now, j.Run.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		return customerbatch.UpdateTx(tx, "ai", run.ID, run.Status, customerbatch.Counts{Results: run.Completed})
 	})
 }
 func (s *Store) finish(ctx context.Context, j job, status, code string) error {
@@ -63,7 +67,17 @@ func (s *Store) finish(ctx context.Context, j job, status, code string) error {
 		run.Status = status
 		run.ErrorCode = code
 		_, err = tx.Exec(`UPDATE okwhip_sourcing_ai_runs SET data=CAST(? AS JSONB),status=?,version=version+1,lease_until=0,updated_at=? WHERE id=?`, encode(run), status, time.Now().Unix(), j.Run.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		failed := 0
+		if status != "completed" {
+			failed = run.Total - run.Completed
+			if failed < 0 {
+				failed = 0
+			}
+		}
+		return customerbatch.UpdateTx(tx, "ai", run.ID, status, customerbatch.Counts{Results: run.Completed, Failed: failed})
 	})
 }
 func (s *Store) stepActor(j job, companyID int64, step string, input any) sourcing.Actor {

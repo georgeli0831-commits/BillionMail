@@ -175,6 +175,11 @@ func (f *httpFixture) issue(t *testing.T, client string) agent.IssuedToken {
 	t.Helper()
 	scopes := []string{}
 	for _, action := range authz.AvailableAgentActions() {
+		// These fixtures intentionally model the pre-batch token contract. New
+		// batch scopes are issued explicitly in customer_batches_test.go.
+		if action == authz.SourcingBatchesList || action == authz.SourcingBatchCompanies {
+			continue
+		}
 		scopes = append(scopes, string(action))
 	}
 	issued, err := agent.NewStore(f.db).Issue(context.Background(), f.owner, agent.IssueInput{ClientID: client, Scopes: scopes, Confirm: true, IdempotencyKey: "synthetic-issue-" + client})

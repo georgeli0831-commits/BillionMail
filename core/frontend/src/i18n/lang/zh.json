@@ -1831,6 +1831,8 @@
 				"get_task_overview": "读取任务概览",
 				"get_api_overview_stats": "读取 API 概览",
 				"get_task_send_count_summary": "读取任务发送汇总",
+				"sourcing_batches_list": "读取日期和来源批次（不含临时搜索结果）",
+				"sourcing_batch_companies": "读取批次关联客户资料",
 				"sourcing_strategies_list": "读取开发策略列表",
 				"sourcing_strategies_get": "读取开发策略版本",
 				"sourcing_strategies_create": "创建开发策略",
@@ -1878,6 +1880,7 @@
 			"legacySearchCollision": "旧凭证（名称与搜索预设相同，权限保持原样）"
 		},
 		"sourcing": {
+			"batches": "来源批次",
 			"strategies": "开发策略",
 			"companies": "候选公司",
 			"imports": "数据导入",
