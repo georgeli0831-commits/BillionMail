@@ -44,7 +44,7 @@ Boundaries, all enforced in Go and covered by synthetic PG tests:
   60,000 tokens; there is no budget tool. At most 200 execution calls per token
   (started or succeeded), then 429. The per-client per-minute limit still applies.
 - **Idempotency.** Create, decide and undo need a client key (8–48 chars); it is
-  stored as `mcp-<token>-<key>`, so it never collides with console keys or other
+  stored as `mcp-` plus a fixed 40-hex digest of token and key (44 characters for any token ID or 8–48 character key), so it never collides with console keys or other
   tokens. Same key + same input replays; same key + different input conflicts.
   Step, cancel and clean are naturally repeatable.
 - **Live revocation.** Every write transaction share-locks the issuing owner's

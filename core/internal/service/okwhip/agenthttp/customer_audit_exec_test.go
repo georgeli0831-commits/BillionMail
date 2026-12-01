@@ -4,6 +4,7 @@ package agenthttp
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"billionmail-core/internal/service/okwhip/agent"
@@ -181,4 +182,78 @@ func TestCustomerAuditMCPExecutionScopesAreExplicit(t *testing.T) {
 	if status, _ := execCall(t, f, token, authz.CustomerAuditRunCreate, map[string]any{"kinds": []string{"contact"}, "group_id": 1, "idempotency_key": "create-off-0001"}); status == 200 {
 		t.Fatal("execution with the flag off")
 	}
+}
+
+// Review of c6ff073: the scoped key was "mcp-<token>-<key>", so token 1 with
+// an 8-character key gave 14 characters and the store (16–80) refused a
+// legal create, decide or undo. The key is now a fixed-length digest.
+func TestCustomerAuditMCPShortKeyOnTokenOne(t *testing.T) {
+	f, _ := auditFixture(t)
+	t.Setenv(authz.CustomerAuditExecEnv, "true")
+	token := execToken(t, f, "codex-audit", authz.CustomerAuditAgentActions())
+	// Give this token ID 1 (the shortest prefix); IDs have no foreign keys.
+	for _, statement := range []string{
+		`UPDATE okwhip_agent_tokens SET id=id+1000000 WHERE id=1`,
+		`UPDATE okwhip_agent_owner_audit SET token_id=token_id+1000000 WHERE token_id=1`,
+		`UPDATE okwhip_agent_calls SET token_id=token_id+1000000 WHERE token_id=1`,
+	} {
+		f.exec(t, statement)
+	}
+	f.exec(t, `UPDATE okwhip_agent_tokens SET id=1 WHERE id=?`, token.ID)
+	f.exec(t, `UPDATE okwhip_agent_owner_audit SET token_id=1 WHERE token_id=?`, token.ID)
+	f.exec(t, `UPDATE okwhip_agent_calls SET token_id=1 WHERE token_id=?`, token.ID)
+	token.ID = 1
+
+	status, created := execCall(t, f, token, authz.CustomerAuditRunCreate, map[string]any{"kinds": []string{"contact"}, "group_id": 1, "idempotency_key": "abcdefgh"})
+	run := resultOf(created)
+	if status != 200 || run["origin_token"] != float64(1) {
+		t.Fatal("create with an 8-character key on token 1", status, created)
+	}
+	if status, again := execCall(t, f, token, authz.CustomerAuditRunCreate, map[string]any{"kinds": []string{"contact"}, "group_id": 1, "idempotency_key": "abcdefgh"}); status != 200 || resultOf(again)["id"] != run["id"] {
+		t.Fatal("same key must replay the same run", status, again)
+	}
+	runID := int64(run["id"].(float64))
+	for i := 0; i < 50; i++ {
+		status, body := execCall(t, f, token, authz.CustomerAuditRunStep, map[string]any{"run_id": runID})
+		if status != 200 {
+			t.Fatal("step", status, body)
+		}
+		if resultOf(body)["state"] == "completed" {
+			break
+		}
+	}
+	status, cleaned := execCall(t, f, token, authz.CustomerAuditAutoClean, map[string]any{"run_id": runID, "limit": 10})
+	if status != 200 || resultOf(cleaned)["archived"] != float64(1) {
+		t.Fatal("auto clean", status, cleaned)
+	}
+	action, _ := f.db.GetOne(context.Background(), `SELECT a.id FROM okwhip_customer_audit_actions a JOIN okwhip_customer_audit_findings f ON f.id=a.finding_id WHERE f.run_id=?`, runID)
+	if status, body := execCall(t, f, token, authz.CustomerAuditUndo, map[string]any{"action_id": action["id"].Int64(), "idempotency_key": "undo1234"}); status != 200 {
+		t.Fatal("undo with an 8-character key on token 1", status, body)
+	}
+	finding, _ := f.db.GetOne(context.Background(), `SELECT id,version FROM okwhip_customer_audit_findings WHERE run_id=? LIMIT 1`, runID)
+	if status, body := execCall(t, f, token, authz.CustomerAuditDecide, map[string]any{"finding_id": finding["id"].Int64(), "finding_version": finding["version"].Int(), "decision": "dismiss", "idempotency_key": "dec12345"}); status != 200 {
+		t.Fatal("decide with an 8-character key on token 1", status, body)
+	}
+	for _, k := range []string{"abcdefgh", strings.Repeat("z", 48)} {
+		if key, err := auditKey(1, k); err != nil || len(key) != 44 {
+			t.Fatalf("scoped key must be fixed length: %q %v", key, err)
+		}
+	}
+	if a, _ := auditKey(1, "abcdefgh"); a == mustKey(t, 2, "abcdefgh") {
+		t.Fatal("keys of different tokens must differ")
+	}
+	for _, bad := range []string{"abcdefg", strings.Repeat("z", 49), "bad key!"} {
+		if status, _ := execCall(t, f, token, authz.CustomerAuditRunCreate, map[string]any{"kinds": []string{"contact"}, "group_id": 1, "idempotency_key": bad}); status != 400 {
+			t.Fatal("key outside 8–48 accepted", bad, status)
+		}
+	}
+}
+
+func mustKey(t *testing.T, token int64, key string) string {
+	t.Helper()
+	k, err := auditKey(token, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
 }

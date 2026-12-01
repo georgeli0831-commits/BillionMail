@@ -8,6 +8,8 @@ package agenthttp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,7 +65,10 @@ func auditKey(tokenID int64, key string) (string, error) {
 	if !auditKeyPattern.MatchString(key) {
 		return "", agent.ErrInvalid
 	}
-	return fmt.Sprintf("mcp-%d-%s", tokenID, key), nil
+	// A fixed-length digest: 4 + 40 characters whatever the token ID or the
+	// client key length, inside the store's 16–80 key contract.
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s", tokenID, key)))
+	return "mcp-" + hex.EncodeToString(sum[:20]), nil
 }
 
 func executeCustomerAuditExec(ctx context.Context, db gdb.DB, p authz.Principal, call agent.Call, action authz.Action, raw json.RawMessage) (any, bool, error) {
