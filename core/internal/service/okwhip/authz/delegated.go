@@ -15,9 +15,11 @@ import (
 // (okwhip_agent_owner_audit action=issue) and the owner is still an active
 // admin allowed to issue tokens. Callers use it for read actions only, after
 // Authorize has verified the caller's own token and scope; it never covers
-// records created by another MCP client. Any storage error refuses.
+// records created by another MCP client, and only the two remote clients may
+// use it; local (legacy) clients keep strict client isolation. Any storage
+// error refuses.
 func DelegatedOwnerRead(ctx context.Context, db gdb.DB, caller, original Principal) bool {
-	if db == nil || caller.Channel != "mcp" || caller.ClientID == "" || caller.TokenID <= 0 || caller.AccountID <= 0 ||
+	if db == nil || caller.Channel != "mcp" || !delegatedReadClient(caller.ClientID) || caller.TokenID <= 0 || caller.AccountID <= 0 ||
 		original.Channel != "ui" || original.AccountID <= 0 || original.ClientID != "" || original.TokenID != 0 {
 		return false
 	}
@@ -27,4 +29,10 @@ func DelegatedOwnerRead(ctx context.Context, db gdb.DB, caller, original Princip
 		return false
 	}
 	return Authorize(ctx, db, Principal{Channel: "ui", AccountID: original.AccountID}, AgentTokenIssue) == nil
+}
+
+// delegatedReadClient is the closed remote client list (agent.RemoteClients);
+// authz cannot import agent.
+func delegatedReadClient(client string) bool {
+	return client == "claude-remote" || client == "codex-remote"
 }

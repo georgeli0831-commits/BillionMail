@@ -37,10 +37,15 @@ func TestRemoteDelegatedOwnerAIRead(t *testing.T) {
 	}
 	clientRun := f.sourcingCall(t, string(authz.SourcingAIStart), args)["id"].(string)
 
-	// A local client issued by the same owner gets the delegated read but never
-	// the cancel write through it.
-	if got := f.sourcingCall(t, string(authz.SourcingAIGet), sourcingconsole.SearchGetArgs{RunID: ownerRun.ID}); got["id"] != ownerRun.ID {
-		t.Fatal("issuer-owner UI task not readable")
+	// A local (legacy) client issued by the same owner, holding AI read and
+	// cancel scopes, keeps strict client isolation: no read, no cancel.
+	for _, action := range []authz.Action{authz.SourcingAIGet, authz.SourcingAIResult} {
+		if status, body := f.request(t, "POST", CallPath, f.first.Token, call(string(action), sourcingconsole.SearchGetArgs{RunID: ownerRun.ID}), nil); status == 200 || body["result"] != nil {
+			t.Fatalf("legacy client read the owner UI task via %s", action)
+		}
+	}
+	if got := f.sourcingCall(t, string(authz.SourcingAIGet), sourcingconsole.SearchGetArgs{RunID: clientRun}); got["id"] != clientRun {
+		t.Fatal("legacy client lost its own task")
 	}
 	cancel := sourcingconsole.AICancelArgs{RunID: ownerRun.ID, Version: ownerRun.Version, IdempotencyKey: "delegated-cancel-1"}
 	if status, _ := f.request(t, "POST", CallPath, f.first.Token, call(string(authz.SourcingAICancel), cancel), nil); status == 200 {
