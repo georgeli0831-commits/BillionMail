@@ -51,7 +51,8 @@ SSO_SECRET_FILE = "/run/secrets/okwhip-sso/google-client-secret"
 OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE",
             "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6",
             "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE", "BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING",
-            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC"}
+            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "BILLIONMAIL_OKWHIP_MCP_ACQUISITION",
+            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC"}
 # Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
 # a Unix socket in this host directory, created at boot by tmpfiles.
 MCP_SOCKET_DIR = "/run/okwhip-mcp"
@@ -237,6 +238,9 @@ def _mcp(values):
     audit = values.get("BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "false")
     if audit not in ("false", "true") or (audit == "true" and enabled != "true"):
         raise ValueError("MCP customer audit must be explicitly true/false and needs MCP")
+    acquire = values.get("BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "false")
+    if acquire not in ("false", "true") or (acquire == "true" and enabled != "true"):
+        raise ValueError("MCP acquisition must be explicitly true/false and needs MCP")
     audit_exec = values.get("BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", "false")
     if audit_exec not in ("false", "true") or (audit_exec == "true" and audit != "true"):
         raise ValueError("MCP customer audit execution must be explicitly true/false and needs the audit contract")

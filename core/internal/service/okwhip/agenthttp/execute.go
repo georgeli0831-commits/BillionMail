@@ -74,6 +74,9 @@ func failExecution(ctx context.Context, store *agent.Store, call agent.Call, too
 }
 
 func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.Call, tool string, raw json.RawMessage) (interface{}, bool, error) {
+	if err := acquisitionGuard(ctx, db, principal, call, authz.Action(tool), raw); err != nil {
+		return nil, false, err
+	}
 	if authz.IsDraftAction(authz.Action(tool)) {
 		return executeDraft(ctx, db, principal, call, authz.Action(tool), raw)
 	}
@@ -95,7 +98,7 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	}
 	if authz.IsSourcingAction(authz.Action(tool)) {
 		return sourcingconsole.Execute(ctx, db, principal, authz.Action(tool), raw, func(ctx context.Context, tx gdb.TX, result any) error {
-			return agent.FinishTx(ctx, tx, call, "sha256:"+hash(result))
+			return finishCall(ctx, tx, principal, authz.Action(tool), call, "sha256:"+hash(result))
 		})
 	}
 	service := console.New(db)

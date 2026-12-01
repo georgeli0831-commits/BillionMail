@@ -11,7 +11,7 @@ import (
 
 func executeAcquisition(ctx context.Context, db gdb.DB, p authz.Principal, call agent.Call, action authz.Action, raw json.RawMessage) (any, bool, error) {
 	return acquisitionconsole.Execute(ctx, db, p, action, raw, func(ctx context.Context, tx gdb.TX, result any) error {
-		return agent.FinishTx(ctx, tx, call, "sha256:"+hash(result))
+		return finishCall(ctx, tx, p, action, call, "sha256:"+hash(result))
 	})
 }
 func acquisitionTools() []Tool {
