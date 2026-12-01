@@ -111,6 +111,13 @@ func (s *Store) CreateRun(ctx context.Context, actor int64, scope Scope, key str
 		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(?)`, runLockID); err != nil {
 			return err
 		}
+		if scope.ImportBatchID > 0 {
+			members, err := tx.GetValue(`SELECT to_regclass('okwhip_sourcing_import_members') IS NOT NULL`)
+			if err != nil {
+				return err
+			}
+			scope.ImportMembers = members.Bool()
+		}
 		if row, err := tx.GetOne(`SELECT * FROM okwhip_customer_audit_runs WHERE created_by=? AND idempotency_key=?`, actor, key); err != nil {
 			return err
 		} else if !row.IsEmpty() {

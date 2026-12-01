@@ -414,3 +414,25 @@ func TestValidateAIRejectsContactGuessesAndBadEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchFilterIncludesMultiSourceImportMembers(t *testing.T) {
+	s, db := fixture(t)
+	ids := seed(t, db)
+	ctx := context.Background()
+	exec(t, db, `UPDATE okwhip_sourcing_companies SET import_batch_id=9 WHERE id=?`, ids["a1"])
+	only, err := s.CreateRun(ctx, 1, Scope{Kinds: []string{KindCompany}, ImportBatchID: 9}, "run-key-0000000040")
+	if err != nil || only.Total != 1 || only.Scope.ImportMembers {
+		t.Fatalf("legacy batch column only: %+v %v", only, err)
+	}
+	_, _ = s.Cancel(ctx, 1, only.ID)
+	exec(t, db, `CREATE TABLE okwhip_sourcing_import_members (batch_id BIGINT NOT NULL, company_id BIGINT NOT NULL, source_row INTEGER NOT NULL, disposition TEXT NOT NULL, content_hash TEXT NOT NULL)`)
+	exec(t, db, `INSERT INTO okwhip_sourcing_import_members VALUES(9,?,1,'reused','h'),(9,?,2,'created','h2')`, ids["a2"], ids["b1"])
+	multi, err := s.CreateRun(ctx, 1, Scope{Kinds: []string{KindCompany}, ImportBatchID: 9}, "run-key-0000000041")
+	if err != nil || multi.Total != 3 || !multi.Scope.ImportMembers {
+		t.Fatalf("multi-source batch: %+v %v", multi, err)
+	}
+	multi = complete(t, s, multi.ID)
+	if multi.Processed != 3 || byKey(findings(t, s, multi.ID, "exact"), "company_exact") == nil {
+		t.Fatalf("batch run must still find the copy reached through import members: %+v", multi)
+	}
+}

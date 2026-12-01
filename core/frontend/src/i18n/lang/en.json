@@ -1872,6 +1872,9 @@
 			"imports": "数据导入",
 			"review": "待审核",
 			"prospects": "潜客台账"
+		},
+		"audit": {
+			"title": "AI data audit"
 		}
 	},
 	"aiCenter": {

@@ -33,6 +33,9 @@ type Scope struct {
 	GroupID       int64    `json:"group_id,omitempty"`
 	CreatedFrom   int64    `json:"created_from,omitempty"`
 	CreatedTo     int64    `json:"created_to,omitempty"`
+	// ImportMembers is set by the server when the multi-source import table
+	// exists: a batch then also matches companies linked through it.
+	ImportMembers bool `json:"import_members,omitempty"`
 }
 
 var ErrInvalid = errors.New("审查范围或参数无效")
@@ -58,6 +61,7 @@ func (s Scope) normalized() (Scope, error) {
 		return Scope{}, ErrInvalid
 	}
 	s.Kinds = kinds
+	s.ImportMembers = false // decided by the server, never by the request
 	return s, nil
 }
 
@@ -73,11 +77,11 @@ type kindDef struct {
 }
 
 var kindDefs = map[string]kindDef{
-	KindCompany: {"okwhip_sourcing_companies", "id,version,strategy_id,strategy_version,name,normalized_name,domain,country,state,entity_role,data,status,exclusion_reason,prospect_id,import_batch_id,updated_at", "created_at"},
-	KindProspect: {"okwhip_sourcing_prospects", "id,company_id,contact_id,group_id,original_contact_id,email,email_source_url,stage,updated_at", "created_at"},
+	KindCompany:        {"okwhip_sourcing_companies", "id,version,strategy_id,strategy_version,name,normalized_name,domain,country,state,entity_role,data,status,exclusion_reason,prospect_id,import_batch_id,updated_at", "created_at"},
+	KindProspect:       {"okwhip_sourcing_prospects", "id,company_id,contact_id,group_id,original_contact_id,email,email_source_url,stage,updated_at", "created_at"},
 	KindCompanyContact: {"okwhip_sourcing_contacts", "id,company_id,email,data,updated_at", "created_at"},
-	KindContact:  {"bm_contacts", "id,email,group_id,active,status,attribs,last_active_at,task_id", "create_time"},
-	KindWhatsApp: {"okwhip_whatsapp_identities", "id,version,company_id,account_ref,user_id,phone,display_name,notes,consent_status,consent_source,blocked,block_reason,updated_at", "created_at"},
+	KindContact:        {"bm_contacts", "id,email,group_id,active,status,attribs,last_active_at,task_id", "create_time"},
+	KindWhatsApp:       {"okwhip_whatsapp_identities", "id,version,company_id,account_ref,user_id,phone,display_name,notes,consent_status,consent_source,blocked,block_reason,updated_at", "created_at"},
 }
 
 // filter returns the WHERE fragment (without the snapshot bound) for a kind,
@@ -90,7 +94,9 @@ func filter(kind string, s Scope) (where string, args []interface{}, applicable 
 		if s.StrategyID > 0 {
 			sub, subArgs = append(sub, "strategy_id=?"), append(subArgs, s.StrategyID)
 		}
-		if s.ImportBatchID > 0 {
+		if s.ImportBatchID > 0 && s.ImportMembers {
+			sub, subArgs = append(sub, "(import_batch_id=? OR id IN (SELECT company_id FROM okwhip_sourcing_import_members WHERE batch_id=?))"), append(subArgs, s.ImportBatchID, s.ImportBatchID)
+		} else if s.ImportBatchID > 0 {
 			sub, subArgs = append(sub, "import_batch_id=?"), append(subArgs, s.ImportBatchID)
 		}
 		if s.CompanyStatus != "" {

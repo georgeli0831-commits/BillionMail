@@ -237,7 +237,7 @@ func refused(message string) error { return &RefusedError{message} }
 // RefusedError carries a reviewer-facing reason for a rule refusal.
 type RefusedError struct{ Message string }
 
-func (e *RefusedError) Error() string { return e.Message }
+func (e *RefusedError) Error() string        { return e.Message }
 func (e *RefusedError) Is(target error) bool { return target == ErrRefused }
 
 // suppressionFirst takes the do-not-contact lock before any audit lock so an

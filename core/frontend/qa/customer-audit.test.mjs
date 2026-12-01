@@ -1,0 +1,55 @@
+// Okwhip modification, 2026-12-01: customer data audit UI.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { parse, compileScript } from 'vue/compiler-sfc'
+import { moduleAt } from './local-ai-fixtures.mjs'
+
+test('every audit write carries the console header; reads never do', async () => {
+	const calls = []
+	const instance = {
+		get: async (url, config) => (calls.push(['get', url, config]), {}),
+		post: async (url, body, config) => (calls.push(['post', url, body, config]), {}),
+	}
+	const api = await moduleAt('../api/modules/customer-audit.ts', { '@/api': { instance } })
+	await api.getAuditOverview()
+	await api.createAuditRun({ kinds: ['company'] }, 'run-0123456789abcdef')
+	await api.stepAuditRun(1)
+	await api.cancelAuditRun(1)
+	await api.getAuditRun(1)
+	await api.listAuditFindings({ run_id: 1 })
+	await api.decideAuditFinding({ finding_id: 1, finding_version: 1, decision: 'link', canonical_id: 2, idempotency_key: 'decide-0123456789ab' })
+	await api.suggestAudit({ run_id: 1, supplier: 's', model: 'm' })
+	await api.autoCleanAudit(1)
+	await api.undoAuditAction(1, 'undo-0123456789abcd')
+	for (const call of calls) {
+		assert.ok(call[1].startsWith('/okwhip/customer-audit/'))
+		if (call[0] === 'post') assert.equal(call[3].headers['X-Okwhip-Login'], '1')
+	}
+	assert.equal(calls.filter(c => c[0] === 'post').length, 7)
+	assert.equal(calls[1][2].idempotency_key, 'run-0123456789abcdef')
+})
+
+test('labels: progress never claims completion early and rules limit the offered actions', async () => {
+	const labels = await moduleAt('outreach/audit/labels.ts', {})
+	assert.equal(labels.progressPercent({ total: 200, processed: 200, state: 'pairing' }), 99)
+	assert.equal(labels.progressPercent({ total: 200, processed: 50, state: 'scanning' }), 25)
+	assert.equal(labels.progressPercent({ total: 0, processed: 0, state: 'completed' }), 100)
+	const base = { status: 'open', reasons: [], kind: 'company' }
+	assert.deepEqual([...labels.allowedDecisions(base)], ['archive', 'link', 'dismiss'])
+	assert.deepEqual([...labels.allowedDecisions({ ...base, kind: 'whatsapp_identity' })], ['link', 'dismiss'])
+	assert.deepEqual([...labels.allowedDecisions({ ...base, kind: 'contact', reasons: ['same_email_in_different_groups_never_auto'] })], ['link', 'dismiss'])
+	assert.deepEqual([...labels.allowedDecisions({ ...base, status: 'archived' })], [])
+	assert.match(labels.reasonLabel('different_whatsapp_accounts_never_merged'), /不混用/)
+})
+
+test('audit page compiles and states the scope boundary', async () => {
+	const url = new URL('../src/views/outreach/audit/index.vue', import.meta.url)
+	const source = await fs.readFile(url, 'utf8')
+	const parsed = parse(source, { filename: fileURLToPath(url) })
+	assert.deepEqual(parsed.errors, [])
+	assert.ok(compileScript(parsed.descriptor, { id: 'customer-audit', inlineTemplate: true }).content.length > 100)
+	assert.match(source, /不会自动执行/)
+	assert.match(source, /不自动重试/)
+})

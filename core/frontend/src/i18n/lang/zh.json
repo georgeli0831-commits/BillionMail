@@ -1883,6 +1883,9 @@
 			"imports": "数据导入",
 			"review": "待审核",
 			"prospects": "潜客台账"
+		},
+		"audit": {
+			"title": "AI 审查客户数据"
 		}
 	},
 	"aiCenter": {
