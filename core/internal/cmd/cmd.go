@@ -20,6 +20,7 @@ import (
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/okwhip/whatsapp"
 	"billionmail-core/internal/service/okwhip/whatsappacquire"
+	"billionmail-core/internal/service/okwhip/whatsappcloud"
 	"billionmail-core/internal/service/okwhip/workspace"
 	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/phpfpm"
@@ -382,6 +383,9 @@ var (
 
 			// Shared console / N2O admin session (exact routes, self-verified).
 			workspace.Register(s)
+
+			// WhatsApp Cloud API webhook (exact routes, HMAC-verified; 404 until configured).
+			whatsappcloud.Register(s)
 
 			// Proxy 60880 port for ACME challenge
 			ACMEChallengeProxy := httputil.NewSingleHostReverseProxy(&url.URL{

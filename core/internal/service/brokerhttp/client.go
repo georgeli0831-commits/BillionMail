@@ -35,7 +35,7 @@ func Transport(purpose string, fallback http.RoundTripper) (http.RoundTripper, e
 	if !Enabled() {
 		return fallback, nil
 	}
-	if purpose != "ai" && purpose != "search" && purpose != "web" && purpose != "auth" {
+	if purpose != "ai" && purpose != "search" && purpose != "web" && purpose != "auth" && purpose != "whatsapp" {
 		return nil, ErrBroker
 	}
 	u, err := url.Parse(os.Getenv("BILLIONMAIL_AI_BROKER_URL"))
