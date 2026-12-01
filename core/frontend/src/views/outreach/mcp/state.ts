@@ -17,12 +17,23 @@ export const AUDIT_REMOTE_PROFILE = 'production-ssh-readonly-with-customer-audit
 export const DRAFT_AUDIT_REMOTE_PROFILE =
 	'production-ssh-readonly-with-drafts-and-customer-audit' as const
 export const AUDIT_CLIENT_IDS = ['codex-audit', 'claude-audit'] as const
-export const AUDIT_SCOPES = [
+export const AUDIT_READ_SCOPES = [
 	'customer_audit_overview',
 	'customer_audit_runs_list',
 	'customer_audit_run_get',
 	'customer_audit_findings_list',
 ] as const
+// Execution (Spec D5): each operation is its own scope and is never preselected.
+export const AUDIT_EXEC_SCOPES = [
+	'customer_audit_run_create',
+	'customer_audit_run_step',
+	'customer_audit_run_cancel',
+	'customer_audit_ai_suggest',
+	'customer_audit_decide',
+	'customer_audit_auto_clean',
+	'customer_audit_undo',
+] as const
+export const AUDIT_SCOPES = [...AUDIT_READ_SCOPES, ...AUDIT_EXEC_SCOPES] as const
 export const AUDIT_VALID_DAYS = 1
 export type RemoteProfile =
 	| typeof REMOTE_PROFILE

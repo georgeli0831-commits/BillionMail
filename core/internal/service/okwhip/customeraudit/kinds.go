@@ -62,7 +62,7 @@ func (s Scope) normalized() (Scope, error) {
 	if len(kinds) == 0 || len(kinds) != len(s.Kinds) {
 		return Scope{}, ErrInvalid
 	}
-	if s.StrategyID < 0 || s.ImportBatchID < 0 || s.GroupID < 0 || s.CreatedFrom < 0 || s.CreatedTo < 0 || (s.CreatedTo > 0 && s.CreatedTo < s.CreatedFrom) {
+	if s.StrategyID < 0 || s.ImportBatchID < 0 || s.GroupID < 0 || s.CreatedFrom < 0 || s.CreatedTo < 0 || s.CreatedFrom > maxTime || s.CreatedTo > maxTime || (s.CreatedTo > 0 && s.CreatedTo < s.CreatedFrom) {
 		return Scope{}, ErrInvalid
 	}
 	if s.CompanyStatus != "" && !oneOf(s.CompanyStatus, "candidate", "review", "excluded", "approved") {
@@ -87,6 +87,14 @@ func (s Scope) normalized() (Scope, error) {
 // Full reports whether the scope covers every kind with no filter.
 func (s Scope) Full() bool {
 	return len(s.Kinds) == len(AllKinds) && s.StrategyID == 0 && s.ImportBatchID == 0 && s.CompanyStatus == "" && s.GroupID == 0 && s.CreatedFrom == 0 && s.CreatedTo == 0 && s.Recorded == nil
+}
+
+// maxTime bounds created ranges: bm_contacts.create_time is a 32-bit INTEGER.
+const maxTime = 2147483647
+
+// hasFilter reports whether any filter narrows the scope; MCP runs need one.
+func (s Scope) hasFilter() bool {
+	return s.StrategyID > 0 || s.ImportBatchID > 0 || s.CompanyStatus != "" || s.GroupID > 0 || s.CreatedFrom > 0 || s.CreatedTo > 0 || s.Recorded != nil
 }
 
 // validRecorded applies the D4 strategy filter validation to the reused
