@@ -25,25 +25,68 @@
 
 		<div>
 			<label class="block text-sm font-medium mb-2"> {{ $t('settings.common.api.token') }} </label>
+			<p class="text-desc mb-8px">{{ t('settings.common.api.secretNotice') }}</p>
+			<p v-if="apiInfo.has_api_token && !issuedToken" class="mb-8px">
+				{{ t('settings.common.api.tokenConfigured') }}
+			</p>
 			<n-input
-				v-model:value="apiInfo.api_token"
-				type="textarea"
-				:rows="5"
+				v-if="issuedToken"
+				v-model:value="issuedToken"
+				type="password"
+				show-password-on="click"
 				:readonly="true"
 				class="font-mono text-sm">
 			</n-input>
+			<n-button
+				class="mt-8px"
+				:loading="regenerating"
+				:disabled="regenerating"
+				@click="onRegenerate"
+				>{{ t('settings.common.api.regenerate') }}</n-button
+			>
+			<n-button v-if="issuedToken" class="mt-8px ml-8px" @click="issuedToken = ''">
+				{{ t('settings.common.api.clearNewToken') }}
+			</n-button>
 		</div>
 	</div>
 </template>
 
 <script lang="tsx" setup>
 import { confirm } from '@/utils'
-import { setApiDocEnabled } from '@/api/modules/settings/common'
+import { regenerateApiToken, setApiDocEnabled } from '@/api/modules/settings/common'
 import { getSettingsStore } from '../store'
 
 const { t } = useI18n()
 
 const { apiInfo, getCommonConfig } = getSettingsStore()
+const issuedToken = ref('')
+const regenerating = ref(false)
+let disposed = false
+
+const onRegenerate = () => {
+	confirm({
+		title: t('settings.common.api.regenerate'),
+		content: t('settings.common.api.regenerateWarning'),
+		onConfirm: async () => {
+			if (disposed || regenerating.value) return
+			regenerating.value = true
+			issuedToken.value = ''
+			try {
+				const result = await regenerateApiToken()
+				if (disposed) return
+				issuedToken.value = result.api_token
+				apiInfo.value.has_api_token = true
+			} finally {
+				regenerating.value = false
+			}
+		},
+	})
+}
+
+onBeforeUnmount(() => {
+	disposed = true
+	issuedToken.value = ''
+})
 
 const onUpdateEnabled = (val: boolean) => {
 	confirm({

@@ -28,6 +28,7 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 
 	const sslInfo = reactive({
 		status: false,
+		hasKey: false,
 		expireTime: '',
 		expireDays: 0,
 	})
@@ -53,6 +54,7 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 		api_doc_enabled: false,
 		api_doc_url: '',
 		api_token: '',
+		has_api_token: false,
 		swagger_url: '',
 	})
 
@@ -63,6 +65,7 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 			name: '',
 			sender_email: '',
 			smtp_password: '',
+			has_smtp_password: false,
 			smtp_server: '',
 			smtp_port: 465,
 			recipient_list: [] as string[],
@@ -113,8 +116,9 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 			}
 			if (res.ssl) {
 				networkForm.sslCert = res.ssl.certPem
-				networkForm.sslKey = res.ssl.privateKey
+				networkForm.sslKey = ''
 				sslInfo.status = res.ssl.status
+				sslInfo.hasKey = res.ssl.has_key === true
 
 				const expireDate = new Date(res.ssl.notAfter)
 				sslInfo.expireTime = formatTime(expireDate, 'yyyy-MM-dd')
@@ -128,7 +132,8 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 			if (res.api_doc_swagger) {
 				apiInfo.api_doc_enabled = res.api_doc_swagger.api_doc_enabled
 				apiInfo.api_doc_url = res.api_doc_swagger.api_doc_url
-				apiInfo.api_token = res.api_doc_swagger.api_token
+				apiInfo.api_token = ''
+				apiInfo.has_api_token = res.api_doc_swagger.has_api_token === true
 				apiInfo.swagger_url = res.api_doc_swagger.swagger_url
 			}
 
@@ -148,6 +153,7 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 		networkForm.sslCert = ''
 		networkForm.sslKey = ''
 		sslInfo.status = false
+		sslInfo.hasKey = false
 		sslInfo.expireTime = ''
 		sslInfo.expireDays = 0
 		currentPort.value = ''
@@ -160,6 +166,7 @@ export const useSettingsStore = defineStore('SettingsCommonStore', () => {
 		apiInfo.api_doc_enabled = false
 		apiInfo.api_doc_url = ''
 		apiInfo.api_token = ''
+		apiInfo.has_api_token = false
 		apiInfo.swagger_url = ''
 		retentionDays.value = 0
 	}

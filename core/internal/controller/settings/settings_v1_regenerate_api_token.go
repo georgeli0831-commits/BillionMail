@@ -15,7 +15,6 @@ func (c *ControllerV1) RegenerateAPIToken(ctx context.Context, req *v1.Regenerat
 	res = &v1.RegenerateAPITokenRes{}
 	// Get current admin user info from JWT token
 	claims, err := rbac.JWT().ParseTokenByRequest(g.RequestFromCtx(ctx))
-	g.Log().Error(ctx, "RegenerateAPIToken claims: ", claims)
 	if err != nil {
 		res.SetError(gerror.New(public.LangCtx(ctx, "Failed to get current user information: {}", err)))
 		return res, nil

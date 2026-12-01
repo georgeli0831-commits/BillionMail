@@ -199,6 +199,7 @@ func GetConsoleSSLInfo() (v1.CertInfo, error) {
 	if err == nil {
 		certInfo.CertPem = crtPem
 		certInfo.KeyPem, _ = public.ReadFile(keyPath)
+		certInfo.HasKey = certInfo.KeyPem != ""
 	}
 	return certInfo, nil
 }

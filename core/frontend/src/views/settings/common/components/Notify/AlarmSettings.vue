@@ -10,7 +10,13 @@
 			</n-form-item>
 			<n-form-item
 				:label="$t('settings.common.notifySettings.blacklist.alarmSettings.smtpPassword')">
-				<n-input v-model:value="form.smtp_password"></n-input>
+				<n-input
+					v-model:value="form.smtp_password"
+					type="password"
+					show-password-on="click"></n-input>
+				<p v-if="blacklistConfig.alert_settings.has_smtp_password" class="text-desc">
+					{{ $t('settings.common.api.smtpPasswordProtected') }}
+				</p>
 			</n-form-item>
 			<n-form-item :label="$t('settings.common.notifySettings.blacklist.alarmSettings.smtpServer')">
 				<n-input v-model:value="form.smtp_server"></n-input>
@@ -53,7 +59,7 @@ const [Modal] = useModal({
 		if (val) {
 			form.name = blacklistConfig.value.alert_settings.name
 			form.sender_email = blacklistConfig.value.alert_settings.sender_email
-			form.smtp_password = blacklistConfig.value.alert_settings.smtp_password
+			form.smtp_password = ''
 			form.smtp_server = blacklistConfig.value.alert_settings.smtp_server
 			form.smtp_port = blacklistConfig.value.alert_settings.smtp_port
 			form.recipient_list = blacklistConfig.value.alert_settings.recipient_list.join('\n')

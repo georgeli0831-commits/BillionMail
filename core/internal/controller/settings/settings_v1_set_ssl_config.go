@@ -2,8 +2,11 @@ package settings
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"github.com/gogf/gf/os/gtimer"
 	"os"
 	"path/filepath"
@@ -21,22 +24,15 @@ func (c *ControllerV1) SetSSLConfig(ctx context.Context, req *v1.SetSSLConfigReq
 	certPath := public.AbsPath(filepath.Join(consts.SSL_PATH, "cert.pem"))
 	keyPath := public.AbsPath(filepath.Join(consts.SSL_PATH, "key.pem"))
 
-	// If the certificate data is empty, delete the certificate file
+	// A redacted, untouched form must never delete the installed certificate.
 	if req.CertData == "" && req.KeyData == "" {
-		// Delete the certificate file (if it exists)
-		if err := os.Remove(certPath); err != nil && !os.IsNotExist(err) {
-			res.Code = 500
-			res.SetError(gerror.New(public.LangCtx(ctx, "Failed to delete certificate file: {}", err)))
-			return res, nil
-		}
-		// Delete the key file (if it exists)
-		if err := os.Remove(keyPath); err != nil && !os.IsNotExist(err) {
-			res.Code = 500
-			res.SetError(gerror.New(public.LangCtx(ctx, "Failed to delete key file: {}", err)))
-			return res, nil
-		}
-
-		res.SetSuccess(public.LangCtx(ctx, "Certificate deleted successfully"))
+		res.Code = 400
+		res.SetError(gerror.New("a new certificate and matching private key are required"))
+		return res, nil
+	}
+	if _, err := tls.X509KeyPair([]byte(req.CertData), []byte(req.KeyData)); err != nil {
+		res.Code = 400
+		res.SetError(gerror.New("a valid matching certificate and private key are required"))
 		return res, nil
 	}
 
@@ -96,7 +92,10 @@ func (c *ControllerV1) SetSSLConfig(ctx context.Context, req *v1.SetSSLConfigReq
 	_ = public.WriteLog(ctx, public.LogParams{
 		Type: consts.LOGTYPE.Settings,
 		Log:  "SSL certificate updated successfully",
-		Data: req,
+		Data: map[string]interface{}{
+			"certificate_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(req.CertData))),
+			"has_key":            true,
+		},
 	})
 
 	res.SetSuccess(public.LangCtx(ctx, "SSL certificate updated successfully"))

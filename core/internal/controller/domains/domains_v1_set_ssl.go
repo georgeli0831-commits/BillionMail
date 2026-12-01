@@ -6,6 +6,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/public"
 	"context"
+	"crypto/sha256"
 	"fmt"
 
 	"billionmail-core/api/domains/v1"
@@ -38,7 +39,11 @@ func (c *ControllerV1) SetSSL(ctx context.Context, req *v1.SetSSLReq) (res *v1.S
 	_ = public.WriteLog(ctx, public.LogParams{
 		Type: consts.LOGTYPE.Domain,
 		Log:  "Set SSL for domain :" + req.Domain + " successfully",
-		Data: req,
+		Data: map[string]interface{}{
+			"domain":             req.Domain,
+			"certificate_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(req.Certificate))),
+			"has_key":            req.Key != "",
+		},
 	})
 
 	res.SetSuccess(public.LangCtx(ctx, "Success"))

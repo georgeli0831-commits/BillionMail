@@ -39,7 +39,12 @@
 			</div>
 
 			<div class="cert-actions">
-				<n-button type="primary" @click="saveCertificate">{{ $t('common.actions.save') }}</n-button>
+				<n-button
+					type="primary"
+					:disabled="!certInfo.key_pem || !certInfo.cert_pem"
+					@click="saveCertificate"
+					>{{ $t('common.actions.save') }}</n-button
+				>
 				<n-button type="primary" @click="applyCertificate">
 					{{ $t('domain.ssl.actions.applyFree') }}
 				</n-button>
@@ -93,7 +98,7 @@ const getInfo = async () => {
 		loading.value = true
 		const res = await getSsl({ domain: domain.domain })
 		if (isObject<DomainCertInfo>(res)) {
-			certInfo.value = res
+			certInfo.value = { ...res, key_pem: '' }
 		}
 	} finally {
 		loading.value = false
@@ -102,6 +107,7 @@ const getInfo = async () => {
 
 // Save certificate
 const saveCertificate = async () => {
+	if (!certInfo.value.key_pem || !certInfo.value.cert_pem) return
 	await setSsl({
 		domain: domain.domain,
 		key: certInfo.value.key_pem,
@@ -118,7 +124,7 @@ const applyCertificate = async () => {
 }
 
 const init = () => {
-	certInfo.value = domain.cert_info
+	certInfo.value = { ...domain.cert_info, key_pem: '' }
 }
 
 init()

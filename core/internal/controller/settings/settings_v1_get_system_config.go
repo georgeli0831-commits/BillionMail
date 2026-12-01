@@ -63,7 +63,7 @@ func (c *ControllerV1) GetSystemConfig(ctx context.Context, req *v1.GetSystemCon
 	}
 
 	config.APIDocSwagger.APIDocEnabled = apiDocEnabled
-	config.APIDocSwagger.APIToken = apiToken
+	config.APIDocSwagger.HasAPIToken = apiToken != ""
 	config.APIDocSwagger.APIDocURL = BaseURL + "/api.json"
 	config.APIDocSwagger.SwaggerURL = BaseURL + "/swagger"
 
@@ -79,10 +79,25 @@ func (c *ControllerV1) GetSystemConfig(ctx context.Context, req *v1.GetSystemCon
 		}
 	}
 
+	redactSystemConfig(config)
 	res.Data = config
 
 	res.SetSuccess(public.LangCtx(ctx, "Successfully retrieved system configuration"))
 	return res, nil
+}
+
+// Keep secret handling at the HTTP response boundary. Internal certificate and
+// alert services still need their original material for normal TLS operations.
+func redactSystemConfig(config *v1.SystemConfig) {
+	config.AdminPassword = ""
+	config.DBPass = ""
+	config.RedisPass = ""
+	config.SSL.HasKey = config.SSL.HasKey || config.SSL.KeyData != ""
+	config.SSL.KeyData = ""
+	if config.BlacklistConfig.AlertSettings != nil {
+		config.BlacklistConfig.AlertSettings.HasSMTPPassword = config.BlacklistConfig.AlertSettings.SMTPPassword != ""
+		config.BlacklistConfig.AlertSettings.SMTPPassword = ""
+	}
 }
 
 func GetIPWhitelist() ([]g.Map, error) {

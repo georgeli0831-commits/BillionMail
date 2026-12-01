@@ -1,6 +1,7 @@
 package rbac
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ func redisFixture(t *testing.T) {
 }
 
 // Okwhip modification, 2026-11-30: a refresh token is accepted only by the
-// refresh endpoint; access and long-lived API tokens keep working unchanged.
+// refresh endpoint; access and the currently configured API token keep working.
 func TestTokenSubjectsAreSeparated(t *testing.T) {
 	redisFixture(t)
 	s := &JWTService{Secret: "synthetic-test-secret", AccessExpiry: time.Hour, RefreshExpiry: 24 * time.Hour}
@@ -34,6 +35,7 @@ func TestTokenSubjectsAreSeparated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.apiTokenReader = func(context.Context) (string, error) { return api, nil }
 	if c, err := s.ParseAccessToken(access); err != nil || c.AccountId != 7 {
 		t.Fatal("access token rejected", err)
 	}

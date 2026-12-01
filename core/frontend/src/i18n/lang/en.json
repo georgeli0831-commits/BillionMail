@@ -1410,7 +1410,8 @@
 				"applyRequirements": "Ensure the hostname has a valid A record configured with:",
 				"applyRecordType": "Record Type",
 				"applyHost": "Host",
-				"applyValue": "Value"
+				"applyValue": "Value",
+				"keyProtected": "A private key is installed and is never returned. Submit a new matching certificate and key to replace it; leaving the form blank does not delete the installed certificate."
 			},
 			"system": {
 				"title": "System Configuration",
@@ -1466,7 +1467,13 @@
 					"disable": "Disable API",
 					"enableContent": "Do you want to enable API settings?",
 					"disableContent": "Do you want to disable API settings?"
-				}
+				},
+				"secretNotice": "Existing API credentials are never returned. Regeneration displays the new credential once and immediately invalidates the old one. The documentation switch controls documentation only.",
+				"tokenConfigured": "An API credential is configured.",
+				"regenerate": "Regenerate API credential",
+				"clearNewToken": "Clear displayed credential",
+				"regenerateWarning": "This immediately invalidates the old API credential. The new credential is displayed only after this action; save it securely.",
+				"smtpPasswordProtected": "The saved SMTP password is never returned. Re-enter it to save alert settings; an empty password cannot overwrite existing settings."
 			},
 			"notifySettings": {
 				"title": "Notification Settings",

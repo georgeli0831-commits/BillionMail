@@ -1421,7 +1421,8 @@
 				"applyRequirements": "请确认主机名已配置以下有效的 A 记录：",
 				"applyRecordType": "记录类型",
 				"applyHost": "主机",
-				"applyValue": "记录值"
+				"applyValue": "记录值",
+				"keyProtected": "私钥已安装，不会回显。更换时请提交新的匹配证书与私钥；留空不会删除现有证书。"
 			},
 			"system": {
 				"title": "系统配置",
@@ -1477,7 +1478,13 @@
 					"disable": "关闭API",
 					"enableContent": "是否开启API设置？",
 					"disableContent": "是否关闭API设置？"
-				}
+				},
+				"secretNotice": "已有 API 凭据不会回显。重新生成后仅本次显示新凭据，旧凭据会立即失效；文档开关只控制文档访问。",
+				"tokenConfigured": "已配置 API 凭据。",
+				"regenerate": "重新生成 API 凭据",
+				"clearNewToken": "清除本次显示",
+				"regenerateWarning": "此操作会立即停用旧 API 凭据。新凭据只在本次操作后显示，请保存到你自己的安全位置。",
+				"smtpPasswordProtected": "已有 SMTP 密码不会回显。保存告警设置时请重新输入密码，留空不会覆盖已有设置。"
 			},
 			"notifySettings": {
 				"title": "通知设置",

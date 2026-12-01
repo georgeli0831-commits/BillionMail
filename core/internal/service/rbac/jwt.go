@@ -28,9 +28,10 @@ type JWTCustomClaims struct {
 
 // JWTService provides methods for JWT operations
 type JWTService struct {
-	Secret        string        // Secret key for signing JWT
-	AccessExpiry  time.Duration // Duration for access token expiry
-	RefreshExpiry time.Duration // Duration for refresh token expiry
+	Secret         string        // Secret key for signing JWT
+	AccessExpiry   time.Duration // Duration for access token expiry
+	RefreshExpiry  time.Duration // Duration for refresh token expiry
+	apiTokenReader func(context.Context) (string, error)
 }
 
 // newJWTService creates a new JWTService instance
@@ -146,6 +147,14 @@ func (s *JWTService) ParseToken(tokenString string) (*JWTCustomClaims, error) {
 	}
 
 	if claims, ok := token.Claims.(*JWTCustomClaims); ok && token.Valid && !s.IsTokenBlacklisted(claims) {
+		if claims.ApiToken || claims.Subject == "api_token" {
+			if !claims.ApiToken || claims.Subject != "api_token" {
+				return nil, gerror.New("invalid token")
+			}
+			if err := s.validateCurrentAPIToken(tokenString); err != nil {
+				return nil, err
+			}
+		}
 		return claims, nil
 	}
 

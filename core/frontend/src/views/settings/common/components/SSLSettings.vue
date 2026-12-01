@@ -40,6 +40,9 @@
 				<label class="block text-sm font-medium mb-2">
 					{{ t('settings.common.network.sslKey') }}
 				</label>
+				<p v-if="sslInfo.hasKey" class="text-desc mb-8px">
+					{{ t('settings.common.network.keyProtected') }}
+				</p>
 				<n-input
 					v-model:value="networkForm.sslKey"
 					type="textarea"

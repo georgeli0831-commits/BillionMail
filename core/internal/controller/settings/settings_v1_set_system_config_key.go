@@ -69,8 +69,8 @@ func (c *ControllerV1) SetSystemConfigKey(ctx context.Context, req *v1.SetSystem
 
 	_ = public.WriteLog(ctx, public.LogParams{
 		Type: consts.LOGTYPE.Settings,
-		Log:  "Changed the configuration successfully: " + envKey + " changed to " + req.Value,
-		Data: req,
+		Log:  "Changed configuration item: " + envKey,
+		Data: map[string]interface{}{"key": req.Key, "updated": true},
 	})
 
 	res.SetSuccess(public.LangCtx(ctx, "Configuration updated successfully"))
@@ -128,7 +128,6 @@ func convertJsonKeyToEnvKey(jsonKey string, value string, envMap map[string]stri
 
 	// Update the environment variable map
 	envMap[envKey] = value
-	g.Log().Debug(nil, "Update configuration item %s to: %s", envKey, value)
 
 	return envKey, true
 }
