@@ -89,11 +89,17 @@ func callWithClient(ctx context.Context, model modelConfig, input modelRequest, 
 	if len(response.Choices) == 1 && response.Choices[0].FinishReason == openai.FinishReasonLength {
 		return result, ErrOutputTruncated
 	}
-	if len(response.Choices) != 1 || response.Choices[0].FinishReason != openai.FinishReasonStop || len(response.Choices[0].Message.ToolCalls) > 0 {
-		return result, ErrInvalid
+	if len(response.Choices) != 1 {
+		return result, invalidOutput(OutputResponseChoices)
+	}
+	if response.Choices[0].FinishReason != openai.FinishReasonStop {
+		return result, invalidOutput(OutputResponseFinish)
+	}
+	if len(response.Choices[0].Message.ToolCalls) > 0 {
+		return result, invalidOutput(OutputResponseTools)
 	}
 	if len(response.Choices[0].Message.Content) > 64<<10 {
-		return result, ErrInvalid
+		return result, invalidOutput(OutputSize)
 	}
 	result.Content = response.Choices[0].Message.Content
 	return result, nil
