@@ -30,6 +30,8 @@ var baselineControllerPackages = []string{
 	"okwhip_auth",
 	// Okwhip modification, 2026-12-01: HTTPS email provider settings.
 	"okwhip_mail_provider",
+	// Okwhip modification, 2026-12-01: customer data audit (admin only).
+	"okwhip_customer_audit",
 }
 
 func TestCatalogMatchesActualBoundRoutes(t *testing.T) {
