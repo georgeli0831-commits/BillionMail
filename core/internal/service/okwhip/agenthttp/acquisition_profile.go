@@ -63,14 +63,20 @@ func acquisitionGuard(ctx context.Context, db gdb.DB, p authz.Principal, call ag
 			return agent.ErrInvalid
 		}
 	}
+	return tokenCallCaps(ctx, db, p, action, AcquisitionMaxCalls, acquisitionToolCaps)
+}
+
+// tokenCallCaps counts the token's reserved calls (this one included), in
+// total and for capped tools. Concurrent calls can only refuse, never overrun.
+func tokenCallCaps(ctx context.Context, db gdb.DB, p authz.Principal, action authz.Action, maxCalls int, caps map[authz.Action]int) error {
 	total, err := db.GetValue(ctx, `SELECT count(*) FROM okwhip_agent_calls WHERE token_id=? AND client_id=?`, p.TokenID, p.ClientID)
 	if err != nil {
 		return agent.ErrUnavailable
 	}
-	if total.Int() > AcquisitionMaxCalls {
+	if total.Int() > maxCalls {
 		return agent.ErrRateLimited
 	}
-	if limit, ok := acquisitionToolCaps[action]; ok {
+	if limit, ok := caps[action]; ok {
 		used, err := db.GetValue(ctx, `SELECT count(*) FROM okwhip_agent_calls WHERE token_id=? AND client_id=? AND tool=?`, p.TokenID, p.ClientID, string(action))
 		if err != nil {
 			return agent.ErrUnavailable

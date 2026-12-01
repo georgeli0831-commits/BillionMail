@@ -33,6 +33,9 @@
 				<p v-if="profileHasAcquisition(data?.profile)" class="mt-8px mb-0">
 					{{ t('outreach.mcp.acquisitionManagementHelp') }}
 				</p>
+				<p v-if="profileHasImport(data?.profile)" class="mt-8px mb-0">
+					{{ t('outreach.mcp.importManagementHelp') }}
+				</p>
 				<p class="mt-8px mb-0">{{ t('outreach.mcp.historyOnly') }}</p>
 			</n-alert>
 			<n-alert v-if="error" type="error" class="mb-16px" role="alert">
@@ -101,6 +104,7 @@ import {
 	MCP_CLIENT_IDS,
 	isRemoteProfile,
 	profileHasAcquisition,
+	profileHasImport,
 	profileHasAudit,
 	profileHasDrafts,
 	legacySearchCollision,

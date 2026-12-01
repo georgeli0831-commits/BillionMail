@@ -77,6 +77,9 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	if err := acquisitionGuard(ctx, db, principal, call, authz.Action(tool), raw); err != nil {
 		return nil, false, err
 	}
+	if err := importGuard(ctx, db, principal, call, authz.Action(tool), raw); err != nil {
+		return nil, false, err
+	}
 	if authz.IsDraftAction(authz.Action(tool)) {
 		return executeDraft(ctx, db, principal, call, authz.Action(tool), raw)
 	}
@@ -98,6 +101,11 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	}
 	if authz.IsSourcingAction(authz.Action(tool)) {
 		return sourcingconsole.Execute(ctx, db, principal, authz.Action(tool), raw, func(ctx context.Context, tx gdb.TX, result any) error {
+			if authz.IsImportClient(principal.ClientID) {
+				if err := importLiveTx(tx, principal, authz.Action(tool)); err != nil {
+					return err
+				}
+			}
 			return finishCall(ctx, tx, principal, authz.Action(tool), call, "sha256:"+hash(result))
 		})
 	}

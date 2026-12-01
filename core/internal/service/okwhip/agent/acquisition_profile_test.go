@@ -19,8 +19,13 @@ func TestManagementProfileNamesStayStable(t *testing.T) {
 		{false, false, true, "production-ssh-readonly-with-acquisition"},
 		{true, true, true, "production-ssh-readonly-with-drafts-and-customer-audit-and-acquisition"},
 	} {
-		if got := managementProfile(c.drafts, c.audit, c.acquire); got != c.want {
+		if got := managementProfile(c.drafts, c.audit, c.acquire, false); got != c.want {
 			t.Fatalf("%+v: %s", c, got)
+		}
+	}
+	for imports, want := range map[bool]string{true: "production-ssh-readonly-with-acquisition-and-import", false: "production-ssh-readonly-with-acquisition"} {
+		if got := managementProfile(false, false, true, imports); got != want {
+			t.Fatalf("import part: %s", got)
 		}
 	}
 }

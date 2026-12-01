@@ -40,6 +40,9 @@ func ValidAgentScopeProfile(client string, scopes []string) bool {
 	if IsAcquisitionClient(client) {
 		return ValidAcquisitionProfile(client, scopes)
 	}
+	if IsImportClient(client) {
+		return ValidImportProfile(client, scopes)
+	}
 	if len(scopes) == 0 {
 		return false
 	}

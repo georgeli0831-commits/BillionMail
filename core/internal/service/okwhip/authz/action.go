@@ -79,7 +79,7 @@ func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Actio
 	if IsTaxonomyAction(action) && principal.Channel != "ui" {
 		return ErrActionDenied
 	}
-	if acquisitionDenied(principal, action) {
+	if acquisitionDenied(principal, action) || importDenied(principal, action) {
 		return ErrActionDenied
 	}
 	if IsDraftAction(action) && (principal.Channel != "mcp" || !DraftAuthoringAvailable() || !ValidDraftProfile(principal.ClientID, principal.Scopes)) {

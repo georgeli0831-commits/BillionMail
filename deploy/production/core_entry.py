@@ -38,6 +38,9 @@ try:
     acquire = os.getenv("BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "false")
     if acquire not in ("false", "true") or (acquire == "true" and mcp != "true"):
         raise ValueError("acquisition MCP needs an explicit boolean and enabled MCP")
+    imports = os.getenv("BILLIONMAIL_OKWHIP_MCP_IMPORT", "false")
+    if imports not in ("false", "true") or (imports == "true" and mcp != "true"):
+        raise ValueError("import MCP needs an explicit boolean and enabled MCP")
     audit_exec = os.getenv("BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", "false")
     if audit_exec not in ("false", "true") or (audit_exec == "true" and audit != "true"):
         raise ValueError("customer audit MCP execution needs an explicit boolean and the audit contract")
