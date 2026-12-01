@@ -41,7 +41,7 @@ var ErrActionDenied = errors.New("action is not permitted")
 
 func AgentActions() []Action {
 	actions := append(append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}, SourcingAgentActions()...), WhatsAppAgentActions()...)
-	return append(append(actions, WhatsAppAcquisitionAgentActions()...), DraftAgentActions()...)
+	return append(append(append(actions, WhatsAppAcquisitionAgentActions()...), DraftAgentActions()...), CustomerAuditAgentActions()...)
 }
 
 func IsAgentAction(action Action) bool {
@@ -80,6 +80,9 @@ func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Actio
 		return ErrActionDenied
 	}
 	if IsDraftAction(action) && (principal.Channel != "mcp" || !DraftAuthoringAvailable() || !ValidDraftProfile(principal.ClientID, principal.Scopes)) {
+		return ErrActionDenied
+	}
+	if IsCustomerAuditAction(action) && (principal.Channel != "mcp" || !CustomerAuditMCPAvailable() || !ValidCustomerAuditProfile(principal.ClientID, principal.Scopes)) {
 		return ErrActionDenied
 	}
 	if IsLocalSearchAction(action) && (principal.Channel != "mcp" || !LocalSearchAvailable() || !IsSearchClient(principal.ClientID)) {

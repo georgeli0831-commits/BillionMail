@@ -28,10 +28,13 @@
 						</n-tab-pane>
 						<n-tab-pane name="contacts" tab="联系人与验证">
 							<n-empty
-								v-if="!detail.contacts.length"
+								v-if="!listedContacts.length"
 								description="暂无有来源的邮箱；保留公司候选即可" />
+							<p v-if="archivedContacts" class="mb-12px">
+								另有 {{ archivedContacts }} 个重复联系人已在“客户资料审查”中归档，此处不显示；原记录未修改，可在审查页撤销。
+							</p>
 							<n-card
-								v-for="contact in detail.contacts"
+								v-for="contact in listedContacts"
 								:key="contact.id"
 								size="small"
 								class="mb-12px"
@@ -76,7 +79,7 @@
 							<n-select
 								v-model:value="contactID"
 								:options="
-									detail.contacts.map(contact => ({
+									listedContacts.map(contact => ({
 										label: `${contact.email} · ${verificationLabel[contact.verification_status]}${contact.suppressed ? ' · 禁止联系' : ''}`,
 										value: contact.id,
 										disabled:
@@ -208,6 +211,9 @@ const mergeStatus: Record<string, string> = {
 	merged: '已合并',
 	kept_apart: '确认不同实体',
 }
+// Duplicates archived by the customer audit stay in the data but are not listed.
+const listedContacts = computed(() => (detail.value?.contacts ?? []).filter(contact => !contact.audit_archived))
+const archivedContacts = computed(() => (detail.value?.contacts.length ?? 0) - listedContacts.value.length)
 const canApprove = computed(
 	() =>
 		detail.value &&

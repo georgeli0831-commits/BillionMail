@@ -256,3 +256,7 @@ Claude review message 139. See `docs/okwhip/UM-SERVICES.md`.
 ## 2026-11-30 — U3a customs import and candidate preparation
 
 Added versioned sourcing strategies, bounded local CSV/XLS/XLSX mapping and preview, candidate/evidence/contact/review pages, duplicate suggestions and owner-only atomic approval inside the original Chinese UI. Existing menus and editors remain. Thirteen opt-in MCP preparation scopes use the same Go service; existing tokens gain none. U3 defaults off and requires U1/BM4. See docs/okwhip/U3-CUSTOMS.md for boundaries, dependency/license changes and honest acceptance status. This change does not execute AI searches, send mail or deploy.
+
+## 2026-12-01 — Customer audit archive respected by other modules
+
+Lists and pickers in the other modules now leave out records that the customer audit logically archived. This covers candidate companies, strategy and WhatsApp acquisition pickers, WhatsApp identity lists, and the original `GetContactsWithPage` in `internal/service/contact/contact.go`. Company detail flags archived contacts instead of dropping them, so write paths are unchanged. Blocked or opted-out WhatsApp identities are always listed. Reads by id, exports, suppression and send eligibility are unchanged, and Undo lists the record again. See docs/okwhip/CUSTOMER-AUDIT.md.

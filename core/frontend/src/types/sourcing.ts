@@ -115,6 +115,8 @@ export interface Contact extends ContactInput {
 	id: number
 	company_id: number
 	suppressed?: boolean
+	/** Archived as a duplicate by the customer audit; hidden from lists. */
+	audit_archived?: boolean
 }
 export interface MergeSuggestion {
 	id: number

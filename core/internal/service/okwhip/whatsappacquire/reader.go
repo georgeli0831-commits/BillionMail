@@ -1,6 +1,7 @@
 package whatsappacquire
 
 import (
+	"billionmail-core/internal/service/okwhip/auditarchive"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"context"
 	"encoding/json"
@@ -38,7 +39,12 @@ func frozenStrategy(tx gdb.TX, input StartInput) (sourcing.Strategy, error) {
 	return strategy, err
 }
 func selectCompanies(tx gdb.TX, strategyID int64, cap int) ([]record, bool, error) {
-	rows, err := tx.GetAll(`SELECT c.*,EXISTS(SELECT 1 FROM okwhip_suppressions p WHERE p.kind='domain' AND c.domain<>'' AND (p.value=c.domain OR right(c.domain,length(p.value)+1)='.'||p.value)) AS domain_suppressed FROM okwhip_sourcing_companies c WHERE strategy_id=? ORDER BY id DESC LIMIT ? FOR SHARE OF c`, strategyID, cap+1)
+	archive, err := auditarchive.PresentTX(tx)
+	if err != nil {
+		return nil, false, err
+	}
+	// Duplicates archived by the customer audit are not picked again.
+	rows, err := tx.GetAll(`SELECT c.*,EXISTS(SELECT 1 FROM okwhip_suppressions p WHERE p.kind='domain' AND c.domain<>'' AND (p.value=c.domain OR right(c.domain,length(p.value)+1)='.'||p.value)) AS domain_suppressed FROM okwhip_sourcing_companies c WHERE strategy_id=? AND `+auditarchive.Clause(archive, auditarchive.Company, "c.id")+` ORDER BY id DESC LIMIT ? FOR SHARE OF c`, strategyID, cap+1)
 	if err != nil {
 		return nil, false, err
 	}

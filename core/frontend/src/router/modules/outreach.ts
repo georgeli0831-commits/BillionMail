@@ -78,6 +78,12 @@ const route: RouteRecordRaw = {
 					component: () => import('@/views/outreach/sourcing/companies.vue'),
 				},
 				{
+					path: 'audit',
+					name: 'OutreachAudit',
+					meta: { title: 'AI 审查客户数据', titleKey: 'outreach.audit.title', requiresSourcing: true },
+					component: () => import('@/views/outreach/audit/index.vue'),
+				},
+				{
 					path: 'suppressions',
 					name: 'OutreachSuppressions',
 					meta: { title: 'Do not contact', titleKey: 'outreach.suppressions.title' },

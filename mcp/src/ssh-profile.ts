@@ -8,7 +8,7 @@ export interface SSHProfile {
   host: string;
   port: number;
   user: 'okwhip-mcp';
-  client_id: 'claude-remote' | 'codex-remote' | 'claude-drafts' | 'codex-drafts';
+  client_id: 'claude-remote' | 'codex-remote' | 'claude-drafts' | 'codex-drafts' | 'claude-audit' | 'codex-audit';
   identity_file: string;
   known_hosts_file: string;
 }
@@ -52,11 +52,11 @@ export function sshProfile(value: unknown): SSHProfile {
     host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) && !/^[0-9.]+$/.test(host);
   if (value.version !== 1 || typeof host !== 'string' || (isIP(host) !== 4 && !hostname) ||
     typeof value.port !== 'number' || !Number.isInteger(value.port) || value.port < 1 || value.port > 65535 || value.user !== 'okwhip-mcp' ||
-    (value.client_id !== 'claude-remote' && value.client_id !== 'codex-remote' && value.client_id !== 'claude-drafts' && value.client_id !== 'codex-drafts') ||
+    !['claude-remote', 'codex-remote', 'claude-drafts', 'codex-drafts', 'claude-audit', 'codex-audit'].includes(value.client_id as string) ||
     !canonicalPath(value.identity_file) || !canonicalPath(value.known_hosts_file) || value.identity_file === value.known_hosts_file) {
     throw new Error('SSH bridge profile refused.');
   }
-  const profile: SSHProfile = { version: 1, host, port: value.port, user: 'okwhip-mcp', client_id: value.client_id,
+  const profile: SSHProfile = { version: 1, host, port: value.port, user: 'okwhip-mcp', client_id: value.client_id as SSHProfile['client_id'],
     identity_file: value.identity_file, known_hosts_file: value.known_hosts_file };
   return Object.freeze(profile);
 }

@@ -27,7 +27,7 @@ import sys
 
 SOCKET = "/run/okwhip-mcp/agent.sock"
 MARKER = "okwhip-mcp-v1"
-CLIENTS = ("claude-remote", "codex-remote", "claude-drafts", "codex-drafts")
+CLIENTS = ("claude-remote", "codex-remote", "claude-drafts", "codex-drafts", "claude-audit", "codex-audit")
 INPUT_LIMIT = 80 * 1024
 ARGUMENTS_LIMIT = 64 * 1024
 RESPONSE_LIMIT = 16 * 1024 * 1024

@@ -1,6 +1,7 @@
 package sourcing
 
 import (
+	"billionmail-core/internal/service/okwhip/auditarchive"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"encoding/json"
@@ -54,7 +55,13 @@ func (s *Store) ListCompanies(ctx context.Context, strategyID int64, status, que
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	query = strings.ToLower(strings.TrimSpace(query))
-	where := ` WHERE (?=0 OR strategy_id=?) AND (?='' OR status=?) AND (?='' OR strpos(lower(name||' '||domain),?)>0)`
+	archive, err := auditarchive.PresentDB(ctx, s.DB)
+	if err != nil {
+		return page, err
+	}
+	// Companies the customer audit archived as duplicates stay readable by id
+	// but are left out of this list.
+	where := ` WHERE (?=0 OR strategy_id=?) AND (?='' OR status=?) AND (?='' OR strpos(lower(name||' '||domain),?)>0) AND ` + auditarchive.Clause(archive, auditarchive.Company, "c.id")
 	args := []any{strategyID, strategyID, status, status, query, query}
 	rows, err := s.DB.GetAll(ctx, `SELECT c.*,EXISTS(SELECT 1 FROM okwhip_suppressions p WHERE p.kind='domain' AND c.domain<>'' AND (p.value=c.domain OR right(c.domain,length(p.value)+1)='.'||p.value)) AS suppressed FROM okwhip_sourcing_companies c`+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
@@ -67,7 +74,7 @@ func (s *Store) ListCompanies(ctx context.Context, strategyID int64, status, que
 		}
 		page.List = append(page.List, company)
 	}
-	page.Total, err = s.DB.GetCount(ctx, `SELECT COUNT(*) FROM okwhip_sourcing_companies`+where, args...)
+	page.Total, err = s.DB.GetCount(ctx, `SELECT COUNT(*) FROM okwhip_sourcing_companies c`+where, args...)
 	return page, err
 }
 
@@ -96,12 +103,18 @@ func detailTx(ctx context.Context, tx gdb.TX, id int64) (CompanyDetail, error) {
 	if _, _, err := ImportReferencesTx(tx, id, detail.Evidence); err != nil {
 		return detail, err
 	}
-	rows, err = tx.GetAll(`SELECT * FROM okwhip_sourcing_contacts WHERE company_id=? ORDER BY id`, id)
+	archive, err := auditarchive.PresentTX(tx)
+	if err != nil {
+		return detail, err
+	}
+	// Write paths dedupe against every contact, so archived contacts stay in
+	// the detail and are only flagged for display.
+	rows, err = tx.GetAll(`SELECT c.*,NOT `+auditarchive.Clause(archive, auditarchive.CompanyContact, "c.id")+` AS audit_archived FROM okwhip_sourcing_contacts c WHERE company_id=? ORDER BY id`, id)
 	if err != nil {
 		return detail, err
 	}
 	for _, row := range rows {
-		entry := Contact{ID: row["id"].Int64(), CompanyID: id, CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64()}
+		entry := Contact{ID: row["id"].Int64(), CompanyID: id, AuditArchived: row["audit_archived"].Bool(), CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64()}
 		if err := json.Unmarshal(row["data"].Bytes(), &entry.ContactInput); err != nil {
 			return detail, err
 		}

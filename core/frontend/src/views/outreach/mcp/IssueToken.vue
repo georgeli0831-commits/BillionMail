@@ -39,7 +39,9 @@
 					t(
 						draftClient(form.client_id)
 							? 'outreach.mcp.draftPresetHelp'
-							: 'outreach.mcp.remotePresetHelp'
+							: auditClient(form.client_id)
+								? 'outreach.mcp.auditPresetHelp'
+								: 'outreach.mcp.remotePresetHelp'
 					)
 				}}
 			</n-alert>
@@ -61,7 +63,7 @@
 			<n-form-item
 				:label="
 					t(
-						remotePreset && !draftClient(form.client_id)
+						remotePreset && !oneDayClient(form.client_id)
 							? 'outreach.mcp.remoteValidDays'
 							: 'outreach.mcp.validDays'
 					)
@@ -69,10 +71,10 @@
 				<n-input-number
 					v-model:value="form.valid_days"
 					:min="
-						draftClient(form.client_id) ? DRAFT_VALID_DAYS : remotePreset ? REMOTE_VALID_DAYS : 1
+						oneDayClient(form.client_id) ? DRAFT_VALID_DAYS : remotePreset ? REMOTE_VALID_DAYS : 1
 					"
 					:max="
-						draftClient(form.client_id) ? DRAFT_VALID_DAYS : remotePreset ? REMOTE_VALID_DAYS : 90
+						oneDayClient(form.client_id) ? DRAFT_VALID_DAYS : remotePreset ? REMOTE_VALID_DAYS : 90
 					"
 					:precision="0"
 					:disabled="saving || remotePreset" />
@@ -104,6 +106,7 @@ import {
 	type RemoteProfile,
 	isRemoteProfile,
 	draftClient,
+	auditClient,
 	DRAFT_VALID_DAYS,
 	REMOTE_VALID_DAYS,
 	clientIdsForProfile,
@@ -148,15 +151,17 @@ const clientOptions = computed(() =>
 		label: t(`outreach.mcp.clients.${client}`),
 	}))
 )
+// Draft and customer audit clients are both fixed to one day (DRAFT_VALID_DAYS === AUDIT_VALID_DAYS).
+const oneDayClient = (client: string) => draftClient(client) || auditClient(client)
 watch(
 	() => form.client_id,
 	client => {
 		form.scopes =
-			searchClient(client) || remoteClient(client) || draftClient(client)
+			searchClient(client) || remoteClient(client) || oneDayClient(client)
 				? scopesForClient(client, props.availableScopes)
 				: []
 		if (remoteClient(client)) form.valid_days = REMOTE_VALID_DAYS
-		if (draftClient(client)) form.valid_days = DRAFT_VALID_DAYS
+		if (oneDayClient(client)) form.valid_days = DRAFT_VALID_DAYS
 		confirmed.value = false
 		failed.value = false
 		intent = null

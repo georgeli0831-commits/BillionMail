@@ -34,6 +34,9 @@ func ValidAgentScopeProfile(client string, scopes []string) bool {
 	if IsDraftClient(client) || UsesDraftScopes(scopes) {
 		return ValidDraftProfile(client, scopes)
 	}
+	if IsCustomerAuditClient(client) || UsesCustomerAuditScopes(scopes) {
+		return ValidCustomerAuditProfile(client, scopes)
+	}
 	if len(scopes) == 0 {
 		return false
 	}
