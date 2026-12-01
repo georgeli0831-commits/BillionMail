@@ -38,7 +38,7 @@ func TestDraftSDKActualGoPostgres(t *testing.T) {
 	if json.Unmarshal(output, &receipt) != nil || receipt["actual_go_postgres"] != true || receipt["desktop_clients_verified"] != false {
 		t.Fatal("invalid engineering receipt")
 	}
-	if f.count(t, `SELECT COUNT(*) FROM email_templates`) != 1 || f.count(t, `SELECT COUNT(*) FROM okwhip_mcp_drafts WHERE version=2`) != 1 {
+	if f.count(t, `SELECT COUNT(*) FROM email_templates`) != 2 || f.count(t, `SELECT COUNT(*) FROM okwhip_mcp_drafts WHERE version=2`) != 1 {
 		t.Fatal("SDK repeated or lost writes")
 	}
 	t.Logf("%s", output)

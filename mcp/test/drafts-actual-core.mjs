@@ -32,14 +32,17 @@ try {
   assert.equal(created.html, html); assert.equal(created.created, true); assert.equal(created.delivery_enabled, false);
   const replay = await invoke(first, names[0], input);
   assert.equal(replay.template_id, created.template_id); assert.equal(replay.created, false);
-  assert.equal((await invoke(first, names[1], { template_id: created.template_id })).html, html);
-  await invoke(second, names[1], { template_id: created.template_id }, 'FORBIDDEN');
+  assert.equal((await invoke(first, names[1], { draft_id: created.draft_id })).html, html);
+  await invoke(second, names[1], { draft_id: created.draft_id }, 'FORBIDDEN');
   await invoke(old, names[0], input, 'FORBIDDEN');
   stage = 'conditional-update-and-denials';
-  const update = { template_id: created.template_id, expected_version: created.version, expected_hash: created.revision_hash, name: created.name, html: html + '<p>Updated</p>' };
+  const update = { draft_id: created.draft_id, idempotency_key: 'sdk-update-key-1', expected_version: created.version, expected_hash: created.revision_hash, name: created.name, html: html + '<p>Updated</p>' };
   const revised = await invoke(first, names[2], update);
   assert.equal(revised.version, 2); assert.equal(revised.html, update.html);
-  await invoke(first, names[2], update, 'CONFLICT');
+  assert.equal((await invoke(first, names[2], update)).template_id, revised.template_id);
+  assert.notEqual(revised.template_id, created.template_id);
+  assert.equal(revised.draft_id, created.draft_id);
+  await invoke(first, names[2], { ...update, idempotency_key: 'sdk-update-stale-key-2' }, 'CONFLICT');
   for (const tool of ['send_mail', 'settings_get', 'sourcing_search_preview', 'sourcing_ai_start', 'sourcing_contacts_add']) await invoke(first, tool, {}, 'FORBIDDEN');
   assert.equal(stderr, ''); passed = true;
 } catch { process.exitCode = 1; }

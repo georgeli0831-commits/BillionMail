@@ -10,7 +10,7 @@ contacts/settings/roles, delete templates or accept arbitrary paths/URLs/routes.
 - [x] Separate `codex-drafts` / `claude-drafts` client purpose; owner-issued tokens last exactly one day.
 - [x] Existing clients, their 15 production read-only scopes and seven-day lifetime stay unchanged.
 - [x] Shared template business functions; transactional metadata and audit; no duplicate template-write SQL.
-- [x] Creation idempotency, client ownership, version/hash conditional updates and bounded payloads.
+- [x] Creation idempotency, client ownership, version/hash conditional updates, immutable template revisions and bounded payloads.
 - [x] Existing Vue HTML preview sandbox grants only `allow-same-origin`, without scripts/forms/popups/top navigation.
 - [x] Offline SDK contract and actual local SDK → Go → synthetic PostgreSQL acceptance.
 - [ ] Independent review, image rebuild, release transaction and actual Codex/Claude client acceptance.
@@ -27,9 +27,12 @@ After review, the release operator must use the existing reviewed transaction:
 
 1. Back up the current database and exact deployed runtime files. Build/attest
    the new **amd64** core/frontend image; retain the old immutable digest.
-2. Apply the additive `okwhip_mcp_drafts` table through normal MCP initialization.
-   It contains template ownership, request hash, idempotency key and revision
-   metadata; existing template rows/scopes/accounts are not rewritten.
+2. Apply the additive `okwhip_mcp_drafts` and `okwhip_mcp_draft_revisions` tables
+   through normal MCP initialization. They contain ownership, request/result
+   hashes, idempotency keys, logical names and revision metadata, never HTML.
+   Existing template rows/scopes/accounts are not rewritten. Earlier draft rows
+   remain readable; their current baseline is retained on the first write. No
+   table is dropped and read operations perform no migration writes.
 3. Precisely merge these runtime files with the actual deployed versions:
    `deploy/production/state.py` (optional flag and validation),
    `deploy/production/core_entry.py` (matching startup check), and
@@ -65,20 +68,34 @@ with the same input returns the same template without another write; different
 input conflicts. HTML is saved unchanged using the original HTML template type,
 so image links, template variables and multilingual copy remain intact.
 
-`email_draft_get` takes only a known positive `template_id`. It can read only
+`email_draft_get` takes only a known positive stable `draft_id`. It can read only
 templates created by that dedicated client. It cannot list the template library
 or read templates created by the UI/other client, including the illustrated
 delivery template that was already saved through UI MCP.
 
-`email_draft_update` takes `template_id`, `expected_version`, `expected_hash`,
-`name`, `html`. Obtain the version and `revision_hash` from the last create/get
-response. Both must match under row lock. The hash covers name and exact HTML,
-so edits made through the original UI also cause a conflict. Templates already
-referenced by a campaign or sending API are refused on update; make a new draft.
-The check is performed in the update transaction; owner assignment actions
-remain a separate workflow. There is no implicit sending operation.
+`email_draft_update` takes stable `draft_id`, `expected_version`, `expected_hash`,
+`name`, `html` and `idempotency_key`. Obtain the version and `revision_hash` from
+the last create/get response. Both must match under row lock for a new operation.
+The hash covers logical name, actual native template name and exact HTML, so UI
+edits also cause a conflict. Repeating the same complete request and key returns
+the exact already-created version, even if a later revision exists. Changed
+input under the same key conflicts. An owner UI edit of the replay target also
+conflicts instead of silently returning a different result.
 
-Responses include exact HTML, version, revision hash and `html_sha256` for source
+Every accepted update calls the shared template-create service to make an
+**independent copy** with a new native `template_id`; it never updates or deletes
+an earlier template. Only the client-owned draft metadata switches to that copy.
+A campaign/API concurrently associated with an old template ID keeps its old
+HTML. This guarantee does not depend on assignment writers sharing a lock or on
+a check-before-update query. The draft ID stays stable. The native template name
+is `<logical name> [MCP draft <draft_id> v<version>]` to satisfy the original
+global unique-name constraint without changing other writers. Both names are
+returned explicitly; logical names remain at most 160 UTF-8 bytes. The owner
+selects the desired native version in the original template UI. Failed
+transactions roll back the new copy, revision metadata and audit together.
+
+Responses include stable `draft_id`, current `template_id`, logical `name`,
+actual `template_name`, exact HTML, version, revision hash and `html_sha256` for source
 verification. `delivery_enabled:false` describes this tool's absent delivery
 capability, not a query of the global delivery configuration. Call audit retains
 input/result hashes, tool and client provenance, never the HTML/token.

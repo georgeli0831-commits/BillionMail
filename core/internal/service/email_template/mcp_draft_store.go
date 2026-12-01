@@ -2,52 +2,26 @@ package email_template
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
-// MCPDraftStore adds ownership/revisions around the shared template service.
-// It has no delivery, provider, contact or filesystem dependencies. GoFrame's
-// transaction context is passed to Create/Get/UpdateTemplate so their existing
-// business writes and the MCP audit callback commit or roll back together.
+// Each MCP revision is an immutable template copy. Only our own metadata moves
+// to the new copy: no campaign/API assignment writer has to share our locks.
+// GoFrame passes this transaction context to the shared Create/GetTemplate
+// functions, so new copies, revision metadata and audit commit atomically.
 type MCPDraftStore struct{ DB gdb.DB }
 type MCPDraftAfter func(context.Context, gdb.TX, MCPDraft) error
 
-func draftSnapshot(ctx context.Context, tx gdb.TX, client string, id int, lock bool) (MCPDraft, error) {
-	suffix := ""
-	if lock {
-		suffix = " FOR UPDATE"
-	}
-	meta, err := tx.GetOne(`SELECT version FROM okwhip_mcp_drafts WHERE template_id=? AND client_id=?`+suffix, id, client)
-	if err != nil {
-		return MCPDraft{}, err
-	}
-	if meta.IsEmpty() {
-		return MCPDraft{}, ErrDraftMissing
-	}
-	// Row locks also serialize the original UI's normal UPDATE/DELETE path.
-	row, err := tx.GetOne(`SELECT id FROM email_templates WHERE id=?`+suffix, id)
-	if err != nil {
-		return MCPDraft{}, err
-	}
-	if row.IsEmpty() {
-		return MCPDraft{}, ErrDraftMissing
-	}
-	template, err := GetTemplate(ctx, id)
-	if err != nil {
-		return MCPDraft{}, err
-	}
-	if template == nil {
-		return MCPDraft{}, ErrDraftMissing
-	}
-	if template.AddType != 0 || template.Chat_id != "" {
-		return MCPDraft{}, ErrDraftConflict
-	}
-	if validateDraft(template.TempName, template.Content) != nil {
-		return MCPDraft{}, ErrDraftConflict
-	}
-	return MCPDraft{TemplateID: id, Name: template.TempName, HTML: template.Content, Version: meta["version"].Int64(), RevisionHash: draftRevision(template.TempName, template.Content), HTMLSHA256: draftDigest([]byte(template.Content))}, nil
+func revisionTemplateName(name string, id int, version int64) string {
+	return fmt.Sprintf("%s [MCP draft %d v%d]", name, id, version)
+}
+
+func insertDraftRevision(tx gdb.TX, result MCPDraft, key, inputHash string) error {
+	_, err := tx.Exec(`INSERT INTO okwhip_mcp_draft_revisions(draft_id,version,template_id,name,idempotency_key,input_hash,result_hash,created_at) VALUES (?,?,?,?,?,?,?,?)`, result.DraftID, result.Version, result.TemplateID, result.Name, key, inputHash, result.RevisionHash, time.Now().Unix())
+	return err
 }
 
 func (s MCPDraftStore) Create(ctx context.Context, client string, input MCPDraftInput, after MCPDraftAfter) (MCPDraft, error) {
@@ -56,13 +30,11 @@ func (s MCPDraftStore) Create(ctx context.Context, client string, input MCPDraft
 	}
 	var result MCPDraft
 	err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		// Creation is rare; one transaction lock closes the duplicate-key race
-		// without saving HTML in the idempotency metadata or audit record.
 		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(2026120106)`); err != nil {
 			return err
 		}
-		hash := draftRevision(input.Name, input.HTML)
-		row, err := tx.GetOne(`SELECT template_id,input_hash FROM okwhip_mcp_drafts WHERE client_id=? AND idempotency_key=?`, client, input.IdempotencyKey)
+		hash := draftCreateHash(input.Name, input.HTML)
+		row, err := tx.GetOne(`SELECT id,input_hash FROM okwhip_mcp_drafts WHERE client_id=? AND idempotency_key=?`, client, input.IdempotencyKey)
 		if err != nil {
 			return err
 		}
@@ -70,17 +42,29 @@ func (s MCPDraftStore) Create(ctx context.Context, client string, input MCPDraft
 			if row["input_hash"].String() != hash {
 				return ErrDraftConflict
 			}
-			result, err = draftSnapshot(ctx, tx, client, row["template_id"].Int(), true)
+			result, err = replayDraftRevision(ctx, tx, client, row["id"].Int(), input.IdempotencyKey, hash)
 		} else {
-			id, createErr := CreateTemplate(ctx, input.Name, 0, input.HTML, "", "")
-			if createErr != nil {
-				return createErr
-			}
-			now := time.Now().Unix()
-			if _, err = tx.Exec(`INSERT INTO okwhip_mcp_drafts(template_id,client_id,idempotency_key,input_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)`, id, client, input.IdempotencyKey, hash, now, now); err != nil {
+			sequence, err := tx.GetOne(`SELECT nextval(pg_get_serial_sequence('okwhip_mcp_drafts','id')) AS draft_id`)
+			if err != nil {
 				return err
 			}
-			result, err = draftSnapshot(ctx, tx, client, id, true)
+			draftID := sequence["draft_id"].Int()
+			if draftID <= 0 || draftID > 2147483647 {
+				return ErrDraftConflict
+			}
+			templateName := revisionTemplateName(input.Name, draftID, 1)
+			templateID, err := CreateTemplate(ctx, templateName, 0, input.HTML, "", "")
+			if err != nil {
+				return err
+			}
+			now := time.Now().Unix()
+			if _, err = tx.Exec(`INSERT INTO okwhip_mcp_drafts(id,template_id,client_id,idempotency_key,input_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`, draftID, templateID, client, input.IdempotencyKey, hash, now, now); err != nil {
+				return err
+			}
+			result = draftResult(draftID, templateID, 1, input.Name, templateName, input.HTML)
+			if err = insertDraftRevision(tx, result, input.IdempotencyKey, hash); err != nil {
+				return err
+			}
 			result.Created = true
 		}
 		if err != nil {
@@ -95,46 +79,55 @@ func (s MCPDraftStore) Create(ctx context.Context, client string, input MCPDraft
 }
 
 func (s MCPDraftStore) Get(ctx context.Context, client string, id int) (MCPDraft, error) {
-	if s.DB == nil || !validDraftClient(client) || id <= 0 {
+	if s.DB == nil || !validDraftClient(client) || id <= 0 || id > 2147483647 {
 		return MCPDraft{}, ErrDraftInvalid
 	}
 	var result MCPDraft
 	err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) (err error) {
-		result, err = draftSnapshot(ctx, tx, client, id, true)
+		result, err = draftSnapshot(ctx, tx, client, id, 0)
 		return err
 	})
 	return result, err
 }
 
 func (s MCPDraftStore) Update(ctx context.Context, client string, input MCPDraftUpdate, after MCPDraftAfter) (MCPDraft, error) {
-	if s.DB == nil || !validDraftClient(client) || input.TemplateID <= 0 || input.ExpectedVersion <= 0 || !draftHash.MatchString(input.ExpectedHash) || validateDraft(input.Name, input.HTML) != nil {
+	if s.DB == nil || !validDraftClient(client) || input.DraftID <= 0 || input.DraftID > 2147483647 || input.ExpectedVersion <= 0 || input.ExpectedVersion >= 2147483647 || !draftHash.MatchString(input.ExpectedHash) || !draftKey.MatchString(input.IdempotencyKey) || validateDraft(input.Name, input.HTML) != nil {
 		return MCPDraft{}, ErrDraftInvalid
 	}
 	var result MCPDraft
 	err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		before, err := draftSnapshot(ctx, tx, client, input.TemplateID, true)
+		before, err := draftSnapshot(ctx, tx, client, input.DraftID, 0)
 		if err != nil {
 			return err
 		}
-		if before.Version != input.ExpectedVersion || before.RevisionHash != input.ExpectedHash {
-			return ErrDraftConflict
+		if err = retainDraftBaseline(tx, before); err != nil {
+			return err
 		}
-		// Once assigned to a campaign or sending API this is no longer an
-		// authoring-only draft. The owner can make a fresh draft instead.
-		used, err := tx.GetOne(`SELECT 1 FROM email_tasks WHERE template_id=? UNION ALL SELECT 1 FROM api_templates WHERE template_id=? LIMIT 1`, input.TemplateID, input.TemplateID)
+		hash := draftUpdateHash(input)
+		known, err := tx.GetOne(`SELECT version FROM okwhip_mcp_draft_revisions WHERE draft_id=? AND idempotency_key=?`, input.DraftID, input.IdempotencyKey)
 		if err != nil {
 			return err
 		}
-		if !used.IsEmpty() {
-			return ErrDraftConflict
+		if !known.IsEmpty() {
+			result, err = replayDraftRevision(ctx, tx, client, input.DraftID, input.IdempotencyKey, hash)
+		} else {
+			if before.Version != input.ExpectedVersion || before.RevisionHash != input.ExpectedHash {
+				return ErrDraftConflict
+			}
+			version := before.Version + 1
+			templateName := revisionTemplateName(input.Name, input.DraftID, version)
+			templateID, err := CreateTemplate(ctx, templateName, 0, input.HTML, "", "")
+			if err != nil {
+				return err
+			}
+			result = draftResult(input.DraftID, templateID, version, input.Name, templateName, input.HTML)
+			if err = insertDraftRevision(tx, result, input.IdempotencyKey, hash); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(`UPDATE okwhip_mcp_drafts SET template_id=?,version=?,updated_at=? WHERE id=? AND client_id=?`, templateID, version, time.Now().Unix(), input.DraftID, client); err != nil {
+				return err
+			}
 		}
-		if err = UpdateTemplate(ctx, input.TemplateID, input.Name, input.HTML, ""); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`UPDATE okwhip_mcp_drafts SET version=version+1,updated_at=? WHERE template_id=? AND client_id=?`, time.Now().Unix(), input.TemplateID, client); err != nil {
-			return err
-		}
-		result, err = draftSnapshot(ctx, tx, client, input.TemplateID, false)
 		if err != nil {
 			return err
 		}

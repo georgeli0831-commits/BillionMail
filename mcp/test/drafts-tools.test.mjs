@@ -14,7 +14,7 @@ test('SDK forwards the draft-only catalog, HTML and conditional revisions withou
   const names = ['email_draft_create', 'email_draft_get', 'email_draft_update'];
   const tools = names.map(name => ({ name, description: 'Synthetic Go draft contract', inputSchema: { type: 'object', additionalProperties: false }, annotations: { openWorldHint: false, readOnlyHint: name === names[1] } }));
   const html = '<table><tr><td><img src="https://example.invalid/image.jpg" alt="Culinary product"><a href="{{ UnsubscribeURL . }}">Unsubscribe</a></td></tr></table>';
-  const snapshot = { template_id: 37, name: 'Synthetic draft', html, version: 1, revision_hash: 'a'.repeat(64), html_sha256: 'b'.repeat(64), created: false, delivery_enabled: false };
+  const snapshot = { draft_id: 9, template_id: 37, template_name: 'Synthetic draft [MCP draft 9 v1]', name: 'Synthetic draft', html, version: 1, revision_hash: 'a'.repeat(64), html_sha256: 'b'.repeat(64), created: false, delivery_enabled: false };
   const stub = await backend((record, res) => {
     if (record.path.endsWith('/catalog')) { json(res, { tools }); return true; }
     if (!names.includes(record.body.tool)) { json(res, { error: { code: 'FORBIDDEN', message: 'Synthetic private error' } }, 403); return true; }
@@ -34,10 +34,10 @@ test('SDK forwards the draft-only catalog, HTML and conditional revisions withou
   assert.equal(created.structuredContent.html, html);
   assert.equal(created.structuredContent.delivery_enabled, false);
   assert.deepEqual(stub.records.at(-1).body.arguments, input);
-  const read = await client.callTool({ name: names[1], arguments: { template_id: 37 } });
+  const read = await client.callTool({ name: names[1], arguments: { draft_id: 9 } });
   assert.equal(read.structuredContent.revision_hash, snapshot.revision_hash);
   const before = stub.records.length;
-  const conflict = await client.callTool({ name: names[2], arguments: { template_id: 37, expected_version: 1, expected_hash: snapshot.revision_hash, name: snapshot.name, html: '<p>New</p>' } });
+  const conflict = await client.callTool({ name: names[2], arguments: { draft_id: 9, idempotency_key: 'sdk-update-key-1', expected_version: 1, expected_hash: snapshot.revision_hash, name: snapshot.name, html: '<p>New</p>' } });
   assert.equal(conflict.isError, true);
   assert.equal(JSON.parse(conflict.content[0].text).safe_code, 'CONFLICT');
   assert.equal(stub.records.length, before + 1);
