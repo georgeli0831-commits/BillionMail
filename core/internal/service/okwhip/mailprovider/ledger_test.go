@@ -303,3 +303,37 @@ func TestLedgerAcceptanceOutranksConcurrentRejectionForTheSameAttempt(t *testing
 		t.Fatalf("old attempt promoted the newer one: %s %d %s", state, attempt, provider)
 	}
 }
+
+// The owner switch is re-read right before the HTTP request: turned off after
+// loadConfig, an unknown dispatch is not re-posted and keeps attempt and key.
+func TestLedgerOwnerSwitchOffBeforeRequestKeepsUnknownAttempt(t *testing.T) {
+	db, c := ledgerFixture(t)
+	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "false")
+	t.Setenv(outboundpolicy.EnvHTTPSPermitted, "true")
+	ctx := context.Background()
+	id, _ := ReserveMessageID(ctx, db, "campaign:7:42", func() string { return "<1.first@example.com>" })
+	c.status = 502
+	_, _ = Deliver(ctx, campaignMail(id, "<p>a</p>"))
+	state, attempt, key, _ := ledgerRow(t, db)
+	calls := len(c.keys)
+	if state != "unknown" || calls != 1 {
+		t.Fatalf("setup: %s calls=%d", state, calls)
+	}
+	real := newHTTPClient
+	newHTTPClient = func() (*http.Client, error) {
+		if _, err := SaveSettings(SettingsInput{Enabled: false, Domains: []string{"example.com"}}); err != nil {
+			t.Fatal(err)
+		}
+		return real()
+	}
+	t.Cleanup(func() { newHTTPClient = real })
+	if _, err := Deliver(ctx, campaignMail(id, "<p>a</p>")); !outboundpolicy.IsDisabled(err) {
+		t.Fatalf("owner off must stop as not started: %v", err)
+	}
+	if len(c.keys) != calls {
+		t.Fatal("owner off must not POST")
+	}
+	if s2, a2, k2, _ := ledgerRow(t, db); s2 != "unknown" || a2 != attempt || k2 != key {
+		t.Fatalf("ledger changed: %s/%d", s2, a2)
+	}
+}

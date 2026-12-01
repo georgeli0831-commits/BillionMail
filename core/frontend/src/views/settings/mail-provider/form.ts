@@ -38,6 +38,12 @@ export function providerStatus(view: MailProviderSettings | null): string[] {
 		view.ready ? '已启用：控制台发信将改走 HTTPS 邮件服务，不再连接 SMTP' : view.enabled ? '已启用但配置不完整' : '未启用（仍按原 SMTP 链路，当前禁发）',
 	]
 	lines.push(view.broker_ready ? 'HTTPS 出网代理：已部署' : 'HTTPS 出网代理：未部署（需运维开启 mail 用途）')
-	lines.push(view.delivery_enabled ? '全局发信开关：已打开' : '全局发信开关：关闭（禁发模式，不会真实发出任何邮件）')
+	const httpsAllowed = view.delivery_enabled || view.https_permitted === true
+	lines.push(
+		httpsAllowed
+			? '部署允许 HTTPS 发信：是（启用并填好 Key 和域名后会真实发出；旧 SMTP 出口仍关闭）'
+			: '部署允许 HTTPS 发信：否（禁发模式，不会真实发出任何邮件）'
+	)
+	if (view.ready && view.broker_ready && httpsAllowed) lines.push('当前状态：会真实发出邮件')
 	return lines
 }

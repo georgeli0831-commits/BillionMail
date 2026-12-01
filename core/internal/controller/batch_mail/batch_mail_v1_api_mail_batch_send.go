@@ -19,7 +19,7 @@ import (
 
 func (c *ControllerV1) ApiMailBatchSend(ctx context.Context, req *v1.ApiMailBatchSendReq) (res *v1.ApiMailBatchSendRes, err error) {
 	res = &v1.ApiMailBatchSendRes{}
-	if policyErr := outboundpolicy.Require(); policyErr != nil {
+	if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 		res.Code = 503
 		res.SetError(policyErr)
 		return res, nil

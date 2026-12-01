@@ -8,10 +8,19 @@ Okwhip modification, 2026-12-01. Goal: deliver console mail over one HTTPS email
 - The From address must remain the local mailbox the sender was built for (a `From` header to another address is refused) and its domain must be in the allowed list.
 
 ## Gates (all must be true for a real send)
-1. `BILLIONMAIL_MAIL_DELIVERY_ENABLED=true` (deployment; currently false) — checked first and again immediately before the request.
-2. Provider enabled with key + domains.
+1. Deployment allows HTTPS mail: `BILLIONMAIL_MAIL_HTTPS_PERMITTED=true` (production profile fixes it to true) **or** the legacy `BILLIONMAIL_MAIL_DELIVERY_ENABLED=true` — checked first and again immediately before the request.
+2. Owner switch: provider enabled in the console with key + domains (default off).
 3. HTTPS broker enabled (`BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED`) with purpose `mail`; there is no direct-connection fallback.
-Missing 2 or 3 returns the outbound-policy *disabled* error, so queues keep the message pending instead of marking it failed.
+Missing any gate returns the outbound-policy *disabled* error, so queues keep the message pending instead of marking it failed.
+
+## SMTP stays hard off (separate switches)
+`BILLIONMAIL_MAIL_DELIVERY_ENABLED` stays fixed `false` in state, `core_entry` and compose, and governs everything SMTP: Postfix/Dovecot/Rspamd, SMTP connect/AUTH/DATA, relay and SMTP tests, blacklist/quota alert mail, Roundcube, legacy mail timers. The guards keep 25/465/587/2525 egress closed. `BILLIONMAIL_MAIL_HTTPS_PERMITTED` is only a ceiling:
+- `outboundpolicy.Require/Enabled` = SMTP only (unchanged).
+- `outboundpolicy.MessagesEnabled/RequireMessages` = SMTP flag **or** (ceiling **and** owner switch). Used by message-level work: creating/resuming campaigns, API mail, subscription/unsubscribe confirmations, the campaign and API queue workers, `NewEmailSenderWithLocal`.
+- `outboundpolicy.RequireHTTPS` = SMTP flag **or** ceiling; used inside the provider request.
+- With SMTP off and the ceiling on, `timers.Start` arms only the campaign executor, its idle cleanup and the API mail queue; each tick re-checks the owner switch. No Postfix/Docker/relay/DNS job starts.
+- In HTTPS mode `NewEmailSenderWithLocal` does not read SMTP mailbox credentials.
+So the owner can later turn sending on alone: save key and domains in the console, switch on. Turning the switch off stops new dispatch immediately and keeps queued work pending.
 
 ## Request and outcomes
 - Exactly `POST https://api.resend.com/emails`, JSON fields `from,to(≤50),subject,html|text,reply_to,headers` only; pass-through headers limited to `List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `X-*`. No attachments/cc/bcc/scheduling/templates.
@@ -28,6 +37,7 @@ Purpose `mail` only: host `api.resend.com`, path `/emails`, no query, `Authoriza
 - Bounce/complaint/delivery webhooks (Resend uses Svix signatures) → suppression and stats.
 - Postfix-side features on this path: BCC archive rules, local DKIM (the provider signs with its verified-domain DKIM), maillog-based stats.
 - Relay/SMTP connection test endpoints still use SMTP; they stay blocked by the delivery gate and kernel egress.
+- Campaign success/failure counters that read Postfix maillog do not update on this path; the dispatch ledger holds each outcome.
 - Batch endpoint, attachments, other providers (SES/Postmark).
 
 ## For Root before any enablement

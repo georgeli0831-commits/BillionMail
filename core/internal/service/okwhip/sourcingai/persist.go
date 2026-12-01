@@ -68,7 +68,7 @@ func (s *Store) finish(ctx context.Context, j job, status, code string, reason O
 		run.Status = status
 		run.ErrorCode = code
 		run.OutputErrorReason = ""
-		if code == "MODEL_OUTPUT_INVALID" && validOutputReason(reason) {
+		if (code == "MODEL_OUTPUT_INVALID" || code == modelOutputPartial) && validOutputReason(reason) {
 			run.OutputErrorReason = reason
 		}
 		_, err = tx.Exec(`UPDATE okwhip_sourcing_ai_runs SET data=CAST(? AS JSONB),status=?,version=version+1,lease_until=0,updated_at=? WHERE id=?`, encode(run), status, time.Now().Unix(), j.Run.ID)

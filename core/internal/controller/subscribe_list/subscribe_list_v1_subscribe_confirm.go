@@ -77,7 +77,7 @@ func (c *ControllerV1) SubscribeConfirm(ctx context.Context, req *v1.SubscribeCo
 	contact_activity.UpdateActivityByEmailAndGroup(email, group.Id)
 
 	// 5. Send welcome email
-	if group.SendWelcomeEmail == 1 && outboundpolicy.Enabled() {
+	if group.SendWelcomeEmail == 1 && outboundpolicy.MessagesEnabled() {
 		if group.WelcomeHtml == "" {
 			group.WelcomeHtml, _ = GetDefaultTemplate(1)
 		}

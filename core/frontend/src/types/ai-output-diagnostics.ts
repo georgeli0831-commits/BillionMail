@@ -35,6 +35,50 @@ export const aiOutputErrorLabels = {
 
 export type AIOutputErrorReason = keyof typeof aiOutputErrorLabels
 
+export const aiOutputWarningFields = {
+	company_type: '公司类型',
+	entity_role: '公司角色',
+	industry: '行业',
+	products: '产品',
+	email: '邮箱',
+	food_fit_reason: '食品业务匹配依据',
+	purchase_signal_reason: '采购信号依据',
+	phone: '电话',
+	whatsapp_url: 'WhatsApp 链接',
+} as const
+export type AIOutputWarningField = keyof typeof aiOutputWarningFields
+export type AISeparableOutputReason =
+	| 'FACT_VALUE_NOT_VERBATIM'
+	| 'QUOTE_NOT_VERBATIM'
+	| 'SOURCE_URL_NOT_SEEN'
+export interface AIOutputWarning {
+	field: AIOutputWarningField
+	reason: AISeparableOutputReason
+}
+
+export function safeAIOutputWarnings(warnings: unknown) {
+	if (!Array.isArray(warnings)) return []
+	return warnings.slice(0, 24).flatMap((item: unknown) => {
+		if (
+			!item ||
+			typeof item !== 'object' ||
+			Array.isArray(item)
+		)
+			return []
+		const candidate = item as Record<string, unknown>
+		if (
+			typeof candidate.field !== 'string' ||
+			typeof candidate.reason !== 'string' ||
+			!Object.prototype.hasOwnProperty.call(aiOutputWarningFields, candidate.field) ||
+			!['FACT_VALUE_NOT_VERBATIM', 'QUOTE_NOT_VERBATIM', 'SOURCE_URL_NOT_SEEN'].includes(candidate.reason)
+		)
+			return []
+		const field = candidate.field as AIOutputWarningField
+		const reason = candidate.reason as AISeparableOutputReason
+		return [{ field, reason, fieldLabel: aiOutputWarningFields[field], text: aiOutputErrorText(reason) }]
+	})
+}
+
 export function aiOutputErrorText(reason: unknown): string {
 	if (typeof reason !== 'string' || !reason)
 		return '此任务未记录细分原因；应先核对单家公司，避免重复整批调用。'

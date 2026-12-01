@@ -107,6 +107,7 @@ type CompanyResult struct {
 	ErrorCode         string            `json:"error_code"`
 	OutputErrorReason OutputErrorReason `json:"output_error_reason,omitempty"`
 	Findings          []Finding         `json:"findings"`
+	OutputWarnings    []OutputWarning   `json:"output_warnings,omitempty"`
 	Screening         Screening         `json:"screening"`
 	FilterResult      FilterResult      `json:"filter_result"`
 	DetailsTruncated  bool              `json:"details_truncated"`

@@ -121,7 +121,7 @@ func DeleteTask(ctx context.Context, id int) error {
 
 // CreateTask create task
 func CreateTask(ctx context.Context, args CreateTaskArgs) (int, error) {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return 0, err
 	}
 
@@ -441,7 +441,7 @@ type CreateTaskResult struct {
 }
 
 func CreateTaskWithRecipients(ctx context.Context, req *v1.CreateTaskReq, addType int) (CreateTaskResult, error) {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return CreateTaskResult{}, err
 	}
 

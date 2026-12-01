@@ -39,7 +39,7 @@ func persistSuppressed(ctx context.Context, kind string, id int64, recipient str
 }
 
 func apiDispatchGuard(ctx context.Context, log ApiMailLog) error {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return err
 	}
 

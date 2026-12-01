@@ -125,6 +125,11 @@ func (s *Store) process(parent context.Context, j job) {
 			result.OutputErrorReason = outputErrorReason(err)
 			status, code = "partial", result.ErrorCode
 			reason = result.OutputErrorReason
+		} else if len(result.OutputWarnings) > 0 || result.ErrorCode == modelNoUsableFindings {
+			if status == "success" || code == modelOutputPartial || code == modelNoUsableFindings {
+				status, code = "partial", result.ErrorCode
+				reason = result.OutputErrorReason
+			}
 		}
 		if persistErr := s.saveResult(ctx, j, result); persistErr != nil {
 			status, code = "failed", safeCode(persistErr)

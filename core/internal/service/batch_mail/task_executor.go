@@ -96,7 +96,7 @@ func CleanupIdleExecutors() {
 
 // ProcessEmailTasks
 func ProcessEmailTasks(ctx context.Context) {
-	if outboundpolicy.Require() != nil {
+	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
 
@@ -219,7 +219,7 @@ func (e *TaskExecutor) IsPaused() bool {
 
 // ProcessTask
 func (e *TaskExecutor) ProcessTask(ctx context.Context) error {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return err
 	}
 
@@ -479,7 +479,7 @@ func (e *TaskExecutor) resetFetchedRecords(taskId int) (int64, error) {
 }
 
 func (e *TaskExecutor) ResumeTask(taskId int) error {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return err
 	}
 
@@ -1230,7 +1230,7 @@ func (e *TaskExecutor) restoreErrorVariables(content string) string {
 
 // sendEmail send email
 func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, recipient *entity.RecipientInfo, content string) *SendResult {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return &SendResult{RecipientID: recipient.Id, Error: err}
 	}
 

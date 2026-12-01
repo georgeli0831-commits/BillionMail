@@ -53,6 +53,12 @@
 		<output-diagnostic
 			v-if="run.error_code === 'MODEL_OUTPUT_INVALID'"
 			:reason="run.output_error_reason" />
+		<n-alert v-if="run.error_code === 'MODEL_OUTPUT_PARTIAL'" type="warning" class="mb-12px">
+			部分模型条目被丢弃，合格结论已保留。请在公司结果查看字段与校验原因；任务未标为全部成功。
+		</n-alert>
+		<n-alert v-if="run.error_code === 'MODEL_NO_USABLE_FINDINGS'" type="warning" class="mb-12px">
+			模型回复为空或没有可采纳的非未知结论，任务未标为业务成功。不会自动再次调用。
+		</n-alert>
 		<n-alert v-if="run.status === 'interrupted'" type="warning" class="mb-12px"
 			>执行已中断，不会自动重跑或再次消耗额度。请查看已完成结果后决定是否新建任务。</n-alert
 		>
