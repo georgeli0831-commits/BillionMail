@@ -78,6 +78,9 @@ const reasonText: Record<string, string> = {
 	unsourced_company_type: '企业类型没有带来源的事实证据',
 	unsourced_industry: '行业没有带来源的事实证据',
 	unsourced_products: '产品没有带来源的事实证据',
+	conflicting_company_type: '有来源的证据与记录的企业类型矛盾，需人工核实',
+	conflicting_industry: '有来源的证据与记录的行业矛盾，需人工核实',
+	conflicting_products: '有来源的产品证据都与记录的产品不符，需人工核实',
 	strategy_mismatch: '与所属策略版本的 D4 条件不符',
 	strategy_unverified: '缺少字段，无法确认是否符合所属策略',
 }

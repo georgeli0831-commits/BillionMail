@@ -131,9 +131,11 @@ const companyRelatedColumns = `(SELECT COALESCE(string_agg(lower(trim(rc.email))
  (SELECT count(*) FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND COALESCE(re.data->>'source_url','')=''
  AND COALESCE(re.data->>'import_batch_id','0') IN ('','0')/*evidence_links*/) AS evidence_without_source,
  (SELECT sv.config->'filters' FROM okwhip_sourcing_strategy_versions sv WHERE sv.strategy_id=t.strategy_id AND sv.version=t.strategy_version) AS strategy_filters,
- (SELECT COALESCE(string_agg(DISTINCT re.data->>'field', ','),'') FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND re.data->>'label'='fact'
- AND COALESCE(re.data->>'retrieved_at','0') NOT IN ('','0') AND (COALESCE(re.data->>'source_url','')<>''
- OR (COALESCE(re.data->>'import_batch_id','0') NOT IN ('','0') AND CASE WHEN re.data->>'import_row' ~ '^[0-9]{1,9}$' THEN (re.data->>'import_row')::int ELSE 0 END>=2)/*linked_fact*/)) AS fact_fields`
+ (SELECT COALESCE(jsonb_agg(ev ORDER BY (ev->>'id')::bigint),'[]'::jsonb) FROM (SELECT jsonb_build_object('id',re.id,'field',re.data->>'field','value',COALESCE(re.data->>'value',''),
+ 'label',COALESCE(re.data->>'label',''),'sourced',(re.data->>'label'='fact' AND COALESCE(re.data->>'retrieved_at','0') NOT IN ('','0') AND (COALESCE(re.data->>'source_url','')<>''
+ OR (COALESCE(re.data->>'import_batch_id','0') NOT IN ('','0') AND CASE WHEN re.data->>'import_row' ~ '^[0-9]{1,9}$' THEN (re.data->>'import_row')::int ELSE 0 END>=2)/*linked_fact*/))) AS ev
+ FROM okwhip_sourcing_evidence re WHERE re.company_id=t.id AND re.data->>'field' IN ('company_type','company_type_label','business_type','industry','category','products','product','hs_codes')
+ ORDER BY re.id LIMIT 100) classified) AS classification_evidence`
 
 // columnsFor returns a kind's scan columns. Evidence linked through the
 // immutable multi-source table (okwhip_sourcing_import_evidence_sources) is

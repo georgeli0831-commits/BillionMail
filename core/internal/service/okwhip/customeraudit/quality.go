@@ -31,6 +31,7 @@ var QualityReasons = []string{
 	// Business classification: basic format checks are not business quality.
 	"unclassified_company_type", "missing_industry", "missing_products",
 	"unsourced_company_type", "unsourced_industry", "unsourced_products",
+	"conflicting_company_type", "conflicting_industry", "conflicting_products",
 	"strategy_mismatch", "strategy_unverified",
 }
 
@@ -87,7 +88,8 @@ func qualityIssues(kind string, row gdb.Record) []string {
 			}
 		}
 		add(!mismatch, "contact_domain_mismatch")
-		issues = append(issues, businessIssues(row)...)
+		business, _ := businessIssues(row)
+		issues = append(issues, business...)
 	case KindCompanyContact:
 		email := str(row, "email")
 		var data struct {
@@ -117,11 +119,21 @@ func qualityIssues(kind string, row gdb.Record) []string {
 }
 
 // recordQuality stores one quality finding for a record with issues.
-func (s *Store) recordQuality(tx gdb.TX, run *Run, e entity, issues []string) error {
+func (s *Store) recordQuality(tx gdb.TX, run *Run, e entity, issues []string, row gdb.Record) error {
 	if len(issues) == 0 {
 		return nil
 	}
-	members := []Member{{ID: e.ID, Fingerprint: e.Fingerprint, Summary: e.Summary}}
+	summary := e.Summary
+	if e.Kind == KindCompany {
+		if _, checks := businessIssues(row); len(checks) > 0 {
+			summary = map[string]interface{}{}
+			for k, v := range e.Summary {
+				summary[k] = v
+			}
+			summary["classification_evidence"] = checks
+		}
+	}
+	members := []Member{{ID: e.ID, Fingerprint: e.Fingerprint, Summary: summary}}
 	payload, _ := json.Marshal(map[string]interface{}{"sig": "quality:" + itoa(e.ID), "items": members})
 	reasons, _ := json.Marshal(issues)
 	now := s.now()
@@ -143,36 +155,125 @@ var (
 	productFields  = []string{"products", "product", "hs_codes"}
 )
 
+// EvidenceCheck is how one existing classification evidence row compares
+// with the company's recorded value. It is shown on the finding so the
+// reviewer sees the evidence id, value and fact/inference/unknown label.
+// Verdict: match, conflict (a sourced fact says something else), other_product
+// (a sourced product fact that is not among the recorded products),
+// unrecorded (sourced, but the company has no value for that field) or
+// unsourced (an inference, unknown, or a fact without a source).
+type EvidenceCheck struct {
+	ID      int64  `json:"id"`
+	Field   string `json:"field"`
+	Value   string `json:"value"`
+	Label   string `json:"label"`
+	Sourced bool   `json:"sourced"`
+	Verdict string `json:"verdict"`
+}
+
+func classKey(value string) string {
+	return sourcing.TaxonomyKey(strings.ReplaceAll(value, "_", " "))
+}
+
 // businessIssues reviews a company's business classification: company type
-// (unknown is unclassified), industry and products are recorded, each recorded
+// (unknown is unclassified), industry and products are recorded; each recorded
 // value is backed by a sourced fact (label fact, retrieved, with a URL, an
-// import row or an immutable multi-source link), and the record matches its
-// own strategy version's D4 recorded-field conditions with the search's
-// comparison. Nothing is inferred or filled in: a missing value stays
-// unknown and is listed for manual review.
-func businessIssues(row gdb.Record) []string {
+// import row or an immutable multi-source link) whose value agrees with it; a
+// sourced fact that contradicts the record is a conflict for manual review;
+// and the record matches its own strategy version's D4 recorded-field
+// conditions with the search's comparison. Nothing is inferred, overwritten
+// or filled in; existing evidence is never changed.
+func businessIssues(row gdb.Record) ([]string, []EvidenceCheck) {
 	var data sourcing.CompanyInput
 	_ = json.Unmarshal(row["data"].Bytes(), &data)
-	facts := map[string]bool{}
-	for _, field := range strings.Split(str(row, "fact_fields"), ",") {
-		facts[strings.TrimSpace(field)] = true
-	}
-	sourced := func(fields []string) bool {
-		for _, field := range fields {
-			if facts[field] {
+	var evidence []EvidenceCheck
+	_ = json.Unmarshal(row["classification_evidence"].Bytes(), &evidence)
+	in := func(field string, fields []string) bool {
+		for _, f := range fields {
+			if f == field {
 				return true
 			}
 		}
 		return false
 	}
-	products := 0
+	products := []string{}
 	for _, product := range data.Products {
-		if strings.TrimSpace(product) != "" {
-			products++
+		if key := classKey(product); key != "" {
+			products = append(products, key)
 		}
 	}
-	typed := (data.CompanyType != "" && data.CompanyType != "unknown") || strings.TrimSpace(data.CompanyTypeLabel) != ""
-	industry := strings.TrimSpace(data.Industry) != ""
+	typeKeys := []string{}
+	if data.CompanyType != "" && data.CompanyType != "unknown" {
+		typeKeys = append(typeKeys, classKey(data.CompanyType))
+	}
+	if key := classKey(data.CompanyTypeLabel); key != "" {
+		typeKeys = append(typeKeys, key)
+	}
+	industry := classKey(data.Industry)
+	type dimension struct{ sourced, matched, conflicted bool }
+	var typeDim, industryDim, productDim dimension
+	namedProducts := false
+	for i := range evidence {
+		e := &evidence[i]
+		value := classKey(e.Value)
+		var dim *dimension
+		recorded, matched := false, false
+		switch {
+		case in(e.Field, typeFields):
+			dim, recorded = &typeDim, len(typeKeys) > 0
+			for _, key := range typeKeys {
+				matched = matched || key == value
+			}
+		case in(e.Field, industryFields):
+			dim, recorded, matched = &industryDim, industry != "", industry == value
+		case e.Field == "hs_codes":
+			// An HS code backs the products dimension but is compared with
+			// the recorded HS codes, never with product names.
+			dim, recorded = &productDim, len(products) > 0
+			code := digits(e.Value)
+			for _, recordedCode := range data.HSCodes {
+				rc := digits(recordedCode)
+				matched = matched || code != "" && rc != "" && (strings.HasPrefix(rc, code) || strings.HasPrefix(code, rc))
+			}
+			if recorded && !matched && e.Sourced {
+				e.Verdict = "other_product"
+				dim.sourced = true
+				continue
+			}
+		case in(e.Field, productFields):
+			dim, recorded = &productDim, len(products) > 0
+			for _, key := range products {
+				matched = matched || value != "" && (strings.Contains(key, value) || strings.Contains(value, key))
+			}
+			if recorded && e.Sourced {
+				namedProducts = true
+			}
+		default:
+			continue
+		}
+		switch {
+		case !e.Sourced:
+			e.Verdict = "unsourced"
+			continue
+		case !recorded:
+			e.Verdict = "unrecorded"
+		case matched:
+			e.Verdict = "match"
+			dim.matched = true
+		case dim == &productDim:
+			e.Verdict = "other_product"
+		default:
+			e.Verdict = "conflict"
+			dim.conflicted = true
+		}
+		dim.sourced = true
+	}
+	// Products are many-valued: a fact about another product is not by itself
+	// a contradiction, but sourced product facts none of which match are.
+	if namedProducts && !productDim.matched {
+		productDim.conflicted = true
+	}
+	typed := len(typeKeys) > 0
 	issues := []string{}
 	add := func(ok bool, reason string) {
 		if !ok {
@@ -180,11 +281,14 @@ func businessIssues(row gdb.Record) []string {
 		}
 	}
 	add(typed, "unclassified_company_type")
-	add(industry, "missing_industry")
-	add(products > 0, "missing_products")
-	add(!typed || sourced(typeFields), "unsourced_company_type")
-	add(!industry || sourced(industryFields), "unsourced_industry")
-	add(products == 0 || sourced(productFields), "unsourced_products")
+	add(industry != "", "missing_industry")
+	add(len(products) > 0, "missing_products")
+	add(!typed || typeDim.sourced, "unsourced_company_type")
+	add(industry == "" || industryDim.sourced, "unsourced_industry")
+	add(len(products) == 0 || productDim.sourced, "unsourced_products")
+	add(!typeDim.conflicted, "conflicting_company_type")
+	add(!industryDim.conflicted, "conflicting_industry")
+	add(!productDim.conflicted, "conflicting_products")
 	if raw := row["strategy_filters"].Bytes(); len(raw) > 0 && string(raw) != "null" {
 		var f sourcing.Filters
 		if json.Unmarshal(raw, &f) == nil {
@@ -200,5 +304,15 @@ func businessIssues(row gdb.Record) []string {
 			}
 		}
 	}
-	return issues
+	return issues, evidence
+}
+
+func digits(value string) string {
+	var b strings.Builder
+	for _, r := range value {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

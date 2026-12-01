@@ -381,7 +381,7 @@ func (s *Store) scanStep(tx gdb.TX, run *Run, cursor *runCursor) error {
 				run.Failures++
 				continue
 			}
-			if err := s.recordQuality(tx, run, e, qualityIssues(kind, row)); err != nil {
+			if err := s.recordQuality(tx, run, e, qualityIssues(kind, row), row); err != nil {
 				return err
 			}
 			summary, _ := json.Marshal(e.Summary)
