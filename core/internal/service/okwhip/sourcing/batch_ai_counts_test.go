@@ -64,3 +64,44 @@ func TestPostgresAIBatchMissingResultsRemainUnknown(t *testing.T) {
 		t.Fatal("missing results replaced with guessed zeros", err, page)
 	}
 }
+
+func TestPostgresAIBatchCountsKeepUsablePartialSeparateFromFailure(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	exec(t, s.DB, `CREATE TABLE okwhip_sourcing_ai_runs(id TEXT PRIMARY KEY,status TEXT,data JSONB,created_at BIGINT)`)
+	exec(t, s.DB, `CREATE TABLE okwhip_sourcing_ai_results(run_id TEXT,company_id BIGINT,data JSONB)`)
+	exec(t, s.DB, `INSERT INTO okwhip_sourcing_ai_runs VALUES('mixed-partial','partial','{"completed":8,"total":10}',?)`, now)
+	exec(t, s.DB, `INSERT INTO okwhip_sourcing_ai_results VALUES
+	 ('mixed-partial',1,'{"status":"success","error_code":""}'),
+	 ('mixed-partial',2,'{"status":"partial","error_code":"MODEL_OUTPUT_PARTIAL","findings":[{"field":"products","label":"fact","value":"whipped cream"}]}'),
+	 ('mixed-partial',3,'{"status":"unknown","error_code":"MODEL_NO_USABLE_FINDINGS"}'),
+	 ('mixed-partial',4,'{"status":"failed","error_code":"MODEL_OUTPUT_INVALID"}'),
+	 ('mixed-partial',5,'{"status":"partial","error_code":"MODEL_OUTPUT_TRUNCATED"}'),
+	 ('mixed-partial',6,'{"status":"partial","error_code":""}'),
+	 ('mixed-partial',7,'{"status":"rules_only","error_code":""}'),
+	 ('mixed-partial',8,'{"status":"partial","error_code":"MODEL_NO_USABLE_FINDINGS"}')`)
+	if err := s.DB.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		_, err := customerbatch.RegisterTx(tx, customerbatch.Input{Family: "ai", Provider: "synthetic", OriginKind: "ai", OriginID: "mixed-partial", Operation: "research", Status: "partial", StorageMode: "stored", CreatedAt: now})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cancelled := range []bool{false, true} {
+		if cancelled {
+			exec(t, s.DB, `UPDATE okwhip_sourcing_ai_runs SET status='cancelled' WHERE id='mixed-partial'`)
+		}
+		page, err := customerbatch.List(ctx, s.DB, customerbatch.ListInput{Family: "ai", Limit: 50})
+		if err != nil || len(page.List) != 1 {
+			t.Fatal(err, page)
+		}
+		b := page.List[0]
+		pending, stopped := 2, 0
+		if cancelled {
+			pending, stopped = 0, 2
+		}
+		if !b.CountsKnown || b.Results != 8 || b.Failed != 2 || b.Unknown != 3 || b.Unprocessed != pending || b.Cancelled != stopped {
+			t.Fatalf("usable partial/no-usable outcome or remaining counts misclassified: %#v", b)
+		}
+	}
+}

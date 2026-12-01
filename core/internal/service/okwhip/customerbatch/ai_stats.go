@@ -5,6 +5,9 @@ import "github.com/gogf/gf/v2/database/gdb"
 // SyncAIStatsTx counts saved outcomes, not Run.Completed (which includes failed
 // companies). A missing result table or inconsistent/missing run counters makes
 // counts unknown; it never turns unprocessed/cancelled companies into failures.
+// MODEL_OUTPUT_PARTIAL is an accepted partial research outcome, not a wholly
+// failed company. No-usable findings remain unknown. Results counts processed
+// companies, including these categories; it is never a business-success count.
 func SyncAIStatsTx(tx gdb.TX, runID string) error {
 	runs, err := tx.GetOne(`SELECT to_regclass('okwhip_sourcing_ai_runs') AS present`)
 	if err != nil {
@@ -23,8 +26,8 @@ func SyncAIStatsTx(tx gdb.TX, runID string) error {
 	}
 	_, err = tx.Exec(`WITH outcomes AS (
  SELECT run_id,COUNT(*)::int AS processed,
- COUNT(*) FILTER (WHERE data->>'status'='failed' OR (data->>'status'='partial' AND COALESCE(data->>'error_code','')<>''))::int AS failed,
- COUNT(*) FILTER (WHERE data->>'status'='unknown' OR (data->>'status'='partial' AND COALESCE(data->>'error_code','')='') OR NOT COALESCE(data->>'status' IN ('success','failed','partial','unknown','rules_only','already_complete','excluded','filtered_out'),FALSE))::int AS unknown,
+ COUNT(*) FILTER (WHERE data->>'status'='failed' OR (data->>'status'='partial' AND COALESCE(data->>'error_code','') NOT IN ('','MODEL_OUTPUT_PARTIAL','MODEL_NO_USABLE_FINDINGS')))::int AS failed,
+ COUNT(*) FILTER (WHERE data->>'status'='unknown' OR (data->>'status'='partial' AND COALESCE(data->>'error_code','') IN ('','MODEL_NO_USABLE_FINDINGS')) OR NOT COALESCE(data->>'status' IN ('success','failed','partial','unknown','rules_only','already_complete','excluded','filtered_out'),FALSE))::int AS unknown,
  COUNT(*) FILTER (WHERE NOT COALESCE(data->>'status' IN ('success','failed','partial','unknown','rules_only','already_complete','excluded','filtered_out'),FALSE))::int AS invalid
  FROM okwhip_sourcing_ai_results WHERE (?='' OR run_id=?) GROUP BY run_id
  ), runs AS (
