@@ -297,6 +297,11 @@ func (e *EmailSender) sendWithGuard(message Message, recipients []string, guard 
 			return err
 		}
 	}
+	// Okwhip modification, 2026-12-01: the HTTPS provider replaces SMTP
+	// entirely while it is switched on; there is no SMTP fallback.
+	if httpsProviderActive() {
+		return e.sendHTTPS(message, recipients)
+	}
 
 	// Make sure we have a connection
 	if !e.connected || e.client == nil {

@@ -28,6 +28,8 @@ var baselineControllerPackages = []string{
 	"askai", "tags", "okwhip_unsubscribe",
 	// Okwhip modification, 2026-11-30: optional sign-in entry points.
 	"okwhip_auth",
+	// Okwhip modification, 2026-12-01: HTTPS email provider settings.
+	"okwhip_mail_provider",
 }
 
 func TestCatalogMatchesActualBoundRoutes(t *testing.T) {
