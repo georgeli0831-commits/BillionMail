@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -95,14 +96,103 @@ func clearCookie(r *ghttp.Request) { setCookie(r, "", -1) }
 
 func cookieAge() int { return int(service.JWT().RefreshExpiry.Seconds()) }
 
+// Session state that must hold across concurrent requests lives in Redis,
+// because the GF file storage persists a request's session copy only when
+// that request finishes:
+//   - a refresh token is consumed atomically (SET NX on its revocation key),
+//     so of two concurrent restores exactly one is issued new tokens;
+//   - every token issued for a session id is recorded, and logout marks the
+//     id ended before it revokes the recorded tokens. A restore records its
+//     new tokens and then re-checks the mark, so either it sees the mark and
+//     revokes its own tokens, or logout sees and revokes them.
+const (
+	endedPrefix  = "OKWHIP_WORKSPACE_ENDED:"
+	issuedPrefix = "OKWHIP_WORKSPACE_ISSUED:"
+)
+
+func stateTTL() time.Duration { return service.JWT().RefreshExpiry + time.Hour }
+
+// record adds the token ids of a session to its issued list.
+func record(ctx context.Context, sid string, tokens ...string) error {
+	key := issuedPrefix + sid
+	for _, token := range tokens {
+		claims, err := service.JWT().ParseToken(token)
+		if err != nil || claims.ExpiresAt == nil || claims.ID == "" {
+			return ErrUnavailable
+		}
+		if _, err := g.Redis().Do(ctx, "RPUSH", key, fmt.Sprintf("%s|%d", claims.ID, claims.ExpiresAt.Unix())); err != nil {
+			return ErrUnavailable
+		}
+	}
+	if _, err := g.Redis().Do(ctx, "PEXPIRE", key, stateTTL().Milliseconds()); err != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func ended(ctx context.Context, sid string) (bool, error) {
+	n, err := g.Redis().Exists(ctx, endedPrefix+sid)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return n > 0, nil
+}
+
+// blacklistID revokes one token id until its expiry.
+func blacklistID(ctx context.Context, id string, expiresAt int64) error {
+	ttl := expiresAt - time.Now().Unix()
+	if ttl <= 0 {
+		return nil
+	}
+	if err := g.Redis().SetEX(ctx, consts.JWT_BLACK_LIST_KEY_PREFIX+id, 0, ttl); err != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// revokeIssued revokes every token recorded for the session id.
+func revokeIssued(ctx context.Context, sid string) error {
+	value, err := g.Redis().Do(ctx, "LRANGE", issuedPrefix+sid, 0, -1)
+	if err != nil {
+		return ErrUnavailable
+	}
+	for _, entry := range value.Strings() {
+		id, exp, ok := strings.Cut(entry, "|")
+		if !ok || id == "" {
+			return ErrUnavailable
+		}
+		if err := blacklistID(ctx, id, g.NewVar(exp).Int64()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// consume atomically spends a refresh token: false when it was already spent
+// or revoked.
+func consume(ctx context.Context, claims *service.JWTCustomClaims) (bool, error) {
+	ttl := time.Until(claims.ExpiresAt.Time).Milliseconds()
+	if ttl <= 0 {
+		return false, nil
+	}
+	value, err := g.Redis().Do(ctx, "SET", consts.JWT_BLACK_LIST_KEY_PREFIX+claims.ID, 0, "NX", "PX", ttl)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return !value.IsNil() && value.String() == "OK", nil
+}
+
 // Begin runs after a successful password login: it replaces the session id
-// (fixation), stores both tokens and sets the parent-domain cookie.
+// (fixation), records and stores both tokens and sets the parent-domain cookie.
 func Begin(r *ghttp.Request, session service.Session) error {
 	if err := r.Session.SetIdFunc(newID); err != nil {
 		return err
 	}
 	id, err := r.Session.RegenerateId(true)
 	if err != nil {
+		return err
+	}
+	if err := record(r.Context(), id, session.Token, session.RefreshToken); err != nil {
 		return err
 	}
 	if err := r.Session.SetMap(map[string]interface{}{keyAccount: session.Account.AccountId, keyAccess: session.Token, keyRefresh: session.RefreshToken}); err != nil {
@@ -114,9 +204,13 @@ func Begin(r *ghttp.Request, session service.Session) error {
 }
 
 // Update keeps the stored tokens current after a token refresh of the same
-// workspace account; other sessions are untouched.
+// workspace account; other sessions are untouched. The new tokens are
+// recorded so a later logout revokes them too.
 func Update(r *ghttp.Request, accountID int64, access, refresh string) {
 	if !Enabled() || r.Session.MustGet(keyAccount, 0).Int64() != accountID || accountID <= 0 {
+		return
+	}
+	if record(r.Context(), r.Session.MustId(), access, refresh) != nil {
 		return
 	}
 	_ = r.Session.SetMap(map[string]interface{}{keyAccess: access, keyRefresh: refresh})
@@ -191,6 +285,11 @@ func Inspect(r *ghttp.Request) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
+	if done, err := ended(ctx, r.Session.MustId()); err != nil {
+		return Identity{}, err
+	} else if done {
+		return Identity{}, ErrNoSession
+	}
 	claims, err := service.JWT().ParseToken(access)
 	if err != nil || claims.Subject != "access_token" || claims.ApiToken || claims.AccountId != account || claims.ExpiresAt == nil || claims.ID == "" {
 		return Identity{}, ErrNoSession
@@ -207,44 +306,74 @@ func Inspect(r *ghttp.Request) (Identity, error) {
 	return Identity{AccountID: row.AccountId, Username: row.Username, ExpiresAt: claims.ExpiresAt.Unix()}, nil
 }
 
+// RestoreHook is nil in production. Tests set it to pause a restore at a
+// named stage ("issued", "recorded", "checked") and interleave a logout deterministically.
+var RestoreHook func(stage string)
+
+func hook(stage string) {
+	if RestoreHook != nil {
+		RestoreHook(stage)
+	}
+}
+
 // Restore re-issues the original login session from the stored refresh token
-// for the console front end, rotating both stored tokens.
+// for the console front end. The refresh token is consumed atomically, so
+// concurrent restores of one session yield exactly one new token pair.
 func Restore(r *ghttp.Request) (service.Session, error) {
 	if !singleSession(r) {
 		return service.Session{}, ErrNoSession
 	}
 	ctx := r.Context()
+	sid := r.Session.MustId()
 	account, access, refresh, err := stored(r)
 	if err != nil {
 		return service.Session{}, err
 	}
-	claims, err := service.JWT().ParseRefreshToken(refresh)
-	if err != nil || claims.AccountId != account || claims.ApiToken || claims.ID == "" {
+	if done, err := ended(ctx, sid); err != nil {
+		return service.Session{}, err
+	} else if done {
 		return service.Session{}, ErrNoSession
 	}
-	if revoked, err := blacklisted(ctx, claims.ID); err != nil {
-		return service.Session{}, ErrUnavailable
-	} else if revoked {
+	claims, err := service.JWT().ParseRefreshToken(refresh)
+	if err != nil || claims.AccountId != account || claims.ApiToken || claims.ID == "" || claims.ExpiresAt == nil {
 		return service.Session{}, ErrNoSession
 	}
 	row, err := liveAdmin(ctx, account)
 	if err != nil {
 		return service.Session{}, err
 	}
+	if spent, err := consume(ctx, claims); err != nil {
+		return service.Session{}, err
+	} else if !spent {
+		return service.Session{}, ErrNoSession
+	}
 	session, err := service.IssueSession(ctx, row, true)
 	if err != nil {
 		return service.Session{}, ErrUnavailable
 	}
-	if err := service.JWT().InvalidateToken(claims); err != nil {
-		return service.Session{}, ErrUnavailable
+	hook("issued")
+	discard := func(cause error) (service.Session, error) {
+		_ = revoke(session.Token)
+		_ = revoke(session.RefreshToken)
+		return service.Session{}, cause
 	}
+	if err := record(ctx, sid, session.Token, session.RefreshToken); err != nil {
+		return discard(err)
+	}
+	hook("recorded")
+	if done, err := ended(ctx, sid); err != nil {
+		return discard(err)
+	} else if done {
+		return discard(ErrNoSession)
+	}
+	hook("checked")
 	if err := revoke(access); err != nil {
-		return service.Session{}, err
+		return discard(err)
 	}
 	if err := r.Session.SetMap(map[string]interface{}{keyAccess: session.Token, keyRefresh: session.RefreshToken}); err != nil {
-		return service.Session{}, ErrUnavailable
+		return discard(ErrUnavailable)
 	}
-	setCookie(r, r.Session.MustId(), cookieAge())
+	setCookie(r, sid, cookieAge())
 	return session, nil
 }
 
@@ -264,14 +393,25 @@ func revoke(token string) error {
 	return nil
 }
 
-// End revokes the stored access and refresh tokens, empties the session and
-// clears the parent-domain cookie. It is used by both logout paths and fails
-// closed: on any storage or revocation error nothing claims success and the
-// session is kept so a retry can finish it.
+// End marks the session id ended, revokes every token ever recorded for it
+// and the stored pair, empties the session and clears the parent-domain
+// cookie. It is used by both logout paths and fails closed: on any storage or
+// revocation error nothing claims success. Once marked, the id never
+// authenticates again even if a concurrent request writes its session back.
 func End(r *ghttp.Request) error {
+	ctx := r.Context()
 	data, err := r.Session.Data()
 	if err != nil {
 		return ErrUnavailable
+	}
+	sid := r.Session.MustId()
+	if sid != "" {
+		if err := g.Redis().SetEX(ctx, endedPrefix+sid, 1, int64(stateTTL().Seconds())); err != nil {
+			return ErrUnavailable
+		}
+		if err := revokeIssued(ctx, sid); err != nil {
+			return err
+		}
 	}
 	if err := revoke(g.NewVar(data[keyAccess]).String()); err != nil {
 		return err

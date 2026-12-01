@@ -416,3 +416,117 @@ func TestWorkspaceSafePathAndCookieDomain(t *testing.T) {
 		t.Fatal("local profile lost its safe path")
 	}
 }
+
+// Concurrent restores of one session yield exactly one new pair, and a logout
+// racing a restore never leaves a valid token or a live session behind.
+func TestWorkspaceSessionConcurrency(t *testing.T) {
+	f := newWorkspaceFixture(t)
+	sid, _, _ := f.login(t, "")
+	const n = 8
+	results := make(chan wsResponse, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		go func() {
+			<-start
+			results <- f.restore(t, sid)
+		}()
+	}
+	close(start)
+	var winners []string
+	for i := 0; i < n; i++ {
+		res := <-results
+		switch res.status {
+		case 200:
+			winners = append(winners, res.body["data"].(map[string]any)["token"].(string))
+		case 401:
+		default:
+			t.Fatalf("concurrent restore: %d %s", res.status, res.raw)
+		}
+	}
+	if len(winners) != 1 {
+		t.Fatalf("concurrent restores issued %d token pairs, want 1", len(winners))
+	}
+	if got := f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), ""); got.status != 200 {
+		t.Fatalf("logout: %d", got.status)
+	}
+	if _, err := service.JWT().ParseAccessToken(winners[0]); err == nil {
+		t.Fatal("restored token survived logout")
+	}
+
+	for i := 0; i < 15; i++ {
+		sid, token, _ := f.login(t, "")
+		restored, logout := make(chan wsResponse, 1), make(chan wsResponse, 1)
+		go func() { restored <- f.restore(t, sid) }()
+		go func() { logout <- f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), "") }()
+		r, l := <-restored, <-logout
+		if l.status != 200 {
+			t.Fatalf("round %d logout: %d %s", i, l.status, l.raw)
+		}
+		tokens := []string{token}
+		if r.status == 200 {
+			data := r.body["data"].(map[string]any)
+			tokens = append(tokens, data["token"].(string))
+			if _, err := service.JWT().ParseRefreshToken(data["refreshToken"].(string)); err == nil {
+				t.Fatalf("round %d: restored refresh token survived logout", i)
+			}
+		} else if r.status != 401 {
+			t.Fatalf("round %d restore: %d %s", i, r.status, r.raw)
+		}
+		for _, tok := range tokens {
+			if _, err := service.JWT().ParseAccessToken(tok); err == nil {
+				t.Fatalf("round %d: access token survived a racing logout", i)
+			}
+		}
+		if got := f.inspect(t, sidCookie(sid)); got.status != 401 {
+			t.Fatalf("round %d: session live after racing logout", i)
+		}
+		if got := f.restore(t, sid); got.status != 401 {
+			t.Fatalf("round %d: session restorable after racing logout", i)
+		}
+	}
+}
+
+// A logout that runs while a restore is paused after issuing (before or after
+// recording, or after its final check) still leaves no valid token and no
+// live session, even when the restore writes its session back afterwards.
+func TestWorkspaceLogoutDuringRestore(t *testing.T) {
+	f := newWorkspaceFixture(t)
+	t.Cleanup(func() { workspace.RestoreHook = nil })
+	for _, stage := range []string{"issued", "recorded", "checked"} {
+		sid, token, _ := f.login(t, "")
+		paused, release := make(chan struct{}), make(chan struct{})
+		workspace.RestoreHook = func(at string) {
+			if at == stage {
+				close(paused)
+				<-release
+			}
+		}
+		restored := make(chan wsResponse, 1)
+		go func() { restored <- f.restore(t, sid) }()
+		<-paused
+		if got := f.do(t, "POST", workspace.LogoutPath, sidCookie(sid), ""); got.status != 200 {
+			t.Fatalf("%s: logout %d", stage, got.status)
+		}
+		close(release)
+		r := <-restored
+		workspace.RestoreHook = nil
+		tokens := []string{token}
+		if r.status == 200 {
+			data := r.body["data"].(map[string]any)
+			tokens = append(tokens, data["token"].(string), data["refreshToken"].(string))
+		} else if r.status != 401 {
+			t.Fatalf("%s: restore %d %s", stage, r.status, r.raw)
+		}
+		for _, tok := range tokens {
+			if _, err := service.JWT().ParseToken(tok); err == nil {
+				t.Fatalf("%s: a token survived the logout", stage)
+			}
+		}
+		if got := f.inspect(t, sidCookie(sid)); got.status != 401 {
+			t.Fatalf("%s: session live after logout", stage)
+		}
+		if got := f.restore(t, sid); got.status != 401 {
+			t.Fatalf("%s: session restorable after logout", stage)
+		}
+	}
+}

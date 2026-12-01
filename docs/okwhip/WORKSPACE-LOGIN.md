@@ -16,12 +16,17 @@ Okwhip 修改，2026-12-01。业主只用一个地址 `https://console.okwhipwho
 
 inspect 只认 session 里 sub=access_token、ApiToken=false、未过期、Redis 未拉黑、账号 status=1 且有效 admin 角色的 token。没有会话/校验失败 401，带 Origin 403，存储或撤销失败 503。logout（含原 `/api/logout`）撤销失败返回 503 且保留 session，不假称成功。
 
+## 并发
+GF 文件 session 只在请求结束时把该请求的副本整体写回，所以跨请求的状态放在 Redis：
+- restore 用 `SET <拉黑键> NX` 原子消费 refresh，同一 session 并发 restore 只有一个拿到新 token。
+- 每个 session id 签发过的 token（登录、restore、refresh）都记在 `OKWHIP_WORKSPACE_ISSUED:<sid>`。logout 先写 `OKWHIP_WORKSPACE_ENDED:<sid>`，再撤销清单里全部 token；restore 记录新 token 后再查结束标记，命中就撤销自己。所以无论怎样交错，logout 后不会剩有效 token，被并发请求写回的 session 也因结束标记不能再用。
+
 ## 前端
 - 生产 SafePath 失效：裸 console 和 `/login` 直接可开；原 JWT/RBAC/限流/验证码不变。Google 与 Access 入口在生产全部关闭。
 - `/login` 先调 restore，能恢复就不问密码。`return_to` 只接受 `^/admin(/[A-Za-z0-9_-]+)*/?$`，拼到编译时 `BILLIONMAIL_ADMIN_RETURN_URL` 的源上；带 return_to 时总以服务器会话为准，避免本地旧 token 造成循环跳转。
 - 登录日志不再记录 token，只记 account_id/method/success。
 
 ## 测试
-`UM_TEST_POSTGRES=true BM1_TEST_REDIS=true go test ./internal/controller/rbac/ -run TestWorkspace`（PG 25439、Redis 26389）：固定 id 被替换、inspect 不泄露 token、重复/伪造/header/格式错误/浏览器来源拒绝、refresh 与 API token 不算 access、过期 access 拒绝、restore 轮换、停用与去 admin 失效、存储失败 503、撤销失败 logout 503 且会话保留、双向退出后 token 失效、非生产 404。前端 `qa/admin-return.test.mjs` 覆盖 return_to 白名单。
+`UM_TEST_POSTGRES=true BM1_TEST_REDIS=true go test ./internal/controller/rbac/ -run TestWorkspace`（PG 25439、Redis 26389）：固定 id 被替换、inspect 不泄露 token、重复/伪造/header/格式错误/浏览器来源拒绝、refresh 与 API token 不算 access、过期 access 拒绝、restore 轮换、停用与去 admin 失效、存储失败 503、撤销失败 logout 503 且会话保留、双向退出后 token 失效、非生产 404；8 个并发 restore 只成功 1 个；restore 在签发后、记录后、最终检查后三个点暂停时插入 logout，均不留有效 token 和可用 session。前端 `qa/admin-return.test.mjs` 覆盖 return_to 白名单。
 
 **本 PR 改了前端源码，未重建已提交的 `core/public/dist`；本次 normal build 必须重新构建前端。**
