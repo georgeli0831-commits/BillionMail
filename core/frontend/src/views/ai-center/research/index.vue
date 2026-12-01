@@ -116,6 +116,14 @@ const selectedStrategy = ref<Strategy | null>(null),
 	changed = ref(false)
 const { result, busy, error, stopped, pageIndex, start, navigate, loadExisting, stopWaiting } =
 	useSearchRun()
+const route = useRoute()
+watch(
+	() => route.query.run_id,
+	id => {
+		if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) loadExisting(id)
+	},
+	{ immediate: true }
+)
 watch(selectedStrategy, strategy => {
 	if (strategy) filters.value = copyFilters(strategy.config.filters)
 })

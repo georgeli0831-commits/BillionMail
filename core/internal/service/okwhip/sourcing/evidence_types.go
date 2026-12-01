@@ -13,9 +13,19 @@ type EvidenceInput struct {
 	BasisEvidenceIDs []int64 `json:"basis_evidence_ids"`
 }
 
+type ImportEvidenceSource struct {
+	BatchID     int64  `json:"batch_id"`
+	Row         int    `json:"row"`
+	SourceName  string `json:"source_name"`
+	SourceKind  string `json:"source_kind"`
+	RetrievedAt int64  `json:"retrieved_at"`
+}
+
 type Evidence struct {
-	ID        int64 `json:"id"`
-	CompanyID int64 `json:"company_id"`
+	ImportSources          []ImportEvidenceSource `json:"import_sources,omitempty"`
+	ImportReferenceInvalid bool                   `json:"import_reference_invalid,omitempty"`
+	ID                     int64                  `json:"id"`
+	CompanyID              int64                  `json:"company_id"`
 	EvidenceInput
 	CreatedAt int64 `json:"created_at"`
 	UpdatedAt int64 `json:"updated_at"`
@@ -74,7 +84,19 @@ type DuplicateSuggestion struct {
 	Reason    string `json:"reason"`
 }
 
+type ImportAction struct {
+	Row         int    `json:"row"`
+	CompanyID   int64  `json:"company_id,omitempty"`
+	Disposition string `json:"disposition"`
+	Reason      string `json:"reason"`
+}
+
 type ImportPreview struct {
+	Actions                       []ImportAction        `json:"actions"`
+	NewCount                      int                   `json:"new_count"`
+	ReusedCount                   int                   `json:"reused_count"`
+	ReviewCount                   int                   `json:"review_count"`
+	ConflictCount                 int                   `json:"conflict_count"`
 	Count                         int                   `json:"count"`
 	Samples                       []ImportSample        `json:"samples"`
 	Errors                        []ImportRowError      `json:"errors"`
@@ -88,6 +110,11 @@ type ImportPreview struct {
 }
 
 type ImportResult struct {
+	BatchName              string  `json:"batch_name"`
+	NewCount               int     `json:"new_count"`
+	ReusedCount            int     `json:"reused_count"`
+	ReviewCount            int     `json:"review_count"`
+	ConflictCount          int     `json:"conflict_count"`
 	BatchID                int64   `json:"batch_id"`
 	Count                  int     `json:"count"`
 	CompanyIDs             []int64 `json:"company_ids"`
@@ -97,6 +124,7 @@ type ImportResult struct {
 }
 
 type ImportBatch struct {
+	BatchName              string         `json:"batch_name"`
 	ID                     int64          `json:"id"`
 	StrategyID             int64          `json:"strategy_id"`
 	StrategyVersion        int            `json:"strategy_version"`

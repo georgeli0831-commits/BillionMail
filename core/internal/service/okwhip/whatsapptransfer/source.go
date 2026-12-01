@@ -42,18 +42,18 @@ func selectedTx(ctx context.Context, tx gdb.TX, in Input) (channelcontact.Contac
 		}
 		detail.Evidence = append(detail.Evidence, e)
 	}
-	b, err := tx.GetOne(`SELECT i.* FROM okwhip_sourcing_imports i JOIN okwhip_sourcing_companies c ON c.import_batch_id=i.id WHERE c.id=?`, in.CompanyID)
+	batches, valid, err := sourcing.ImportReferencesTx(tx, in.CompanyID, detail.Evidence)
 	if err != nil {
 		return zero, err
 	}
-	if !b.IsEmpty() {
-		for i := range detail.Evidence {
-			if detail.Evidence[i].ImportBatchID > 0 && detail.Evidence[i].ImportRow != row["import_row"].Int() {
-				detail.Evidence[i].ImportRow = 0
-			}
+	detail.ImportBatches = batches
+	for i := range detail.Evidence {
+		e := &detail.Evidence[i]
+		if e.ImportBatchID > 0 && !valid[sourcing.ImportEvidenceReferenceKey(e.ID, e.ImportBatchID, e.ImportRow)] {
+			e.ImportRow = 0
 		}
-		detail.ImportBatches = append(detail.ImportBatches, sourcing.ImportBatch{ID: b["id"].Int64(), StrategyID: b["strategy_id"].Int64(), SourceKind: b["source_kind"].String(), SourceName: b["source_name"].String(), FileName: b["file_name"].String(), CanonicalPayloadSHA256: b["canonical_payload_sha256"].String(), RowCount: b["row_count"].Int()})
 	}
+
 	for _, contact := range channelcontact.Extract(detail).Contacts {
 		if contact.Kind == in.ContactKind && contact.Canonical == in.Canonical {
 			return contact, nil

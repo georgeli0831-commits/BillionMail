@@ -1,6 +1,7 @@
 package sourcingsearch
 
 import (
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
@@ -63,6 +64,12 @@ func (s *Store) Start(ctx context.Context, input StartInput, actor sourcing.Acto
 				return err
 			}
 			if err := saveRun(tx, run, hits, secret); err != nil {
+				return err
+			}
+			if _, err := customerbatch.RegisterTx(tx, customerbatch.Input{Family: "search_engine", Provider: "imported_pool", Operation: "local_filter", OriginKind: "local_filter", OriginID: run.ID, StrategyID: run.StrategyID, Status: run.Status, StorageMode: "stored", CreatedAt: run.CreatedAt}); err != nil {
+				return err
+			}
+			if err := customerbatch.UpdateTx(tx, "local_filter", run.ID, run.Status, customerbatch.Counts{Results: run.Counts.Matched, Review: run.Counts.Unknown, Failed: run.Counts.Failed}); err != nil {
 				return err
 			}
 			result = pageOf(run, hits, 0, input.Limit, secret)

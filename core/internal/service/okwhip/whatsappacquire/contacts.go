@@ -15,7 +15,11 @@ func extractContacts(record record) channelcontact.Result {
 		if index >= channelcontact.MaxEvidence {
 			break
 		}
-		if e.ImportBatchID > 0 && (e.ImportBatchID != record.importBatchID || e.ImportRow != record.importRow) {
+		linked := e.ImportBatchID == record.importBatchID && e.ImportRow == record.importRow
+		if record.importReferences != nil {
+			linked = record.importReferences[sourcing.ImportEvidenceReferenceKey(e.ID, e.ImportBatchID, e.ImportRow)]
+		}
+		if e.ImportBatchID > 0 && !linked {
 			if e.Field == channelcontact.Phone || e.Field == channelcontact.WhatsAppURL {
 				invalidDetail := detail
 				invalidDetail.Evidence = []sourcing.Evidence{e}

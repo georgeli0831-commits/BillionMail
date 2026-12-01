@@ -2,6 +2,7 @@ package sourcingsearch
 
 import (
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"context"
 	"encoding/json"
@@ -146,6 +147,9 @@ func (s *Store) discover(ctx context.Context, input DiscoveryInput, p authz.Prin
 			now := time.Now().Unix()
 			run = DiscoveryRun{ID: id, Version: 1, Provider: "brave", Status: "queued", Input: input, ProviderQuery: query, FiltersOverridden: encoded(input.Filters) != encoded(normalizeFilters(strategy.Config.Filters)), Applied: applied, Unsupported: unsupported, Results: []BraveResult{}, RequestsReserved: 1, MaxQueries: strategy.Config.MaxQueries, CreatedAt: now, UpdatedAt: now}
 			if _, err := tx.Exec(`INSERT INTO okwhip_sourcing_discovery_runs(id,status,actor_id,actor_label,actor_source,principal,input_hash,data,created_at,updated_at) VALUES (?,'queued',?,?,?,CAST(? AS JSONB),?,CAST(? AS JSONB),?,?)`, id, actor.ID, actor.Label, actor.Source, encoded(p), hash, encoded(run), now, now); err != nil {
+				return err
+			}
+			if _, err := customerbatch.RegisterTx(tx, customerbatch.Input{Family: "search_engine", Provider: run.Provider, Operation: "discovery", OriginKind: "discovery", OriginID: run.ID, StrategyID: input.StrategyID, Status: run.Status, StorageMode: "stored", Parameters: customerbatch.Parameters{Query: input.Query, SearchLang: input.SearchLang}, CreatedAt: now}); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(`INSERT INTO okwhip_sourcing_discovery_audit(actor_id,actor_label,source,idempotency_key,input_hash,run_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, actor.ID, actor.Label, actor.Source, actor.IdempotencyKey, hash, id, now, now); err != nil {

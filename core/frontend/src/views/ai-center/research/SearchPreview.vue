@@ -160,6 +160,7 @@ async function search() {
 		const value = await instance.post<LocalSearchPreview, LocalSearchPreview>(
 			'/askai/local_search/preview',
 			{
+				request_id: crypto.randomUUID(),
 				provider: selected,
 				...(selected === 'hunter' ? { domain: companyDomain } : { query: text }),
 				count: count.value,

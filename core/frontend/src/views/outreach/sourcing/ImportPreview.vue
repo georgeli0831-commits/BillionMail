@@ -1,4 +1,11 @@
 <template>
+	<n-alert type="info" class="mb-16px"
+		>预计新增 {{ preview.new_count }}、复用 {{ preview.reused_count }}、待审
+		{{ preview.review_count }}、冲突
+		{{
+			preview.conflict_count
+		}}。提交时会再次查重；只有同策略、同版本且完整资料一致才复用，不覆盖人工修订或联系许可。</n-alert
+	>
 	<n-alert v-if="preview.errors.length" type="error" class="mb-16px"
 		>共 {{ preview.errors_total }} 条校验错误<span v-if="preview.errors_truncated"
 			>（仅展示前 100 条）</span
@@ -13,7 +20,9 @@
 		行命中禁止联系规则。只能保留候选资料，不能确认入库或发信；服务端仍会在每次入库时重新核对。</n-alert
 	>
 	<n-alert v-if="preview.duplicate_suggestions.length" type="warning" class="mb-16px"
-		>发现 {{ preview.duplicate_suggestions.length }} 项相似记录，仅提出建议，不自动合并。
+		>发现
+		{{ preview.duplicate_suggestions.length }}
+		项相似记录；完整一致的重复行会复用，其他疑似项进入待审核。
 		<p v-for="(item, index) in preview.duplicate_suggestions.slice(0, 20)" :key="index">
 			第 {{ item.row }} 行 ↔
 			{{ item.other_row ? `第 ${item.other_row} 行` : `候选 #${item.company_id}` }} ·
@@ -23,6 +32,14 @@
 	<p v-if="preview.duplicate_suggestions_truncated" class="text-secondary">
 		相似建议较多，仅返回前 100 项；导入后仍可在公司详情查看建议。
 	</p>
+	<details v-if="preview.actions?.length" class="mb-16px">
+		<summary>查看逐行查重处理计划（提交时复核）</summary>
+		<p v-for="item in preview.actions" :key="item.row">
+			第 {{ item.row }} 行：{{ actionNames[item.disposition] || item.disposition }} ·
+			{{ actionReasons[item.reason] || item.reason
+			}}<span v-if="item.company_id"> · 公司 #{{ item.company_id }}</span>
+		</p>
+	</details>
 	<n-data-table
 		:columns="columns"
 		:data="preview.samples"
@@ -62,6 +79,18 @@ const errorLabel: Record<string, string> = {
 	missing_name: '缺少公司名称',
 	invalid_row: '该行长度或列数无效',
 	invalid_mapping: '列映射无效',
+}
+const actionNames: Record<string, string> = {
+	new: '新增候选',
+	reused: '复用已有资料',
+	review: '进入待审核',
+}
+const actionReasons: Record<string, string> = {
+	new_candidate: '未发现相同资料',
+	same_strategy_complete_content: '同策略、同版本且规范完整内容一致',
+	similar_identity_different_complete_content:
+		'名称或域名相近，但国家、身份、联系人或其他完整字段存在差异',
+	suppressed_candidate: '命中禁止联系，仅保留候选资料',
 }
 const duplicateLabel: Record<string, string> = {
 	same_domain: '同域名',

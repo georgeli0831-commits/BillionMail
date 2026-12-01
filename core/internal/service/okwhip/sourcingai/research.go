@@ -29,7 +29,7 @@ func filled(detail sourcing.CompanyDetail, field string) bool {
 		}
 	}
 	for _, entry := range detail.Evidence {
-		if entry.Field == field && entry.Label != "unknown" && strings.TrimSpace(entry.Value) != "" && !strings.EqualFold(strings.TrimSpace(entry.Value), "unknown") && (entry.SourceURL != "" || entry.ImportBatchID > 0 || len(entry.BasisEvidenceIDs) > 0) {
+		if !entry.ImportReferenceInvalid && entry.Field == field && entry.Label != "unknown" && strings.TrimSpace(entry.Value) != "" && !strings.EqualFold(strings.TrimSpace(entry.Value), "unknown") && (entry.SourceURL != "" || entry.ImportBatchID > 0 || len(entry.BasisEvidenceIDs) > 0) {
 			return true
 		}
 	}

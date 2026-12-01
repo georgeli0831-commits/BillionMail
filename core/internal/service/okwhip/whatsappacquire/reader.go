@@ -9,9 +9,10 @@ import (
 )
 
 type record struct {
-	detail        sourcing.CompanyDetail
-	importBatchID int64
-	importRow     int
+	importReferences map[string]bool
+	detail           sourcing.CompanyDetail
+	importBatchID    int64
+	importRow        int
 }
 
 func frozenStrategy(tx gdb.TX, input StartInput) (sourcing.Strategy, error) {
@@ -101,14 +102,13 @@ func hydrate(ctx context.Context, tx gdb.TX, records []record) error {
 	return hydrateImports(tx, records, clause, args, lookup)
 }
 func hydrateImports(tx gdb.TX, records []record, clause string, args []any, lookup map[int64]int) error {
-	rows, err := tx.GetAll(`SELECT i.*,c.id AS company_id FROM okwhip_sourcing_companies c JOIN okwhip_sourcing_imports i ON i.id=c.import_batch_id WHERE c.id IN (`+clause+`)`, args...)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		b := sourcing.ImportBatch{ID: row["id"].Int64(), StrategyID: row["strategy_id"].Int64(), StrategyVersion: row["strategy_version"].Int(), Source: row["source"].String(), SourceKind: row["source_kind"].String(), SourceName: row["source_name"].String(), FileName: row["file_name"].String(), CanonicalPayloadSHA256: row["canonical_payload_sha256"].String(), RowCount: row["row_count"].Int(), RetrievedAt: row["retrieved_at"].Int64(), CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64()}
-		index := lookup[row["company_id"].Int64()]
-		records[index].detail.ImportBatches = append(records[index].detail.ImportBatches, b)
+	for i := range records {
+		batches, valid, err := sourcing.ImportReferencesTx(tx, records[i].detail.Company.ID, records[i].detail.Evidence)
+		if err != nil {
+			return err
+		}
+		records[i].detail.ImportBatches = batches
+		records[i].importReferences = valid
 	}
 	return nil
 }

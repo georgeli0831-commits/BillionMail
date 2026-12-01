@@ -11,6 +11,9 @@ export function copyFilters(value: SourcingFilters): SourcingFilters {
 		countries: [...value.countries],
 		states: [...value.states],
 		company_types: [...value.company_types],
+		...(value.schema_version === 2
+			? { company_type_labels: [...(value.company_type_labels || [])] }
+			: {}),
 		industries: [...value.industries],
 		size_bands: [...value.size_bands],
 		purchase: {
@@ -66,6 +69,7 @@ const labels: Record<string, string> = {
 	countries: '国家 / 地区',
 	states: '州 / 省',
 	company_types: '客户类型',
+	company_type_labels: '自定义企业类型',
 	industries: '行业',
 	size_bands: '企业规模',
 	'policy.status': '排除状态',
@@ -77,6 +81,7 @@ const labels: Record<string, string> = {
 	country: '国家 / 地区',
 	state: '州 / 省',
 	company_type: '客户类型',
+	company_type_label: '自定义企业类型',
 	industry: '行业',
 	size_band: '企业规模',
 	website: '网站',

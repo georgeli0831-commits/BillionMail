@@ -42,7 +42,7 @@ func evaluate(r record, filters sourcing.Filters, requiredFields []string) Hit {
 
 func evaluateWithEmailPolicy(r record, filters sourcing.Filters, requiredFields []string, emailPolicy bool) Hit {
 	company := r.company
-	hit := Hit{CompanyID: company.ID, CompanyVersion: company.Version, Name: company.Name, Domain: company.Domain, Country: company.Country, State: company.State, EntityRole: company.EntityRole, CompanyType: company.CompanyType, CompanyStatus: company.Status, DomainSuppressed: company.DomainSuppressed, Classification: "matched", Conditions: []Condition{}}
+	hit := Hit{CompanyID: company.ID, CompanyVersion: company.Version, Name: company.Name, Domain: company.Domain, Country: company.Country, State: company.State, EntityRole: company.EntityRole, CompanyType: company.CompanyType, CompanyTypeLabel: company.CompanyTypeLabel, CompanyStatus: company.Status, DomainSuppressed: company.DomainSuppressed, Classification: "matched", Conditions: []Condition{}}
 	blockedContacts := 0
 	for _, contact := range r.contacts {
 		hit.ContactSuppressed = hit.ContactSuppressed || contact.Suppressed
@@ -102,10 +102,13 @@ func evaluateWithEmailPolicy(r record, filters sourcing.Filters, requiredFields 
 	for _, input := range []struct {
 		field  string
 		values []string
-	}{{"country", filters.Countries}, {"state", filters.States}, {"company_type", filters.CompanyTypes}, {"industry", filters.Industries}, {"size_band", filters.SizeBands}} {
+	}{{"country", filters.Countries}, {"state", filters.States}, {"industry", filters.Industries}, {"size_band", filters.SizeBands}} {
 		if len(input.values) > 0 {
 			add(recordFilter(r, input.field, input.values))
 		}
+	}
+	if item := companyTypeCondition(r, filters); item != nil {
+		add(*item)
 	}
 	for _, item := range availabilityConditions(r, filters) {
 		add(item)
@@ -136,7 +139,7 @@ func recordFilter(r record, field string, requested []string) Condition {
 	}
 	status := "failed"
 	for _, candidate := range requested {
-		if strings.EqualFold(value, candidate) {
+		if strings.EqualFold(value, candidate) || field == "company_type_label" && sourcing.TaxonomyKey(value) == sourcing.TaxonomyKey(candidate) {
 			status = "matched"
 		}
 	}

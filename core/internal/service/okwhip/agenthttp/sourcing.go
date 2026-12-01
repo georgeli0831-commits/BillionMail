@@ -2,6 +2,7 @@ package agenthttp
 
 import (
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 )
 
@@ -12,6 +13,8 @@ func sourcingTools() []Tool {
 		arguments   any
 		read        bool
 	}{
+		{authz.SourcingBatchCompanies, "读取已保存批次关联的候选公司引用，临时搜索没有持久客户结果。", customerbatch.CompaniesInput{}, true},
+		{authz.SourcingBatchesList, "按日期、来源、供应商和状态读取我方任务批次元数据；临时搜索结果不会保存。", customerbatch.ListInput{}, true},
 		{authz.SourcingStrategiesList, "列出客户开发策略，最多50条。", sourcingconsole.ListArgs{}, true},
 		{authz.SourcingStrategiesGet, "读取策略当前或指定不可变版本；version=0为当前。", sourcingconsole.GetArgs{}, true},
 		{authz.SourcingStrategiesCreate, "创建开发策略和关键词/参数预设，不发送邮件。", sourcingconsole.StrategyCreateArgs{}, false},

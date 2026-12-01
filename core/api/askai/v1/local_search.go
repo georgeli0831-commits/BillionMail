@@ -16,6 +16,7 @@ type LocalSearchSetReq struct {
 	Provider string `json:"provider"`
 }
 type LocalSearchPreviewReq struct {
+	RequestID      string `json:"request_id"`
 	g.Meta         `path:"/askai/local_search/preview" method:"post" tags:"AskAi" summary:"ephemeral local search, without database persistence"`
 	Query          string `json:"query"`
 	Count          int    `json:"count"`

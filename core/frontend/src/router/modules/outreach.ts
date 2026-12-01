@@ -20,6 +20,16 @@ const route: RouteRecordRaw = {
 			component: () => import('@/views/outreach/index.vue'),
 			children: [
 				{
+					path: 'batches',
+					name: 'OutreachBatches',
+					meta: {
+						title: '来源批次',
+						titleKey: 'outreach.sourcing.batches',
+						requiresSourcing: true,
+					},
+					component: () => import('@/views/outreach/sourcing/batches.vue'),
+				},
+				{
 					path: 'strategies',
 					name: 'OutreachStrategies',
 					meta: {

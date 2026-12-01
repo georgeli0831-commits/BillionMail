@@ -36,7 +36,7 @@ func TestValidationBoundaries(t *testing.T) {
 		name string
 		edit func(*Filters)
 	}{
-		{"schema", func(f *Filters) { f.SchemaVersion = 2 }},
+		{"schema", func(f *Filters) { f.SchemaVersion = 999 }},
 		{"keywords", func(f *Filters) { f.IncludeAll = make([]Keyword, 21) }},
 		{"term_length", func(f *Filters) { f.IncludeAny = []Keyword{{Term: strings.Repeat("中", 101), Match: "exact"}} }},
 		{"match", func(f *Filters) { f.Exclude = []Keyword{{Term: "x", Match: "invented"}} }},

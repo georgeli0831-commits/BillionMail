@@ -1,7 +1,9 @@
 package sourcing
 
 import (
+	"billionmail-core/internal/service/okwhip/customerbatch"
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -73,6 +75,12 @@ func (s *Store) CreateCompany(ctx context.Context, strategyID int64, strategyVer
 		}
 		company, err := insertCompanyTx(tx, strategyID, strategyVersion, input)
 		if err != nil {
+			return CompanyDetail{}, err
+		}
+		if _, err := customerbatch.RegisterTx(tx, customerbatch.Input{Family: "manual", Operation: "company_create", OriginKind: "manual", OriginID: strconv.FormatInt(company.ID, 10), StrategyID: strategyID, Status: "completed", StorageMode: "stored", CreatedAt: company.CreatedAt}); err != nil {
+			return CompanyDetail{}, err
+		}
+		if err := customerbatch.UpdateTx(tx, "manual", strconv.FormatInt(company.ID, 10), "completed", customerbatch.Counts{New: 1, Results: 1}); err != nil {
 			return CompanyDetail{}, err
 		}
 		return detailTx(ctx, tx, company.ID)

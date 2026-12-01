@@ -106,6 +106,9 @@ func (s *Store) PreviewImport(ctx context.Context, input ImportInput, actor Acto
 				preview.SuppressedRows = append(preview.SuppressedRows, row.Number)
 			}
 		}
+		if err := previewImportActionsTx(tx, input.StrategyID, input.StrategyVersion, parsed, &preview); err != nil {
+			return err
+		}
 		return previewDuplicatesTx(tx, parsed, &preview)
 	})
 	return preview, err

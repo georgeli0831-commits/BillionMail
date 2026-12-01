@@ -92,6 +92,7 @@ type Hit struct {
 	State                string      `json:"state"`
 	EntityRole           string      `json:"entity_role"`
 	CompanyType          string      `json:"company_type"`
+	CompanyTypeLabel     string      `json:"company_type_label,omitempty"`
 	CompanyStatus        string      `json:"company_status"`
 	DomainSuppressed     bool        `json:"domain_suppressed"`
 	ContactSuppressed    bool        `json:"contact_suppressed"`

@@ -33,7 +33,8 @@ func readTranslationJob(ctx context.Context, db gdb.DB, key string) (*Translatio
 	if row.IsEmpty() {
 		return nil, nil
 	}
-	return &TranslationJob{Key: row["key"].String(), Fingerprint: row["fingerprint"].String(), State: row["state"].String(), TemplateID: row["template_id"].Int(), TargetLanguage: row["target_language"].String(), ResultTemplateID: row["result_template_id"].Int(), ErrorCode: row["error_code"].String(), CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64()}, nil
+	category, reason := translationFailureFields(row["error_code"].String())
+	return &TranslationJob{Key: row["key"].String(), Fingerprint: row["fingerprint"].String(), State: row["state"].String(), TemplateID: row["template_id"].Int(), TargetLanguage: row["target_language"].String(), ResultTemplateID: row["result_template_id"].Int(), ErrorCode: category, ValidationReason: reason, CreatedAt: row["created_at"].Int64(), UpdatedAt: row["updated_at"].Int64()}, nil
 }
 
 func TranslationStatus(ctx context.Context, key string) (*TranslationJob, error) {

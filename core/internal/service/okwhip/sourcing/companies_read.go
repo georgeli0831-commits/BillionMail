@@ -93,6 +93,9 @@ func detailTx(ctx context.Context, tx gdb.TX, id int64) (CompanyDetail, error) {
 		}
 		detail.Evidence = append(detail.Evidence, entry)
 	}
+	if _, _, err := ImportReferencesTx(tx, id, detail.Evidence); err != nil {
+		return detail, err
+	}
 	rows, err = tx.GetAll(`SELECT * FROM okwhip_sourcing_contacts WHERE company_id=? ORDER BY id`, id)
 	if err != nil {
 		return detail, err

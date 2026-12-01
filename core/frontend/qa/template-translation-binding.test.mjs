@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import test from 'node:test'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
+import * as validation from '../src/views/template/translation-validation.ts'
 
 test('actual language dialog and API send the GF binding fixture and preserve its retry key', async () => {
 	const fixture = JSON.parse(
@@ -32,7 +33,7 @@ test('actual language dialog and API send the GF binding fixture and preserve it
 	const dialog = await componentAt(
 		'template/components/LanguageVersions.vue',
 		{},
-		{ '@/api/modules/market/template-languages': api },
+		{ '@/api/modules/market/template-languages': api, '../translation-validation': validation },
 		{
 			crypto: { randomUUID: () => fixture.idempotency_key },
 			sessionStorage: {

@@ -51,6 +51,8 @@ func valueOf(company sourcing.Company, field string) string {
 		if company.CompanyType != "unknown" {
 			return company.CompanyType
 		}
+	case "company_type_label":
+		return company.CompanyTypeLabel
 	case "industry":
 		return company.Industry
 	case "size_band":
@@ -70,7 +72,7 @@ func valueOf(company sourcing.Company, field string) string {
 }
 
 func sourcedFact(evidence sourcing.Evidence) bool {
-	return evidence.Label == "fact" && evidence.RetrievedAt > 0 && (evidence.SourceURL != "" || evidence.ImportBatchID > 0 && evidence.ImportRow >= 2)
+	return !evidence.ImportReferenceInvalid && evidence.Label == "fact" && evidence.RetrievedAt > 0 && (evidence.SourceURL != "" || evidence.ImportBatchID > 0 && evidence.ImportRow >= 2)
 }
 
 func citationOf(evidence sourcing.Evidence) Citation {
@@ -128,7 +130,7 @@ func (r record) text() corpus {
 		remaining -= len([]rune(value))
 		result.fields = append(result.fields, searchText{field: field, value: value, words: tokens(value), citation: citation})
 	}
-	for _, field := range []string{"name", "domain", "country", "state", "company_type", "industry", "products", "hs_codes", "notes", "entity_role", "size_band", "shipment_date"} {
+	for _, field := range []string{"name", "domain", "country", "state", "company_type", "company_type_label", "industry", "products", "hs_codes", "notes", "entity_role", "size_band", "shipment_date"} {
 		value := valueOf(r.company, field)
 		appendText(field, value, r.citation(field, value))
 	}

@@ -3,6 +3,7 @@
 package channelcontact
 
 import "billionmail-core/internal/service/okwhip/channelcontact/syntax"
+import "billionmail-core/internal/service/okwhip/sourcing"
 
 const (
 	Phone            = "phone"
@@ -20,20 +21,21 @@ var ErrInvalidWhatsAppURL = syntax.ErrInvalidWhatsAppURL
 type WhatsAppLink = syntax.WhatsAppLink
 
 type Provenance struct {
-	EvidenceID          int64  `json:"evidence_id"`
-	CompanyID           int64  `json:"company_id"`
-	Field               string `json:"field"`
-	RawValue            string `json:"raw_value"`
-	SourceURL           string `json:"source_url"`
-	Quote               string `json:"quote"`
-	RetrievedAt         int64  `json:"retrieved_at"`
-	CreatedAt           int64  `json:"created_at"`
-	ImportBatchID       int64  `json:"import_batch_id"`
-	ImportRow           int    `json:"import_row"`
-	ImportSourceKind    string `json:"import_source_kind"`
-	ImportSourceName    string `json:"import_source_name"`
-	ImportFileName      string `json:"import_file_name"`
-	ImportPayloadSHA256 string `json:"import_payload_sha256"`
+	ImportSources       []sourcing.ImportEvidenceSource `json:"import_sources,omitempty"`
+	EvidenceID          int64                           `json:"evidence_id"`
+	CompanyID           int64                           `json:"company_id"`
+	Field               string                          `json:"field"`
+	RawValue            string                          `json:"raw_value"`
+	SourceURL           string                          `json:"source_url"`
+	Quote               string                          `json:"quote"`
+	RetrievedAt         int64                           `json:"retrieved_at"`
+	CreatedAt           int64                           `json:"created_at"`
+	ImportBatchID       int64                           `json:"import_batch_id"`
+	ImportRow           int                             `json:"import_row"`
+	ImportSourceKind    string                          `json:"import_source_kind"`
+	ImportSourceName    string                          `json:"import_source_name"`
+	ImportFileName      string                          `json:"import_file_name"`
+	ImportPayloadSHA256 string                          `json:"import_payload_sha256"`
 }
 
 type Contact struct {
