@@ -37,6 +37,10 @@ func IsAcquisitionMCPAction(action Action) bool {
 	return false
 }
 
+// AcquisitionAIMaxPages caps the pages an acquisition-client AI run may fetch,
+// default home/contact/about pages included. It is stored in the run budget.
+const AcquisitionAIMaxPages = 10
+
 func IsAcquisitionClient(client string) bool {
 	return client == "codex-acquire" || client == "claude-acquire"
 }

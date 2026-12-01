@@ -22,16 +22,16 @@ import (
 // budget. Every call is counted against the token after the call row is
 // reserved, so concurrent calls can only refuse, never overrun.
 const (
-	AcquisitionMaxCalls        = 300 // all calls, per token
-	AcquisitionMaxPreviews     = 20  // Brave previews, per token
-	AcquisitionMaxSearchRuns   = 20  // local pool searches, per token
-	AcquisitionMaxAIRuns       = 5   // AI screening/research runs, per token
-	AcquisitionMaxWhatsAppRuns = 20  // WhatsApp acquisition snapshots, per token
-	AcquisitionPreviewCount    = 10  // results per Brave preview
-	AcquisitionRunLimit        = 100 // rows per search / WhatsApp snapshot
-	AcquisitionAICompanies     = 10  // companies per AI run
-	AcquisitionAIURLs          = 10  // explicit public URLs in total per AI run
-	AcquisitionAIPages         = 10  // pages actually fetched per AI run, defaults included
+	AcquisitionMaxCalls        = 300                         // all calls, per token
+	AcquisitionMaxPreviews     = 20                          // Brave previews, per token
+	AcquisitionMaxSearchRuns   = 20                          // local pool searches, per token
+	AcquisitionMaxAIRuns       = 5                           // AI screening/research runs, per token
+	AcquisitionMaxWhatsAppRuns = 20                          // WhatsApp acquisition snapshots, per token
+	AcquisitionPreviewCount    = 10                          // results per Brave preview
+	AcquisitionRunLimit        = 100                         // rows per search / WhatsApp snapshot
+	AcquisitionAICompanies     = 10                          // companies per AI run
+	AcquisitionAIURLs          = 10                          // explicit public URLs in total per AI run
+	AcquisitionAIPages         = authz.AcquisitionAIMaxPages // pages actually fetched per AI run, defaults included
 )
 
 var acquisitionToolCaps = map[authz.Action]int{

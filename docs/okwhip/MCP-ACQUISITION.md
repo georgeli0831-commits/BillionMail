@@ -51,7 +51,7 @@ the 60-per-minute client rate limit.
 | Brave previews per token | 20 (Brave only, at most 10 results, non-empty query) |
 | Local searches per token | 20 (at most 100 rows each) |
 | AI runs per token | 5 (at most 10 companies each) |
-| Pages fetched per AI research run | 10 in total, defaults included: a company with explicit URLs counts those (at most 10 explicit URLs in total), a company without them counts its home, contact and about pages (3) when it has a domain. Screening fetches none. |
+| Pages fetched per AI research run | 10 in total, defaults included: a company with explicit URLs counts those (at most 10 explicit URLs in total), a company without them counts its home, contact and about pages (3) when it has a domain. Screening fetches none. The request is pre-checked, and the run's stored budget also records `max_pages` = min(strategy, 10) for these clients, so the runtime refuses the 11th page even when a domain is added after the pre-check. UI runs keep the strategy's own page budget. |
 | WhatsApp snapshots per token | 20 (at most 100 rows each) |
 
 - An explicit positive keyword (`include_all` or `include_any`, non-blank) is
