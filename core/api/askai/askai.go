@@ -9,6 +9,7 @@ type IAskAiV1 interface {
 	// Supplier related methods
 	List(req *v1.ListReq) (res *v1.ListRes, err error)
 	Models(req *v1.ModelsReq) (res *v1.ModelsRes, err error)
+	DiscoverModels(req *v1.DiscoverModelsReq) (res *v1.DiscoverModelsRes, err error)
 	AddModel(req *v1.AddModelReq) (res *v1.AddModelRes, err error)
 	RemoveModel(req *v1.RemoveModelReq) (res *v1.RemoveModelRes, err error)
 	SetSupplierConfig(req *v1.SetSupplierConfigReq) (res *api_v1.StandardRes, err error)

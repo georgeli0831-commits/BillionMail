@@ -72,19 +72,7 @@
 										:placeholder="
 											currentProvider.hasApiKey ? '已配置；留空保留原 Key' : '尚未配置 API Key'
 										"></n-input>
-									<n-button
-										:disabled="providerBusy"
-										@click="checkProviderApiConfiguration(modelStore)"
-										>{{ $t('settings.aiModel.check') }}</n-button
-									>
 								</n-input-group>
-								<n-button
-									text
-									type="info"
-									class="mt-5px"
-									@click="getProviderConfiguration(modelStore)"
-									>读取配置状态（不显示 Key）</n-button
-								>
 							</div>
 						</n-form-item>
 						<n-form-item :label="$t('settings.aiModel.apiPath')">
@@ -104,20 +92,26 @@
 						>{{ $t('settings.aiModel.saveAPI') }}</n-button
 					>
 				</div>
-				<p>保存与启用不会自动请求模型。列表连接检查不等于生成成功；新增或替换 Key 后请先保存。</p>
-				<GenerationTest :provider="currentProvider" :models="modelList" />
-				<div class="bottom-model-list">
+				<p>保存 API 后自动读取可选模型；选择模型，点击测试连接即可。</p>
+				<GenerationTest
+					:provider="currentProvider"
+					:models="modelList"
+					:models-loading="configurationLoading"
+					:configuration-busy="providerBusy"
+					@refresh="getModelList(currentProvider.supplierName, modelStore)" />
+				<details class="bottom-model-list">
+					<summary class="cursor-pointer mb-12px">高级模型管理</summary>
 					<div class="header-tit">
 						<div>
 							<span class="tit">{{ $t('settings.aiModel.model') }}</span>
-							<span class="sub-tit">{{ $t('settings.aiModel.byDefault') }}</span>
+							<span class="sub-tit">账户目录模型可停用，手动模型可删除。</span>
 						</div>
 						<div class="add-model" @click="handleAddModel">
 							<i class="i-ic:baseline-control-point text-4"></i>
 							<span class="tit">{{ $t('settings.aiModel.addModel') }}</span>
 						</div>
 					</div>
-					<div v-for="item in modelList" :key="item.title" class="model-list">
+					<div v-for="item in managedModels" :key="item.modelId" class="model-list">
 						<div class="model-item">
 							<!-- <i class="i-ic:round-check-circle-outline text-5"></i> -->
 							<span class="model-name">{{ item.title }}</span>
@@ -126,12 +120,18 @@
 									v-model:value="item.status"
 									@update:value="status => setModelStatus(item, status, modelStore)"></n-switch>
 								<i
+									v-if="item.source !== 'account'"
+									role="button"
+									tabindex="0"
+									:aria-label="'删除模型 ' + item.title"
 									class="i-material-symbols:delete-outline text-5"
-									@click="removeModel(item, modelStore)"></i>
+									@click="removeModel(item, modelStore)"
+									@keydown.enter.prevent="removeModel(item, modelStore)"
+									@keydown.space.prevent="removeModel(item, modelStore)"></i>
 							</div>
 						</div>
 					</div>
-				</div>
+				</details>
 			</div>
 		</n-spin>
 	</div>
@@ -151,9 +151,8 @@ import { ModelStore, Provider } from '../dto'
 import {
 	getModelList,
 	getProviderList,
-	getProviderConfiguration,
+	cancelModelDiscovery,
 	changeProviderStatus,
-	checkProviderApiConfiguration,
 	setProviderConfiguration,
 	setModelStatus,
 	removeProvider,
@@ -171,7 +170,11 @@ const {
 	addProviderRef,
 	addModelRef,
 } = modelStore
+const managedModels = computed(() =>
+	modelList.value.filter(model => model.source !== 'official_preset')
+)
 getProviderList(modelStore)
+onBeforeUnmount(() => cancelModelDiscovery(modelStore))
 
 /**
  * @description Get model list

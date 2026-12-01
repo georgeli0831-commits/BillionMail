@@ -207,6 +207,9 @@ func saveModelsToFile(modelsFile string, models []ModelInfo) error {
 	if err != nil {
 		return err
 	}
+	if len(models) > 1000 || len(fBody) > 1<<20 {
+		return errors.New("模型配置超过保存上限，原配置已保留")
+	}
 
 	err = writePrivateAIFile(modelsFile, fBody)
 	if err != nil {
@@ -220,6 +223,8 @@ func saveModelsToFile(modelsFile string, models []ModelInfo) error {
 // If the model already exists, it updates the existing entry; otherwise, it appends the new model.
 // It reads the existing models, modifies or adds the new model, and writes the updated list.
 func SaveModelInfo(supplierName string, modelId string, modelInfo ModelInfo) error {
+	modelStoreMu.Lock()
+	defer modelStoreMu.Unlock()
 	if !validModelID(modelId) {
 		return errors.New("模型 ID 无效")
 	}
@@ -231,7 +236,10 @@ func SaveModelInfo(supplierName string, modelId string, modelInfo ModelInfo) err
 	modelsFile := filepath.Join(dir, "models.json")
 
 	// Read existing models
-	existingModels := GetModelList(supplierName)
+	existingModels, readErr := storedModels(supplierName)
+	if readErr != nil {
+		return readErr
+	}
 
 	// Update or add the model
 	for i, model := range existingModels {
@@ -242,6 +250,9 @@ func SaveModelInfo(supplierName string, modelId string, modelInfo ModelInfo) err
 	}
 
 	// If not found, append the new model
+	if len(existingModels) >= 1000 {
+		return errors.New("模型配置达到 1000 项上限")
+	}
 	existingModels = append(existingModels, modelInfo)
 	return saveModelsToFile(modelsFile, existingModels)
 }
@@ -327,6 +338,8 @@ func AddModel(supplierName string, title string, modelId string, max_tokens int,
 // It reads the existing models, finds the model with the specified modelId, and removes it.
 // If the model is found and removed, it saves the updated list back to the file.
 func RemoveModel(supplierName string, modelId string) error {
+	modelStoreMu.Lock()
+	defer modelStoreMu.Unlock()
 	dir, pathErr := supplierDirectory(supplierName, false)
 	if pathErr != nil {
 		return pathErr
@@ -334,7 +347,10 @@ func RemoveModel(supplierName string, modelId string) error {
 	modelsFile := filepath.Join(dir, "models.json")
 
 	// Read existing models
-	existingModels := GetModelList(supplierName)
+	existingModels, readErr := storedModels(supplierName)
+	if readErr != nil {
+		return readErr
+	}
 
 	// Remove the model
 	for i, model := range existingModels {
@@ -409,6 +425,8 @@ func SetSupplierStatus(supplierName string, status bool) error {
 // It reads the existing models, modifies the status of the specified model, and saves the updated list back to the file.
 // If the model is not found, it returns an error indicating that the model does not exist
 func SetModelStatus(supplierName string, modelId string, status bool) error {
+	modelStoreMu.Lock()
+	defer modelStoreMu.Unlock()
 	dir, pathErr := supplierDirectory(supplierName, false)
 	if pathErr != nil {
 		return pathErr
@@ -416,7 +434,10 @@ func SetModelStatus(supplierName string, modelId string, status bool) error {
 	modelsFile := filepath.Join(dir, "models.json")
 
 	// Read existing models
-	existingModels := GetModelList(supplierName)
+	existingModels, readErr := storedModels(supplierName)
+	if readErr != nil {
+		return readErr
+	}
 
 	// Update the model status
 	for i, model := range existingModels {
@@ -473,6 +494,8 @@ func RemoveSupplier(supplierName string) error {
 // It reads the existing models, modifies the title of the specified model, and saves the updated list back to the file.
 // If the model is not found, it returns an error indicating that the model does not exist.
 func SetModelTitle(supplierName string, modelId string, title string) error {
+	modelStoreMu.Lock()
+	defer modelStoreMu.Unlock()
 	dir, pathErr := supplierDirectory(supplierName, false)
 	if pathErr != nil {
 		return pathErr
@@ -483,7 +506,10 @@ func SetModelTitle(supplierName string, modelId string, title string) error {
 	}
 
 	// Read existing models
-	existingModels := GetModelList(supplierName)
+	existingModels, readErr := storedModels(supplierName)
+	if readErr != nil {
+		return readErr
+	}
 
 	// Update the model title
 	for i, model := range existingModels {
@@ -500,6 +526,8 @@ func SetModelTitle(supplierName string, modelId string, title string) error {
 // It reads the existing models, modifies the capability of the specified model, and saves the updated list back to the file.
 // If the model is not found, it returns an error indicating that the model does not exist.
 func SetModelCapability(supplierName string, modelId string, capability []string) error {
+	modelStoreMu.Lock()
+	defer modelStoreMu.Unlock()
 	dir, pathErr := supplierDirectory(supplierName, false)
 	if pathErr != nil {
 		return pathErr
@@ -510,7 +538,10 @@ func SetModelCapability(supplierName string, modelId string, capability []string
 	}
 
 	// Read existing models
-	existingModels := GetModelList(supplierName)
+	existingModels, readErr := storedModels(supplierName)
+	if readErr != nil {
+		return readErr
+	}
 
 	// Update the model capability
 	for i, model := range existingModels {
@@ -528,6 +559,8 @@ func SetModelCapability(supplierName string, modelId string, capability []string
 // If the model is not found, it returns an error indicating that the model does not exist.
 // This function is useful for updating model configurations without needing to remove and re-add the model.
 func ModifyModel(supplierName string, modelId string, maxTokens int, capability []string, title string) error {
+	modelStoreMu.Lock()
+	defer modelStoreMu.Unlock()
 	dir, pathErr := supplierDirectory(supplierName, false)
 	if pathErr != nil {
 		return pathErr
@@ -537,7 +570,10 @@ func ModifyModel(supplierName string, modelId string, maxTokens int, capability 
 		return errors.New("models file does not exist for supplier: " + supplierName)
 	}
 	// Read existing models
-	existingModels := GetModelList(supplierName)
+	existingModels, readErr := storedModels(supplierName)
+	if readErr != nil {
+		return readErr
+	}
 
 	// Update or add the model
 	for i, model := range existingModels {

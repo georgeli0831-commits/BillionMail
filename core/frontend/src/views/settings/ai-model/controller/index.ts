@@ -3,6 +3,7 @@ import type { Model, ModelStore, Provider } from '../dto'
 import { confirm } from '@/utils'
 import { i18n } from '@/i18n'
 import { keyUpdate } from '../providers'
+import { decodeDiscovery } from '../discovery'
 const { t } = i18n.global
 export const instanceOptions = {
 	fetchOptions: {
@@ -49,19 +50,53 @@ export async function getProviderList(store: ModelStore) {
 		store.providerError.value = '供应商读取失败，请刷新后重试。'
 	}
 }
+const modelRequests = new WeakMap<ModelStore, number>()
+export function cancelModelDiscovery(store: ModelStore) {
+	modelRequests.set(store, (modelRequests.get(store) || 0) + 1)
+	store.configurationLoading.value = false
+}
 export async function getModelList(supplierName: string, store: ModelStore) {
+	const ticket = (modelRequests.get(store) || 0) + 1
+	modelRequests.set(store, ticket)
+	const current = () =>
+		modelRequests.get(store) === ticket && supplierName === store.currentProvider.value.supplierName
 	store.configurationLoading.value = true
+	store.providerError.value = ''
+	store.providerNotice.value = ''
 	try {
-		const values = await instance.post<Model[], Model[]>('/askai/supplier/models', { supplierName })
-		if (supplierName === store.currentProvider.value.supplierName) store.modelList.value = values
+		const value = await instance.post<unknown, unknown>('/askai/supplier/discover_models', {
+			supplierName,
+		})
+		if (!current()) return
+		const discovery = decodeDiscovery(value, supplierName)
+		store.modelList.value = discovery.models
+		store.providerNotice.value =
+			discovery.warning ||
+			(discovery.source === 'account' ? '已读取账户模型，选择后即可测试连接。' : '')
 	} catch {
-		if (supplierName === store.currentProvider.value.supplierName) {
-			store.modelList.value = []
-			store.providerError.value = '模型列表读取失败，请重试。'
+		if (!current()) return
+		store.providerError.value =
+			'模型列表读取失败，已有模型仍保留。请检查已保存的配置或点击刷新模型。'
+		if (!store.modelList.value.length) {
+			try {
+				const saved = await instance.post<Model[], Model[]>('/askai/supplier/models', {
+					supplierName,
+				})
+				if (current() && Array.isArray(saved))
+					store.modelList.value = decodeDiscovery(
+						{
+							models: saved.map(model => ({ ...model, source: 'saved' })),
+							source: 'saved',
+							checked_at: 0,
+						},
+						supplierName
+					).models
+			} catch {
+				/* A failed refresh never clears saved models. */
+			}
 		}
 	} finally {
-		if (supplierName === store.currentProvider.value.supplierName)
-			store.configurationLoading.value = false
+		if (current()) store.configurationLoading.value = false
 	}
 }
 export async function confirmAddProvider(store: ModelStore) {
@@ -78,8 +113,6 @@ export async function confirmAddProvider(store: ModelStore) {
 		)
 		store.addProviderRef.value.close()
 		await getProviderList(store)
-		store.providerNotice.value =
-			'供应商已保存，尚未验证连接或生成。请添加账号可用的模型后，明确点击生成测试。'
 	} catch {
 		store.providerError.value = '供应商未保存。请检查必填项、重复名称、API 地址及权限。'
 	} finally {
@@ -188,8 +221,8 @@ export async function setProviderConfiguration(store: ModelStore) {
 			item => item.supplierName === provider.supplierName
 		)
 		if (listed) Object.assign(listed, publicProvider(provider))
-		store.providerNotice.value =
-			'配置已保存，未自动测试或启用。请按需启用供应商和模型后进行生成测试。'
+		store.providerNotice.value = '配置已保存，正在读取可选模型。'
+		await getModelList(provider.supplierName, store)
 	} catch {
 		store.providerError.value = '配置未保存；输入仍保留，请检查后重试。'
 	} finally {
@@ -224,6 +257,10 @@ export async function removeProvider(store: ModelStore) {
 	})
 }
 export async function removeModel(model: Model, store: ModelStore) {
+	if (model.source === 'account') {
+		store.providerNotice.value = '账户模型来自供应商目录，请使用停用开关。'
+		return
+	}
 	confirm({
 		title: t('settings.aiModel.notice'),
 		content: t('settings.aiModel.removeModel', { name: model.title }),
@@ -234,7 +271,10 @@ export async function removeModel(model: Model, store: ModelStore) {
 					{ supplierName: model.supplierName, modelId: model.modelId },
 					instanceOptions
 				)
-				await getModelList(model.supplierName, store)
+				if (store.currentProvider.value.supplierName === model.supplierName)
+					store.modelList.value = store.modelList.value.filter(
+						item => item.modelId !== model.modelId
+					)
 			} catch {
 				store.providerError.value = '模型删除失败。'
 			}

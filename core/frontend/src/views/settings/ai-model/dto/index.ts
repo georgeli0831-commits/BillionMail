@@ -23,6 +23,14 @@ export type Model = {
 	title: string
 	status: boolean
 	max_tokens: number
+	source?: 'account' | 'official_preset' | 'saved'
+}
+
+export type ModelDiscovery = {
+	models: Model[]
+	source: 'account' | 'official_preset' | 'saved'
+	warning?: string
+	checked_at: number
 }
 
 export type AddProviderFormData = {
