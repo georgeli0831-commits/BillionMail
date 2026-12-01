@@ -345,40 +345,59 @@ func GetLastUsage(chatId string) ChatUsage {
 	return lastMessage.Usage
 }
 
-// GetHtml retrieves the HTML content of a chat by its ID
-// This function should handle the logic for loading the HTML content of a chat based on the provided chat ID
+// GetHtml preserves saved edits, recovering a completed model document only
+// when the streaming parser left code.html missing or empty.
 func GetHtml(chatId string) (string, error) {
-	var htmlContent string
 	filename := CHAT_CONFIG_PATH + "/" + chatId + "/code.html"
-	if !public.FileExists(filename) {
-		messages := GetMessages(chatId)
-		messagesLen := len(messages)
-		if messagesLen == 0 {
-			return "", nil
-		}
-		message := messages[messagesLen-1]
-		if message.HtmlContent == "" {
-			if strings.Contains(message.Content, `<!DOCTYPE html>`) && strings.Contains(message.Content, "</html>") {
-				// 截取 HTML 内容
-				startIndex := strings.Index(message.Content, "<!DOCTYPE html>")
-				if startIndex == -1 {
-					return "", nil
-				}
-				endIndex := strings.LastIndex(message.Content, "</html>")
-				if endIndex == -1 {
-					return "", nil
-				}
-				htmlContent = message.Content[startIndex : endIndex+len("</html>")]
-				return htmlContent, nil
-			}
-		}
-	}
 	data, err := os.ReadFile(filename)
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
-	htmlContent = string(data)
-	return htmlContent, nil
+	if len(strings.TrimSpace(string(data))) != 0 {
+		return string(data), nil
+	}
+
+	messages := GetMessages(chatId)
+	for index := len(messages) - 1; index >= 0; index-- {
+		message := messages[index]
+		if message.Role != "assistant" {
+			continue
+		}
+		if html := completeHTMLDocument(message.HtmlContent); html != "" {
+			return html, nil
+		}
+		return completeHTMLDocument(message.Content), nil
+	}
+	return "", nil
+}
+
+// Select the final document rather than spanning earlier drafts or reasoning
+// around Markdown fences. An unfinished final revision must not expose an
+// earlier intermediate document as the completed result.
+func completeHTMLDocument(content string) string {
+	// HTML tag names use ASCII; preserve byte offsets in multilingual content.
+	folded := []byte(content)
+	for index, value := range folded {
+		if value >= 'A' && value <= 'Z' {
+			folded[index] += 'a' - 'A'
+		}
+	}
+	lower := string(folded)
+	start := strings.LastIndex(lower, "<html")
+	if start < 0 || len(lower) == start+len("<html") ||
+		!strings.ContainsAny(lower[start+len("<html"):start+len("<html")+1], " \t\r\n\f>") {
+		return ""
+	}
+	closing := strings.Index(lower[start:], "</html>")
+	if closing < 0 {
+		return ""
+	}
+	end := start + closing + len("</html>")
+	if doctype := strings.LastIndex(lower[:start], "<!doctype html>"); doctype >= 0 &&
+		strings.TrimSpace(content[doctype+len("<!doctype html>"):start]) == "" {
+		start = doctype
+	}
+	return content[start:end]
 }
 
 // ModifyHtml modifies the HTML content of a chat by its ID

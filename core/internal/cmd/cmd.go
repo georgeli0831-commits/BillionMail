@@ -46,6 +46,26 @@ import (
 	"github.com/gogf/gf/v2/util/gconv"
 )
 
+// prepareConsoleShell keeps the HTML entry point in step with its fingerprinted
+// assets. Static index files need this before file dispatch; SPA routes need it
+// once the fallback has selected index.html. Asset and API responses retain
+// their own cache policy.
+func prepareConsoleShell(r *ghttp.Request, fallback bool) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return
+	}
+	path := r.URL.Path
+	if path == "/api" || strings.HasPrefix(path, "/api/") || (!fallback && path != "/" && path != "/index.html") {
+		return
+	}
+	r.Response.Header().Set("Cache-Control", "no-store")
+	// ServeFile uses ServeContent's conditional-request handling. A client with
+	// an older cached shell must receive this shell even if a build reused its
+	// modification time; no-store on a 304 would not replace the cached body.
+	r.Header.Del("If-Modified-Since")
+	r.Header.Del("If-None-Match")
+}
+
 var (
 	Main = gcmd.Command{
 		Name:  consts.DEFAULT_SERVER_NAME,
@@ -220,6 +240,7 @@ var (
 					if r.IsExited() {
 						return
 					}
+					prepareConsoleShell(r, false)
 					// Public unsubscribe pages never cache a recipient-bearing URL or leak its referrer.
 					if r.URL.Path == "/unsubscribe.html" || r.URL.Path == "/unsubscribe_new.html" || r.URL.Path == "/unsubscribe_success.html" {
 						r.Response.Header().Set("Cache-Control", "no-store")
@@ -455,6 +476,7 @@ var (
 					return
 				}
 
+				prepareConsoleShell(r, true)
 				r.Response.ServeFile("public/dist/index.html")
 			})
 
