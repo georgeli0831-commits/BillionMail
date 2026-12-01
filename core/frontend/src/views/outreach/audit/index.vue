@@ -59,9 +59,13 @@
 			</n-space>
 			<n-space v-if="run.state === 'completed'" class="mt-12px" align="center">
 				<n-button type="primary" :loading="cleaning" :disabled="!run.duplicates" @click="autoClean">自动清理确定重复</n-button>
-				<n-select v-model:value="modelKey" :options="modelOptions" placeholder="选择已保存并启用的模型" style="width: 260px" />
+				<n-select v-model:value="modelKey" :options="modelOptions" placeholder="选择已保存并启用的模型" style="width: 260px" @update:value="rememberModel" />
+				<router-link to="/settings/ai-model">模型设置</router-link>
 				<n-button :loading="suggesting" :disabled="!modelKey || run.ai_budget?.paused" @click="suggest()">AI 建议（每次最多 10 条，不自动重试）</n-button>
 			</n-space>
+			<n-alert v-if="overview && !modelOptions.length" type="warning" class="mt-8px">
+				还没有已保存并启用的 AI 模型，AI 建议暂不可用；确定重复的自动清理和人工处理不受影响。请到<router-link to="/settings/ai-model">模型设置</router-link>添加并启用模型后刷新本页。
+			</n-alert>
 			<n-space v-if="run.ai_budget" class="mt-8px" align="center">
 				<n-text :type="run.ai_budget.paused ? 'warning' : 'default'">{{ budgetText(run.ai_budget) }}{{ run.ai_budget.paused ? ' · 已暂停：预算不够下一次调用' : '' }}</n-text>
 				<n-input-number v-model:value="budgetCalls" :min="0" :max="1000" size="small" style="width: 130px" placeholder="调用上限" />
@@ -172,6 +176,7 @@ import {
 	reasonLabel,
 	sourceText,
 	budgetText,
+	defaultModelKey,
 	runStateLabels,
 	statusLabels,
 } from './labels'
@@ -204,6 +209,30 @@ const classOptions = Object.entries(classLabels).map(([value, label]) => ({ valu
 const statusOptions = Object.entries(statusLabels).map(([value, label]) => ({ value, label }))
 const modelOptions = computed(() =>
 	(overview.value?.models || []).map(m => ({ label: m.title || m.supplier + '/' + m.model, value: m.supplier + '\n' + m.model }))
+)
+// Default to the viewer's last choice if it is still enabled, otherwise the
+// first enabled model; the server re-checks the model on every call.
+const modelStorageKey = 'okwhip.customerAudit.model'
+const rememberModel = (value: string | null) => {
+	try {
+		if (value) localStorage.setItem(modelStorageKey, value)
+	} catch {
+		/* storage unavailable: the default still applies */
+	}
+}
+watch(
+	modelOptions,
+	options => {
+		if (modelKey.value && options.some(o => o.value === modelKey.value)) return
+		let saved: string | null = null
+		try {
+			saved = localStorage.getItem(modelStorageKey)
+		} catch {
+			saved = null
+		}
+		modelKey.value = defaultModelKey(options.map(o => o.value), saved)
+	},
+	{ immediate: true }
 )
 const canStart = computed(() => !running.value && (mode.value === 'full' || kinds.value.length > 0))
 const skippedKinds = computed(() =>

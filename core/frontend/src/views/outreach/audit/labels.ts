@@ -122,3 +122,7 @@ export const fieldText = (value: unknown) => {
 export const budgetText = (b: AuditAIBudget) =>
 	`AI 整任务预算：调用 ${b.used_calls}/${b.calls}（预留 ${b.reserved_calls}），token ${b.used_tokens}/${b.tokens}（预留 ${b.reserved_tokens}）` +
 	(b.uncertain_calls ? `，其中 ${b.uncertain_calls} 次未返回用量、按预留计` : '')
+
+/** The saved choice when it is still enabled, else the first enabled model, else none. */
+export const defaultModelKey = (enabled: string[], saved: string | null) =>
+	saved && enabled.includes(saved) ? saved : enabled[0] ?? null

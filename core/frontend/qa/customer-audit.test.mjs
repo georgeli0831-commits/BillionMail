@@ -88,3 +88,14 @@ test('budget summary says what is used, reserved and uncertain', async () => {
 	const text = labels.budgetText({ calls: 50, tokens: 150000, used_calls: 3, used_tokens: 2400, reserved_calls: 1, reserved_tokens: 1300, uncertain_calls: 1, paused: false })
 	assert.equal(text, 'AI 整任务预算：调用 3/50（预留 1），token 2400/150000（预留 1300），其中 1 次未返回用量、按预留计')
 })
+
+test('AI model defaults to an enabled choice and the page links to model settings', async () => {
+	const labels = await moduleAt('outreach/audit/labels.ts', {})
+	assert.equal(labels.defaultModelKey(['deepseek\nflash', 'qwen\nplus'], 'qwen\nplus'), 'qwen\nplus')
+	assert.equal(labels.defaultModelKey(['deepseek\nflash'], 'gone\nmodel'), 'deepseek\nflash')
+	assert.equal(labels.defaultModelKey([], null), null)
+	const path = fileURLToPath(new URL('../src/views/outreach/audit/index.vue', import.meta.url))
+	const source = await fs.readFile(path, 'utf8')
+	assert.ok(source.includes('<router-link to="/settings/ai-model">模型设置</router-link>'))
+	assert.ok(source.includes('defaultModelKey('))
+})
