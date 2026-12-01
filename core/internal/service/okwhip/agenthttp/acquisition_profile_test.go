@@ -246,3 +246,81 @@ func TestAcquisitionAIURLCapOverHTTP(t *testing.T) {
 		t.Fatal("legal keyword screen refused", status, body)
 	}
 }
+
+// Review of 9f43232: without explicit URLs the native research fetches the
+// home, contact and about pages of every company with a domain, so 10
+// companies meant 30 pages. The profile now caps the pages actually fetched,
+// defaults included; the UI keeps the native strategy limits.
+func TestAcquisitionAIPageCapCountsDefaultPages(t *testing.T) {
+	f := aiHTTPFixture(t, true)
+	t.Setenv("BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "true")
+	start := seedAIHTTP(t, f)
+	ctx := context.Background()
+	store := sourcing.NewStore(f.db)
+	ids := append([]int64{}, start.Input.CompanyIDs...)
+	for i := 1; i < 10; i++ {
+		actor := sourcing.Actor{ID: f.owner.AccountID, Label: "ui:synthetic", Source: "ui", Owner: true, IdempotencyKey: fmt.Sprintf("ai-page-seed-%02d", i)}
+		c, err := store.CreateCompany(ctx, start.Input.StrategyID, 1, sourcing.CompanyInput{Name: fmt.Sprintf("Synthetic Bakery %d", i), Domain: fmt.Sprintf("b%d.example.invalid", i), Country: "US", EntityRole: "buyer", CompanyType: "bakery"}, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.Company.ID)
+	}
+	noDomain, err := store.CreateCompany(ctx, start.Input.StrategyID, 1, sourcing.CompanyInput{Name: "No Domain Bakery", Country: "US", EntityRole: "buyer", CompanyType: "bakery"}, sourcing.Actor{ID: f.owner.AccountID, Label: "ui:synthetic", Source: "ui", Owner: true, IdempotencyKey: "ai-page-seed-nodomain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := func(companies []int64, urls []sourcingai.CompanyURLs) sourcingai.StartInput {
+		in := start.Input
+		in.Mode, in.CompanyIDs, in.URLs, in.SupplierName, in.ModelID = "research", companies, urls, "deepseek", "synthetic-missing"
+		return in
+	}
+	for _, c := range []struct {
+		name  string
+		in    sourcingai.StartInput
+		pages int
+	}{
+		{"10 companies, no explicit URLs", input(ids, []sourcingai.CompanyURLs{}), 30},
+		{"4 companies, no explicit URLs", input(ids[:4], []sourcingai.CompanyURLs{}), 12},
+		{"3 companies, no explicit URLs", input(ids[:3], []sourcingai.CompanyURLs{}), 9},
+		{"3 default + 1 explicit URL", input(ids[:4], []sourcingai.CompanyURLs{{CompanyID: ids[3], URLs: []string{"https://b3.example.invalid/x"}}}), 10},
+		{"no domain fetches nothing", input([]int64{noDomain.Company.ID}, []sourcingai.CompanyURLs{}), 0},
+		{"screening fetches nothing", func() sourcingai.StartInput { in := input(ids, []sourcingai.CompanyURLs{}); in.Mode = "screen"; return in }(), 0},
+	} {
+		got, err := acquisitionAIPages(ctx, f.db, c.in)
+		if err != nil || got != c.pages {
+			t.Fatalf("%s: pages=%d want %d err=%v", c.name, got, c.pages, err)
+		}
+	}
+
+	t.Setenv(authz.AcquisitionMCPEnv, "true")
+	token := acquisitionToken(t, f, "codex-acquire")
+	request := func(in sourcingai.StartInput, key string) (int, map[string]any) {
+		in.Filters.IncludeAll = []sourcing.Keyword{{Term: "bakery", Match: "exact"}}
+		f.exec(t, `DELETE FROM okwhip_agent_limits`)
+		return f.request(t, "POST", CallPath, token.Token, call(string(authz.SourcingAIStart), sourcingconsole.AIStartArgs{Input: in, IdempotencyKey: key}), nil)
+	}
+	before := f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_ai_runs`)
+	for _, c := range []struct {
+		in  sourcingai.StartInput
+		key string
+	}{
+		{input(ids, []sourcingai.CompanyURLs{}), "acq-pages-ten-co-1"},
+		{input(ids[:4], []sourcingai.CompanyURLs{}), "acq-pages-four-co1"},
+	} {
+		status, body := request(c.in, c.key)
+		if status != 400 || body["error"].(map[string]any)["code"] != "INVALID_ARGUMENT" {
+			t.Fatal("default pages passed the 10-page cap", status, body)
+		}
+	}
+	if f.count(t, `SELECT COUNT(*) FROM okwhip_sourcing_ai_runs`) != before {
+		t.Fatal("a refused research run was created")
+	}
+	// Within the cap the profile does not refuse; the native path decides
+	// (here: no saved model, so it is not an argument error).
+	status, body := request(input(ids[:3], []sourcingai.CompanyURLs{}), "acq-pages-three-c1")
+	if status == 400 {
+		t.Fatal("9 default pages refused by the profile", status, body)
+	}
+	t.Logf("within the cap the native path answered %d %v", status, body["error"])
+}

@@ -50,7 +50,8 @@ the 60-per-minute client rate limit.
 | Calls per token | 300 |
 | Brave previews per token | 20 (Brave only, at most 10 results, non-empty query) |
 | Local searches per token | 20 (at most 100 rows each) |
-| AI runs per token | 5 (at most 10 companies and 10 public URLs in total each; URLs are counted across all companies) |
+| AI runs per token | 5 (at most 10 companies each) |
+| Pages fetched per AI research run | 10 in total, defaults included: a company with explicit URLs counts those (at most 10 explicit URLs in total), a company without them counts its home, contact and about pages (3) when it has a domain. Screening fetches none. |
 | WhatsApp snapshots per token | 20 (at most 100 rows each) |
 
 - An explicit positive keyword (`include_all` or `include_any`, non-blank) is

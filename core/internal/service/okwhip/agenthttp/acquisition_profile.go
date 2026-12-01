@@ -9,6 +9,7 @@ import (
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/authz"
 	"billionmail-core/internal/service/okwhip/sourcing"
+	"billionmail-core/internal/service/okwhip/sourcingai"
 	"billionmail-core/internal/service/okwhip/sourcingconsole"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -29,7 +30,8 @@ const (
 	AcquisitionPreviewCount    = 10  // results per Brave preview
 	AcquisitionRunLimit        = 100 // rows per search / WhatsApp snapshot
 	AcquisitionAICompanies     = 10  // companies per AI run
-	AcquisitionAIURLs          = 10  // public URLs in total per AI run
+	AcquisitionAIURLs          = 10  // explicit public URLs in total per AI run
+	AcquisitionAIPages         = 10  // pages actually fetched per AI run, defaults included
 )
 
 var acquisitionToolCaps = map[authz.Action]int{
@@ -49,6 +51,17 @@ func acquisitionGuard(ctx context.Context, db gdb.DB, p authz.Principal, call ag
 	}
 	if err := validAcquisitionArgs(action, raw); err != nil {
 		return err
+	}
+	if action == authz.SourcingAIStart {
+		var a sourcingconsole.AIStartArgs
+		_ = json.Unmarshal(raw, &a)
+		pages, err := acquisitionAIPages(ctx, db, a.Input)
+		if err != nil {
+			return agent.ErrUnavailable
+		}
+		if pages > AcquisitionAIPages {
+			return agent.ErrInvalid
+		}
 	}
 	total, err := db.GetValue(ctx, `SELECT count(*) FROM okwhip_agent_calls WHERE token_id=? AND client_id=?`, p.TokenID, p.ClientID)
 	if err != nil {
@@ -118,4 +131,34 @@ func validAcquisitionArgs(action authz.Action, raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+// acquisitionAIPages counts the pages a research run would actually fetch,
+// with the native rule: a company's explicit URLs when given, otherwise its
+// home, contact and about pages when it has a domain. A company that cannot
+// be read counts as three pages. Screening fetches nothing. The UI keeps the
+// native strategy limits; only this profile is capped.
+func acquisitionAIPages(ctx context.Context, db gdb.DB, in sourcingai.StartInput) (int, error) {
+	if in.Mode != "research" {
+		return 0, nil
+	}
+	explicit := map[int64]int{}
+	for _, entry := range in.URLs {
+		explicit[entry.CompanyID] = len(entry.URLs)
+	}
+	pages := 0
+	for _, id := range in.CompanyIDs {
+		if n, ok := explicit[id]; ok {
+			pages += n
+			continue
+		}
+		domain, err := db.GetValue(ctx, `SELECT COALESCE(domain,'') FROM okwhip_sourcing_companies WHERE id=?`, id)
+		if err != nil {
+			return 0, err
+		}
+		if domain.IsNil() || domain.String() != "" {
+			pages += len(sourcingai.DefaultResearchPaths)
+		}
+	}
+	return pages, nil
 }
