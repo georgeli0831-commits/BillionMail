@@ -80,9 +80,19 @@ func PublicURL() (string, error) {
 	return "", ErrDisabled
 }
 
+// PasswordOnly reports the production single sign-in mode (2026-12-01): the
+// owner uses only the account password at the console, shared with the N2O
+// admin through the workspace session. Google and Access stay disabled.
+func PasswordOnly() bool {
+	return os.Getenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE") == "production-v1"
+}
+
 // LoadGoogle returns ErrDisabled unless every value is present and well formed.
 // The client secret is read from a root-owned 0600/0400 file, never from source.
 func LoadGoogle() (GoogleConfig, error) {
+	if PasswordOnly() {
+		return GoogleConfig{}, ErrDisabled
+	}
 	id := strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID"))
 	path := strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE"))
 	if id == "" || path == "" || !clientIDPattern.MatchString(id) {
@@ -100,6 +110,9 @@ func LoadGoogle() (GoogleConfig, error) {
 }
 
 func LoadAccess() (AccessConfig, error) {
+	if PasswordOnly() {
+		return AccessConfig{}, ErrDisabled
+	}
 	team := strings.ToLower(strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN")))
 	aud := strings.ToLower(strings.TrimSpace(os.Getenv("BILLIONMAIL_OKWHIP_ACCESS_AUD")))
 	if !teamPattern.MatchString(team) || !audPattern.MatchString(aud) {

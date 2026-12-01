@@ -1,0 +1,27 @@
+# 统一密码登录（console 与 N2O 后台共享会话）
+
+Okwhip 修改，2026-12-01。业主只用一个地址 `https://console.okwhipwholesale.com`、一种账号密码、登录一次。生产 profile（`BILLIONMAIL_OKWHIP_DEPLOY_PROFILE=production-v1`）自动启用，不需要新增配置或密钥。
+
+## Cookie
+- `billion_mail`：原 GF session，host-only、HttpOnly、Secure、Lax，不变。
+- 密码登录成功：先用 crypto/rand 的 64 位小写十六进制 id `RegenerateId(true)`（GF 默认 id 熵不足），session 里存账号、access、refresh；另发 `okwhip_workspace_sid=<同一 id>; Domain=<console 主机的上级域>; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=<refresh 有效期>`。
+- GF session 不绑定 UA/IP。
+
+## 接口（精确注册在 JWT/RBAC 组外，各自验 session；模式关闭时 404）
+| 路径 | 调用方 | 要求 | 成功 |
+|---|---|---|---|
+| `POST /api/okwhip/auth/workspace/inspect` | N2O 后台服务器 | 无 Origin、无 Sec-Fetch-*；恰好一个 `billion_mail=<64hex>` cookie；无 header 形式 session | 200 `data:{account_id,username,expires_at}`，绝不返回 token |
+| `POST /api/okwhip/auth/workspace/restore` | console 前端 | Origin 等于 PUBLIC_URL、JSON、`X-Okwhip-Login: 1` | 200 data 与 `/api/login` 相同；旧 refresh 与 access 拉黑，cookie 续期 |
+| `POST /api/okwhip/auth/workspace/logout` | N2O 后台服务器 | 同 inspect | 200 `data:{logged_out:true}`，清 workspace cookie |
+
+inspect 只认 session 里 sub=access_token、ApiToken=false、未过期、Redis 未拉黑、账号 status=1 且有效 admin 角色的 token。没有会话/校验失败 401，带 Origin 403，存储或撤销失败 503。logout（含原 `/api/logout`）撤销失败返回 503 且保留 session，不假称成功。
+
+## 前端
+- 生产 SafePath 失效：裸 console 和 `/login` 直接可开；原 JWT/RBAC/限流/验证码不变。Google 与 Access 入口在生产全部关闭。
+- `/login` 先调 restore，能恢复就不问密码。`return_to` 只接受 `^/admin(/[A-Za-z0-9_-]+)*/?$`，拼到编译时 `BILLIONMAIL_ADMIN_RETURN_URL` 的源上；带 return_to 时总以服务器会话为准，避免本地旧 token 造成循环跳转。
+- 登录日志不再记录 token，只记 account_id/method/success。
+
+## 测试
+`UM_TEST_POSTGRES=true BM1_TEST_REDIS=true go test ./internal/controller/rbac/ -run TestWorkspace`（PG 25439、Redis 26389）：固定 id 被替换、inspect 不泄露 token、重复/伪造/header/格式错误/浏览器来源拒绝、refresh 与 API token 不算 access、过期 access 拒绝、restore 轮换、停用与去 admin 失效、存储失败 503、撤销失败 logout 503 且会话保留、双向退出后 token 失效、非生产 404。前端 `qa/admin-return.test.mjs` 覆盖 return_to 白名单。
+
+**本 PR 改了前端源码，未重建已提交的 `core/public/dist`；本次 normal build 必须重新构建前端。**

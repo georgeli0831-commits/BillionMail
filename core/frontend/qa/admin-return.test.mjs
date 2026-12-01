@@ -22,3 +22,16 @@ test('HTTP local return is isolated to the explicit local preview build', () => 
 		assert.equal(resolveAdminReturnUrl(value, true), '')
 	}
 })
+
+test('return_to joins only an /admin path to the configured admin origin', async () => {
+	const { resolveAdminReturnTarget } = await import('../src/utils/admin-return.ts')
+	const base = 'https://workspace.example.test/admin/overview'
+	assert.equal(resolveAdminReturnTarget(base, '/admin'), 'https://workspace.example.test/admin')
+	assert.equal(resolveAdminReturnTarget(base, '/admin/inquiries'), 'https://workspace.example.test/admin/inquiries')
+	assert.equal(resolveAdminReturnTarget(base, '/admin/settings/ai/'), 'https://workspace.example.test/admin/settings/ai/')
+	for (const value of [null, undefined, '', '/', '/administrator', '/admin/../x', '//evil.test/admin', 'https://evil.test/admin',
+		'/admin?x=1', '/admin#f', '/admin/a b', '/admin/%2e%2e', '/admin\\evil', 'javascript:alert(1)', '/admin/' + 'a'.repeat(200)]) {
+		assert.equal(resolveAdminReturnTarget(base, value), '')
+	}
+	assert.equal(resolveAdminReturnTarget('', '/admin'), '')
+})

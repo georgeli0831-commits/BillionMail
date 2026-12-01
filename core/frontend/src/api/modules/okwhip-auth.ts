@@ -108,3 +108,30 @@ export const signInErrorText = (code: string | null): string => {
 			return '第三方登录未完成或已过期，请重试。'
 	}
 }
+
+export interface RestoredSession {
+	token: string
+	refreshToken: string
+	ttl: number
+}
+
+/**
+ * Restores the shared workspace session (production single password sign-in)
+ * without the axios interceptors, so a 401 never navigates or shows an error.
+ */
+export const restoreWorkspaceSession = async (): Promise<RestoredSession | null> => {
+	try {
+		const response = await fetch('/api/okwhip/auth/workspace/restore', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'Content-Type': 'application/json', 'X-Okwhip-Login': '1' },
+			body: '{}',
+		})
+		if (!response.ok) return null
+		const body = await response.json()
+		const data = body && body.success === true && body.code === 0 ? body.data : null
+		return data && typeof data.token === 'string' && data.token && typeof data.ttl === 'number' ? data : null
+	} catch {
+		return null
+	}
+}

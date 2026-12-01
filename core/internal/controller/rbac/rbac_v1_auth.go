@@ -3,6 +3,7 @@ package rbac
 import (
 	"billionmail-core/api/rbac/v1"
 	"billionmail-core/internal/consts"
+	"billionmail-core/internal/service/okwhip/workspace"
 	"billionmail-core/internal/service/public"
 	service "billionmail-core/internal/service/rbac"
 	"context"
@@ -91,14 +92,21 @@ func (c *ControllerV1) Login(ctx context.Context, req *v1.LoginReq) (res *v1.Log
 		err = nil
 		return
 	}
+	if workspace.Enabled() {
+		if err := workspace.Begin(g.RequestFromCtx(ctx), session); err != nil {
+			res.SetError(gerror.New("Failed to start session"))
+			return res, nil
+		}
+	}
 	FillLoginRes(res, session)
 
 	loginSuccessFlag = true
 
+	// The log records who signed in, never the issued tokens.
 	_ = public.WriteLog(ctx, public.LogParams{
 		Type: consts.LOGTYPE.Login,
 		Log:  "The user:" + req.Username + " login was successful",
-		Data: res.Data,
+		Data: g.Map{"account_id": session.Account.AccountId, "method": "password", "success": true},
 	})
 	return
 }
@@ -136,8 +144,12 @@ func (c *ControllerV1) Logout(ctx context.Context, req *v1.LogoutReq) (res *v1.L
 		return
 	}
 
-	// Destroy the session
-	_ = g.RequestFromCtx(ctx).Session.RemoveAll()
+	// Revoke the stored session tokens, destroy the session and clear the
+	// shared workspace cookie.
+	if err = workspace.End(g.RequestFromCtx(ctx)); err != nil {
+		err = fmt.Errorf("Logout failed: session could not be revoked")
+		return
+	}
 
 	// reset the safe path pass
 	_ = g.RequestFromCtx(ctx).Session.Set("safe_path_pass", true)
@@ -173,6 +185,8 @@ func (c *ControllerV1) RefreshToken(ctx context.Context, req *v1.RefreshTokenReq
 		res.SetError(gerror.New("Failed to generate refresh token"))
 		return
 	}
+
+	workspace.Update(g.RequestFromCtx(ctx), claims.AccountId, token, refreshToken)
 
 	// Prepare response
 	res.Success = true

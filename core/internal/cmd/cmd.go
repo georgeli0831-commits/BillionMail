@@ -20,6 +20,7 @@ import (
 	"billionmail-core/internal/service/okwhip/webhook"
 	"billionmail-core/internal/service/okwhip/whatsapp"
 	"billionmail-core/internal/service/okwhip/whatsappacquire"
+	"billionmail-core/internal/service/okwhip/workspace"
 	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/phpfpm"
 	"billionmail-core/internal/service/public"
@@ -149,9 +150,7 @@ var (
 			// get safe path
 			safepath, _ := public.DockerEnv("SafePath")
 
-			if safepath != "" {
-				safepath = strings.TrimPrefix(safepath, "/")
-			}
+			safepath = workspace.EffectiveSafePath(safepath)
 
 			// Start timers
 			err = timers.Start(ctx)
@@ -359,6 +358,9 @@ var (
 				Root:    consts.ROUNDCUBE_ROOT_PATH_IN_CONTAINER,
 				Static:  consts.ROUNDCUBE_ROOT_PATH,
 			}))
+
+			// Shared console / N2O admin session (exact routes, self-verified).
+			workspace.Register(s)
 
 			// Proxy 60880 port for ACME challenge
 			ACMEChallengeProxy := httputil.NewSingleHostReverseProxy(&url.URL{
