@@ -31,7 +31,8 @@ type CertInfo struct {
 	NotAfter  string   `json:"not_after" dc:"Validity end time"`
 	DNSNames  []string `json:"dns" dc:"Optional domain list"`
 	Endtime   int      `json:"endtime" dc:"Expiration time, timestamp"`
-	KeyPem    string   `json:"key_pem" dc:"Key pem file"`
+	KeyPem    string   `json:"-"`
+	HasKey    bool     `json:"has_key" dc:"whether a private key is installed"`
 	CertPem   string   `json:"cert_pem" dc:"Certificate pem file"`
 }
 

@@ -100,6 +100,13 @@ export const setApiDocEnabled = (params: { api_doc_enabled: boolean }) => {
 	})
 }
 
+export const regenerateApiToken = () => {
+	return instance.post<{ api_token: string }, { api_token: string }>(
+		'/settings/regenerate_api_token',
+		{}
+	)
+}
+
 export const setBlacklistAutoScan = (params: { enabled: boolean }) => {
 	return instance.post('/settings/set_blacklist_auto_scan', params, {
 		fetchOptions: {

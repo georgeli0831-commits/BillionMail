@@ -7,6 +7,7 @@ import (
 	docker "billionmail-core/internal/service/dockerapi"
 	"billionmail-core/internal/service/public"
 	"context"
+	"crypto/tls"
 	"fmt"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/text/gregex"
@@ -211,6 +212,9 @@ func (c *Certificate) verifyCertificate(csrPem, keyPem string) error {
 	}
 	if keyPem == "" {
 		return fmt.Errorf("private key data is empty")
+	}
+	if _, err := tls.X509KeyPair([]byte(csrPem), []byte(keyPem)); err != nil {
+		return fmt.Errorf("certificate and private key do not form a valid matching pair")
 	}
 
 	// Validate certificate
@@ -521,6 +525,7 @@ func (c *Certificate) getSSLInfoFromDatabase(domain string) (certInfo v1.CertInf
 	// Set certificate content
 	certInfo.CertPem = cert.Certificate
 	certInfo.KeyPem = cert.PrivateKey
+	certInfo.HasKey = certInfo.KeyPem != ""
 
 	return certInfo, nil
 }
@@ -545,6 +550,7 @@ func (c *Certificate) getSSLInfoFromFiles(domain string) (certInfo v1.CertInfo, 
 	if err == nil {
 		certInfo.CertPem = crtPem
 		certInfo.KeyPem, err = public.ReadFile(keyPath)
+		certInfo.HasKey = certInfo.KeyPem != ""
 		if err != nil {
 			return certInfo, err
 		}

@@ -48,7 +48,7 @@ export interface SystemInfo {
 		cert_path: string
 		key_path: string
 		certPem: string
-		privateKey: string
+		has_key: boolean
 		notAfter: string
 		notBefore: string
 		issuer: string
@@ -68,7 +68,7 @@ export interface SystemInfo {
 	api_doc_swagger: {
 		api_doc_enabled: boolean
 		api_doc_url: string
-		api_token: string
+		has_api_token: boolean
 		swagger_url: string
 	}
 	blacklist_config: {
@@ -78,6 +78,7 @@ export interface SystemInfo {
 			name: string
 			sender_email: string
 			smtp_password: string
+			has_smtp_password: boolean
 			smtp_server: string
 			smtp_port: number
 			recipient_list: string[]

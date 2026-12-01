@@ -11,7 +11,8 @@ type SSLConfig struct {
 	CertPath          string   `json:"cert_path" dc:"cert path"`
 	KeyPath           string   `json:"key_path" dc:"key path"`
 	CertData          string   `json:"certPem" dc:"cert data"`
-	KeyData           string   `json:"privateKey" dc:"key data"`
+	KeyData           string   `json:"-"`
+	HasKey            bool     `json:"has_key" dc:"whether a private key is installed"`
 	ValidUntil        string   `json:"notAfter" dc:"cert not after"`
 	ValidFrom         string   `json:"notBefore" dc:"cert not before"`
 	Issuer            string   `json:"issuer" dc:"cert issuer"`
@@ -92,7 +93,7 @@ type SystemConfig struct {
 		APIDocURL     string `json:"api_doc_url" dc:"api doc url"`
 		SwaggerURL    string `json:"swagger_url" dc:"swagger url"`
 		APIDocEnabled bool   `json:"api_doc_enabled" dc:"enable API documentation and Swagger UI"`
-		APIToken      string `json:"api_token" dc:"API access token"`
+		HasAPIToken   bool   `json:"has_api_token" dc:"whether an API credential exists"`
 	} `json:"api_doc_swagger" dc:"API doc and Swagger UI configuration"`
 
 	// blacklist config
@@ -108,12 +109,13 @@ type BlacklistConfig struct {
 }
 
 type BlacklistAlertSettings struct {
-	Name          string   `json:"name" dc:"Alarm sender's name"`
-	SenderEmail   string   `json:"sender_email" dc:"sender email" v:"required|email"`
-	SMTPPassword  string   `json:"smtp_password" dc:"SMTP password" v:"required"`
-	SMTPServer    string   `json:"smtp_server" dc:"SMTP server" v:"required"`
-	SMTPPort      int      `json:"smtp_port" dc:"SMTP port" v:"required|between:1,65535" d:"587"`
-	RecipientList []string `json:"recipient_list" dc:"recipient list" v:"required"`
+	Name            string   `json:"name" dc:"Alarm sender's name"`
+	SenderEmail     string   `json:"sender_email" dc:"sender email" v:"required|email"`
+	SMTPPassword    string   `json:"smtp_password" dc:"SMTP password" v:"required"`
+	HasSMTPPassword bool     `json:"has_smtp_password" dc:"whether an SMTP credential exists"`
+	SMTPServer      string   `json:"smtp_server" dc:"SMTP server" v:"required"`
+	SMTPPort        int      `json:"smtp_port" dc:"SMTP port" v:"required|between:1,65535" d:"587"`
+	RecipientList   []string `json:"recipient_list" dc:"recipient list" v:"required"`
 }
 
 type GetVersionReq struct {

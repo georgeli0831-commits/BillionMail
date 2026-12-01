@@ -71,7 +71,7 @@ func (c *ControllerV1) SetSystemConfig(ctx context.Context, req *v1.SetSystemCon
 		_ = public.WriteLog(ctx, public.LogParams{
 			Type: consts.LOGTYPE.Settings,
 			Log:  "Updated system configuration",
-			Data: req,
+			Data: map[string]interface{}{"updated": true},
 		})
 
 	}
