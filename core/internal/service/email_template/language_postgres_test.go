@@ -216,9 +216,16 @@ func TestLanguagePostgresClosedValidationReasonPersistsWithoutRawOutput(t *testi
 	ctx := context.Background()
 	calls := 0
 	input := languageRequest("language_reason_00001")
-	job, err := translateLanguage(ctx, db, input, func(context.Context, string, string, string, string) (string, error) {
+	job, err := translateLanguage(ctx, db, input, func(ctx context.Context, supplier, model, system, payload string) (string, error) {
 		calls++
-		return `{"translations":[{"id":"t0","text":"Bonjour 18+"}]}`, nil
+		// With literal masking, tamper with one returned opaque value rather
+		// than returning a raw number that would fail the earlier count gate.
+		raw, err := fakeLanguageModel(ctx, supplier, model, system, payload)
+		if err != nil {
+			return "", err
+		}
+		token := translationLiteralToken.FindString(raw)
+		return strings.Replace(raw, token, token[:len(token)-3]+"z__", 1), nil
 	})
 	if err != nil || job == nil || job.State != "failed" || job.ErrorCode != "invalid_translation" || job.ValidationReason != "PROTECTED_VALUE" || job.ResultTemplateID != 0 {
 		t.Fatal("closed validation reason was not returned", job, err)
