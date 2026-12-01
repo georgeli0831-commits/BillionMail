@@ -307,12 +307,12 @@ func (s *Store) Suggest(ctx context.Context, actor int64, req AIRequest) (AIResu
 			}
 			return result, err
 		}
-		suggestion, usage, callErr := s.askModel(ctx, client, model, f)
-		result.InputTokens += int64(usage.PromptTokens)
-		result.OutputTokens += int64(usage.CompletionTokens)
+		suggestion, usage, callErr := s.askModel(ctx, client, model, f, c.reserve)
+		result.InputTokens += usage.Input
+		result.OutputTokens += usage.Output
 		status := "suggested"
 		payload := map[string]interface{}{"model": model.Supplier + "/" + model.Model, "policy_version": PolicyVersion, "at": s.now(),
-			"usage": map[string]int{"input": usage.PromptTokens, "output": usage.CompletionTokens}}
+			"usage": map[string]interface{}{"input": usage.Input, "output": usage.Output, "trusted": usage.Known}}
 		if callErr != nil {
 			status, payload["error"] = "failed", callErr.Error()
 			result.Failed++
@@ -325,9 +325,10 @@ func (s *Store) Suggest(ctx context.Context, actor int64, req AIRequest) (AIResu
 		if callErr != nil {
 			failed = 1
 		}
-		if usage.PromptTokens+usage.CompletionTokens == 0 {
-			// The provider may have billed without reporting usage: keep the
-			// whole reservation as used so the budget never under-counts.
+		if !usage.Known {
+			// Missing, partial, negative, inconsistent or implausible usage: the
+			// provider may have billed anyway. Keep the whole reservation as
+			// used so the budget never under-counts or goes negative.
 			uncertainCalls, uncertainTokens = 1, c.reserve
 		}
 		if _, err := s.DB.Exec(ctx, `UPDATE okwhip_customer_audit_findings SET ai_status=?,ai_suggestion=?,updated_at=? WHERE id=? AND ai_status='running'`, status, string(raw), s.now(), f.ID); err != nil {
@@ -335,7 +336,7 @@ func (s *Store) Suggest(ctx context.Context, actor int64, req AIRequest) (AIResu
 		}
 		if _, err := s.DB.Exec(ctx, `UPDATE okwhip_customer_audit_runs SET ai_calls=ai_calls+1,ai_failures=ai_failures+?,ai_input_tokens=ai_input_tokens+?,ai_output_tokens=ai_output_tokens+?,
  ai_uncertain_calls=ai_uncertain_calls+?,ai_uncertain_tokens=ai_uncertain_tokens+?,ai_reserved_calls=GREATEST(ai_reserved_calls-1,0),ai_reserved_tokens=GREATEST(ai_reserved_tokens-?,0),updated_at=? WHERE id=?`,
-			failed, usage.PromptTokens, usage.CompletionTokens, uncertainCalls, uncertainTokens, c.reserve, s.now(), req.RunID); err != nil {
+			failed, usage.Input, usage.Output, uncertainCalls, uncertainTokens, c.reserve, s.now(), req.RunID); err != nil {
 			return result, err
 		}
 	}
@@ -349,7 +350,37 @@ func (s *Store) Suggest(ctx context.Context, actor int64, req AIRequest) (AIResu
 	return result, nil
 }
 
-func (s *Store) askModel(ctx context.Context, client *http.Client, model modelConfig, f Finding) (aiOutput, openai.Usage, error) {
+// settledUsage is what a call is charged. Known is false unless the provider
+// reported a trustworthy usage object; then Input and Output are 0 and the
+// caller keeps the full reservation as uncertain.
+type settledUsage struct {
+	Input, Output int64
+	Known         bool
+}
+
+// trustedUsage accepts usage only when prompt and completion counts are both
+// present, non-negative, not both zero, within the output cap and the call's
+// reservation, and consistent with total_tokens when that is reported.
+func trustedUsage(data []byte, reserve int64) settledUsage {
+	var body struct {
+		Usage *struct {
+			Prompt     *int64 `json:"prompt_tokens"`
+			Completion *int64 `json:"completion_tokens"`
+			Total      *int64 `json:"total_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Usage == nil || body.Usage.Prompt == nil || body.Usage.Completion == nil {
+		return settledUsage{}
+	}
+	prompt, completion := *body.Usage.Prompt, *body.Usage.Completion
+	if prompt < 0 || completion < 0 || prompt+completion == 0 || completion > aiMaxOutput || prompt+completion > reserve ||
+		body.Usage.Total != nil && *body.Usage.Total != prompt+completion {
+		return settledUsage{}
+	}
+	return settledUsage{Input: prompt, Output: completion, Known: true}
+}
+
+func (s *Store) askModel(ctx context.Context, client *http.Client, model modelConfig, f Finding, reserve int64) (aiOutput, settledUsage, error) {
 	input := aiInput(f)
 	body := map[string]interface{}{"model": model.Model, "stream": false, "response_format": map[string]string{"type": "json_object"},
 		"messages": []openai.ChatCompletionMessage{{Role: "system", Content: aiSystem}, {Role: "user", Content: string(input)}}}
@@ -368,26 +399,27 @@ func (s *Store) askModel(ctx context.Context, client *http.Client, model modelCo
 	defer cancel()
 	request, err := http.NewRequestWithContext(callCtx, http.MethodPost, model.BaseURL+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
-		return aiOutput{}, openai.Usage{}, ErrModelCall
+		return aiOutput{}, settledUsage{}, ErrModelCall
 	}
 	request.Header.Set("Authorization", "Bearer "+model.Key)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
-		return aiOutput{}, openai.Usage{}, ErrModelCall
+		return aiOutput{}, settledUsage{}, ErrModelCall
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, (256<<10)+1))
 	if err != nil || len(data) > 256<<10 || response.StatusCode != http.StatusOK {
-		return aiOutput{}, openai.Usage{}, ErrModelCall
+		return aiOutput{}, settledUsage{}, ErrModelCall
 	}
+	usage := trustedUsage(data, reserve)
 	var completion openai.ChatCompletionResponse
 	if json.Unmarshal(data, &completion) != nil {
-		return aiOutput{}, openai.Usage{}, ErrModelCall
+		return aiOutput{}, settledUsage{}, ErrModelCall
 	}
 	if len(completion.Choices) != 1 || completion.Choices[0].FinishReason != openai.FinishReasonStop || len(completion.Choices[0].Message.ToolCalls) > 0 {
-		return aiOutput{}, completion.Usage, ErrModelOutput
+		return aiOutput{}, usage, ErrModelOutput
 	}
 	out, err := validateAI(completion.Choices[0].Message.Content, f.Members)
-	return out, completion.Usage, err
+	return out, usage, err
 }
