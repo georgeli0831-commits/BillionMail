@@ -35,7 +35,9 @@ jobs:
       - name: Frontend build (normal, with admin return URL)
         working-directory: core/frontend
         run: |
-          corepack enable
+          # pnpm 9 matches lockfile v9 and runs dependency build scripts
+          # (pnpm 11 refuses them with ERR_PNPM_IGNORED_BUILDS).
+          npm install -g pnpm@9.15.9
           pnpm install --frozen-lockfile
           pnpm build
           node build-for-git.js
