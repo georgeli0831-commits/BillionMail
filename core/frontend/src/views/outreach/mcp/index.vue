@@ -17,7 +17,9 @@
 		<template v-else>
 			<n-alert type="info" class="mb-16px">
 				<p class="m-0">{{ t('outreach.mcp.help') }}</p>
-				<p class="mt-8px mb-0">{{ t('outreach.mcp.limitations') }}</p>
+				<p class="mt-8px mb-0">
+					{{ t(remotePreset ? 'outreach.mcp.remotePresetHelp' : 'outreach.mcp.limitations') }}
+				</p>
 				<p class="mt-8px mb-0">{{ t('outreach.mcp.historyOnly') }}</p>
 			</n-alert>
 			<n-alert v-if="error" type="error" class="mb-16px" role="alert">
@@ -51,7 +53,7 @@
 					</n-data-table>
 				</template>
 			</bt-table-layout>
-			<p v-if="data" class="mt-16px text-secondary break-all">
+			<p v-if="data && !remotePreset" class="mt-16px text-secondary break-all">
 				{{ t('outreach.mcp.agentAddress') }}：{{ data.agent_address }} ·
 				{{ t('outreach.mcp.configurationUnknown') }}
 			</p>
@@ -60,6 +62,7 @@
 				:can-write="canWrite"
 				:clients="clients"
 				:available-scopes="data?.available_scopes || []"
+				:profile="data?.profile"
 				@saved="loadList" />
 			<revoke-token
 				v-model:show="revokeOpen"
@@ -83,6 +86,7 @@ import {
 	tokenStatus,
 	validClientList,
 	MCP_CLIENT_IDS,
+	REMOTE_PROFILE,
 	legacySearchCollision,
 	type ClientList,
 	type TokenMetadata,
@@ -94,6 +98,7 @@ const capability = useMcpStore()
 const suppression = useSuppressionStore()
 const enabled = computed(() => capability.enabled && suppression.enabled)
 const data = ref<ClientList | null>(null)
+const remotePreset = computed(() => data.value?.profile === REMOTE_PROFILE)
 const clients = computed(() => data.value?.clients || [])
 const loading = ref(false)
 const checking = ref(false)

@@ -3,11 +3,15 @@ import { CoreClient } from './core-client.js';
 import { createProtocol } from './protocol.js';
 import { authorizationFromEnvironment } from './authorization.js';
 import { DockerCoreClient } from './docker-client.js';
+import { SSHCoreClient } from './ssh-client.js';
 
 try {
   const profile = process.env.BILLIONMAIL_OKWHIP_MCP_DOCKER_PROFILE_FILE;
-  if (profile !== undefined && process.env.BILLIONMAIL_OKWHIP_MCP_CORE_ORIGIN !== undefined) throw new Error('Conflicting local bridge sources.');
-  const core = profile === undefined ? new CoreClient(process.env.BILLIONMAIL_OKWHIP_MCP_CORE_ORIGIN) : new DockerCoreClient(profile);
+  const sshProfile = process.env.BILLIONMAIL_OKWHIP_MCP_SSH_PROFILE_FILE;
+  const origin = process.env.BILLIONMAIL_OKWHIP_MCP_CORE_ORIGIN;
+  if ([profile, sshProfile, origin].filter(value => value !== undefined).length > 1) throw new Error('Conflicting bridge sources.');
+  if (sshProfile !== undefined && (process.env.BILLIONMAIL_OKWHIP_MCP_TOKEN_FILE === undefined || process.env.BILLIONMAIL_OKWHIP_MCP_TOKEN !== undefined)) throw new Error('SSH credentials require a private token file.');
+  const core = sshProfile !== undefined ? new SSHCoreClient(sshProfile) : profile !== undefined ? new DockerCoreClient(profile) : new CoreClient(origin);
   const protocol = createProtocol(core, authorizationFromEnvironment());
   const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 4 * 1024 * 1024 + 4096 });
   let stopping = false;
