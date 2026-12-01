@@ -51,6 +51,9 @@ func Tools() []Tool {
 	}
 	if authz.CustomerAuditMCPAvailable() {
 		tools = append(tools, customerAuditTools()...)
+		if authz.CustomerAuditExecAvailable() {
+			tools = append(tools, customerAuditExecTools()...)
+		}
 	}
 	if sourcing.Enabled() {
 		tools = append(tools, sourcingTools()...)

@@ -88,6 +88,9 @@ func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Actio
 	if IsCustomerAuditAction(action) && (principal.Channel != "mcp" || !CustomerAuditMCPAvailable() || !ValidCustomerAuditProfile(principal.ClientID, principal.Scopes)) {
 		return ErrActionDenied
 	}
+	if IsCustomerAuditExecAction(action) && !CustomerAuditExecAvailable() {
+		return ErrActionDenied
+	}
 	if IsLocalSearchAction(action) && (principal.Channel != "mcp" || !LocalSearchAvailable() || !(IsSearchClient(principal.ClientID) || IsAcquisitionClient(principal.ClientID))) {
 		return ErrActionDenied
 	}

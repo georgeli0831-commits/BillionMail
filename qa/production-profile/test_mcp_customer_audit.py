@@ -31,6 +31,15 @@ class CustomerAuditOptIn(unittest.TestCase):
                 state._mcp(values)
         self.assertNotIn("BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", state.FIXED)
 
+    def test_execution_flag_needs_the_audit_contract(self):
+        remote = {"BILLIONMAIL_OKWHIP_MCP_ENABLED": "true", "BILLIONMAIL_OKWHIP_MCP_MODE": "remote-readonly", "BILLIONMAIL_OKWHIP_U1_ENABLED": "true"}
+        state._mcp({**remote, "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT": "true", "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC": "true"})
+        for values in ({**remote, "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC": "true"},
+                       {**remote, "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT": "true", "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC": "yes"}):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                state._mcp(values)
+        self.assertNotIn("BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", state.FIXED)
+
     def test_dedicated_forced_key_client_is_not_taken_from_the_request(self):
         request = json.dumps({"version": 1, "operation": "call", "authorization": "Bearer bmcp_" + "A" * 43, "tool": "customer_audit_overview", "arguments": {}}).encode()
         for client in ("codex-audit", "claude-audit"):
