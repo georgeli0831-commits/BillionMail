@@ -49,12 +49,12 @@ func TestUnknownAndInferredClassificationsStayDistinct(t *testing.T) {
 }
 func TestPromptConservativeReservationAndUTF8(t *testing.T) {
 	page := sourcingweb.Page{SourceURL: "https://example.com/", Text: strings.Repeat("企业原文", 10000)}
-	request, used, err := fitPrompt(modelConfig{MaxOutput: 2048}, "Synthetic", []sourcingweb.Page{page}, Budget{MaxTokens: 5000})
+	request, used, err := fitPrompt(modelConfig{MaxOutput: 2048}, "Synthetic", []sourcingweb.Page{page}, Budget{MaxTokens: 6000})
 	if err != nil {
 		t.Fatal("bounded prompt failed", err)
 	}
 	raw, _ := json.Marshal(request.Messages)
-	if len(raw)+request.MaxOutput+1024 > 5000 || len(used[0].Text) >= len(page.Text) {
+	if len(raw)+request.MaxOutput+1024 > 6000 || len(used[0].Text) >= len(page.Text) {
 		t.Fatal("reservation or truncation not applied")
 	}
 	if _, _, err := fitPrompt(modelConfig{MaxOutput: 1024}, "x", []sourcingweb.Page{page}, Budget{MaxTokens: 100}); err == nil {
