@@ -30,7 +30,7 @@ func (c *ControllerV1) SendMany(ctx context.Context, req *v1.SendManyReq) (*v1.S
 		res.SetError(errors.New("BM1 is disabled"))
 		return res, nil
 	}
-	if policyErr := outboundpolicy.Require(); policyErr != nil {
+	if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 		res.Code = 503
 		res.SetError(policyErr)
 		return res, nil

@@ -23,7 +23,7 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 	r := g.RequestFromCtx(ctx)
 
 	if r.Method == "POST" {
-		if policyErr := outboundpolicy.Require(); policyErr != nil {
+		if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 			r.Response.WriteStatus(503, policyErr.Error())
 			return res, nil
 		}
@@ -136,7 +136,7 @@ func (c *ControllerV1) Form(ctx context.Context, req *v1.FormReq) (res *v1.FormR
 
 // sendConfirmationEmail sends a confirmation email to the newly subscribed user
 func sendConfirmationEmail(ctx context.Context, email, name string) error {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireMessages(); err != nil {
 		return err
 	}
 

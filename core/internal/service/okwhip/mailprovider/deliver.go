@@ -159,7 +159,7 @@ func build(cfg config, m Mail) (request, error) {
 // ErrRejected (provider answered 4xx, not sent), ErrUncertain (may be sent),
 // ErrNeedsReview (unresolved and older than the provider's dedupe window).
 func Deliver(ctx context.Context, m Mail) (Result, error) {
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireHTTPS(); err != nil {
 		return Result{}, err
 	}
 	cfg, err := loadConfig()
@@ -215,7 +215,7 @@ func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key 
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Idempotency-Key", key)
 	// Last check before any byte leaves the process.
-	if err := outboundpolicy.Require(); err != nil {
+	if err := outboundpolicy.RequireHTTPS(); err != nil {
 		return Result{}, "", "", err
 	}
 	resp, err := client.Do(httpReq)

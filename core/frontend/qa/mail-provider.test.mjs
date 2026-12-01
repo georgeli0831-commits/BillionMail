@@ -48,6 +48,12 @@ test('form never prefills the key, splits domains and explains that nothing is s
 	const lines = form.providerStatus(view).join('\n')
 	assert.match(lines, /未部署/)
 	assert.match(lines, /不会真实发出/)
+	assert.doesNotMatch(lines, /会真实发出邮件$/m)
+	const live = form.providerStatus({ ...view, broker_ready: true, https_permitted: true }).join('\n')
+	assert.match(live, /旧 SMTP 出口仍关闭/)
+	assert.match(live, /当前状态：会真实发出邮件/)
+	const off = form.providerStatus({ ...view, enabled: false, ready: false, broker_ready: true, https_permitted: true }).join('\n')
+	assert.doesNotMatch(off, /当前状态：会真实发出邮件/)
 })
 
 test('HTTPS provider settings page compiles', async () => {

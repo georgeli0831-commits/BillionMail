@@ -29,6 +29,9 @@ func Start(ctx context.Context) (err error) {
 	// these legacy mail maintenance, dispatch or AUTH-probe jobs run here.
 	if !outboundpolicy.Enabled() {
 		g.Log().Info(ctx, "Mail service timers are disabled in console mode")
+		if outboundpolicy.HTTPSPermitted() {
+			startHTTPSDispatch(ctx)
+		}
 		return nil
 	}
 	g.Log().Debug(ctx, "Starting timers...")
@@ -203,4 +206,25 @@ func Start(ctx context.Context) (err error) {
 
 	g.Log().Debug(ctx, "All timers started successfully")
 	return nil
+}
+
+// startHTTPSDispatch runs only the queue workers the owner's HTTPS provider
+// needs (okwhip modification, 2026-12-01). No Postfix, Docker, relay, DNS or
+// SMTP maintenance job starts. Each tick re-checks the message gate, so with
+// the owner switch off nothing is dispatched and queued work stays pending.
+func startHTTPSDispatch(ctx context.Context) {
+	g.Log().Info(ctx, "HTTPS provider dispatch timers armed; owner switch decides each tick")
+	gtimer.Add(5*time.Second, func() {
+		if outboundpolicy.MessagesEnabled() {
+			batch_mail.ProcessEmailTasks(ctx)
+		}
+	})
+	gtimer.Add(10*time.Minute, func() {
+		batch_mail.CleanupIdleExecutors()
+	})
+	gtimer.Add(1*time.Minute, func() {
+		if outboundpolicy.MessagesEnabled() {
+			batch_mail.ProcessApiMailQueueWithLock(ctx)
+		}
+	})
 }

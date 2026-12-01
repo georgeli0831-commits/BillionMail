@@ -70,7 +70,7 @@ type WorkerPool struct {
 
 // Start the worker pool
 func (p *WorkerPool) Start(ctx context.Context) {
-	if outboundpolicy.Require() != nil {
+	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
 
@@ -99,7 +99,7 @@ func (p *WorkerPool) worker(ctx context.Context) {
 
 // Process a single email
 func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
-	if outboundpolicy.Require() != nil {
+	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
 
@@ -175,7 +175,7 @@ func (p *WorkerPool) processMail(ctx context.Context, log ApiMailLog) {
 
 // Queue processing with distributed lock
 func ProcessApiMailQueueWithLock(ctx context.Context) {
-	if outboundpolicy.Require() != nil {
+	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
 
@@ -224,7 +224,7 @@ func ProcessApiMailQueueWithLock(ctx context.Context) {
 
 // Batch process emails
 func ProcessApiMailQueue(ctx context.Context) {
-	if outboundpolicy.Require() != nil {
+	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
 

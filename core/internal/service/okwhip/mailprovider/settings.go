@@ -1,8 +1,9 @@
 // Package mailprovider sends the console's outbound mail through one HTTPS
 // email API (Resend) instead of SMTP. Nothing changes until the owner saves an
 // API key and allowed sender domains and switches it on. While it is on, mail
-// never falls back to SMTP. Real delivery additionally stays behind the
-// process-wide BILLIONMAIL_MAIL_DELIVERY_ENABLED gate and the HTTPS broker.
+// never falls back to SMTP. Real delivery additionally needs the deployment
+// ceiling BILLIONMAIL_MAIL_HTTPS_PERMITTED=true (or the legacy delivery flag)
+// and the HTTPS broker. The legacy SMTP flag stays false in production.
 // Bounce/complaint webhooks are not implemented. Okwhip modification, 2026-12-01.
 package mailprovider
 
@@ -70,9 +71,11 @@ type SettingsView struct {
 	// Ready: the saved configuration is complete and switched on.
 	Ready bool `json:"ready"`
 	// BrokerReady and DeliveryEnabled are deployment facts the UI only shows.
-	BrokerReady     bool  `json:"broker_ready"`
-	DeliveryEnabled bool  `json:"delivery_enabled"`
-	UpdatedAt       int64 `json:"updated_at"`
+	BrokerReady     bool `json:"broker_ready"`
+	DeliveryEnabled bool `json:"delivery_enabled"`
+	// HTTPSPermitted is the deployment ceiling for this provider only.
+	HTTPSPermitted bool  `json:"https_permitted"`
+	UpdatedAt      int64 `json:"updated_at"`
 }
 
 func readSaved() (saved, error) {
@@ -220,7 +223,7 @@ func viewOf(value saved) SettingsView {
 	}
 	_, cfgErr := loadConfig()
 	return SettingsView{Enabled: value.Enabled, Provider: Provider, Endpoint: Endpoint, HasKey: value.APIKey != "", Domains: domains,
-		Ready: cfgErr == nil, BrokerReady: brokerhttp.Enabled(), DeliveryEnabled: outboundpolicy.Enabled(), UpdatedAt: value.UpdatedAt}
+		Ready: cfgErr == nil, BrokerReady: brokerhttp.Enabled(), DeliveryEnabled: outboundpolicy.Enabled(), HTTPSPermitted: outboundpolicy.HTTPSPermitted(), UpdatedAt: value.UpdatedAt}
 }
 
 // Active reports whether the owner switched HTTPS sending on. While true the
@@ -233,6 +236,17 @@ func Active() bool {
 	// An unreadable settings file also fails closed (no SMTP fallback).
 	return err != nil || value.Enabled
 }
+
+// ownerOn is the strict owner switch used by the message-level gate: an
+// unreadable file counts as off there, so queued work stays pending.
+func ownerOn() bool {
+	settingsMu.Lock()
+	value, err := readSaved()
+	settingsMu.Unlock()
+	return err == nil && value.Enabled
+}
+
+func init() { outboundpolicy.SetHTTPSRoute(ownerOn) }
 
 type config struct {
 	APIKey  string

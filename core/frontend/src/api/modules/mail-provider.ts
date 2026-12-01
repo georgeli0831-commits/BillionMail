@@ -11,6 +11,8 @@ export interface MailProviderSettings {
 	ready: boolean
 	broker_ready: boolean
 	delivery_enabled: boolean
+	/** Deployment ceiling for this HTTPS provider only (SMTP stays off). */
+	https_permitted?: boolean
 	updated_at: number
 }
 

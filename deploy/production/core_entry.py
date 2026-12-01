@@ -12,6 +12,7 @@ from attest import guard, private  # noqa: E402
 
 FIXED = {
     "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false",
+    "BILLIONMAIL_MAIL_HTTPS_PERMITTED": "true",
     "BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED": "true",
     "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "/run/secrets/ai-broker-token",
     "BILLIONMAIL_AI_MASTER_KEY_FILE": "/run/secrets/ai-master-key",

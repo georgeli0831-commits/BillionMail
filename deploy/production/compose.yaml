@@ -99,6 +99,7 @@ services:
     env_file: ["${RUNTIME_ENV:?private runtime env required}"]
     environment:
       BILLIONMAIL_MAIL_DELIVERY_ENABLED: "false"
+      BILLIONMAIL_MAIL_HTTPS_PERMITTED: "true"
       BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED: "true"
       BILLIONMAIL_OKWHIP_DEPLOY_PROFILE: production-v1
       BILLIONMAIL_OKWHIP_BM4_ENABLED: "true"
