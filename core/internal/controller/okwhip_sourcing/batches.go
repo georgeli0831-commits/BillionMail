@@ -29,3 +29,18 @@ func (c *ControllerV1) BatchMailReviewList(ctx context.Context, req *v1.BatchMai
 func (c *ControllerV1) BatchMailReviewGet(ctx context.Context, req *v1.BatchMailReviewGetReq) (*v1.Response, error) {
 	return invoke(ctx, authz.SourcingBatchMailReviewGet)
 }
+func (c *ControllerV1) BatchMailConsentGet(ctx context.Context, req *v1.BatchMailConsentGetReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailConsentGet)
+}
+func (c *ControllerV1) BatchMailConsentRecord(ctx context.Context, req *v1.BatchMailConsentRecordReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailConsentRecord)
+}
+func (c *ControllerV1) BatchMailConsentRevoke(ctx context.Context, req *v1.BatchMailConsentRevokeReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailConsentRevoke)
+}
+func (c *ControllerV1) BatchMailCampaignPreview(ctx context.Context, req *v1.BatchMailCampaignPreviewReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailCampaignPreview)
+}
+func (c *ControllerV1) BatchMailCampaignQueue(ctx context.Context, req *v1.BatchMailCampaignQueueReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailCampaignQueue)
+}

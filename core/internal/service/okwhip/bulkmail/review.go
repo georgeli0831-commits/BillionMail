@@ -37,7 +37,8 @@ type ReviewSummary struct {
 
 type Review struct {
 	ReviewSummary
-	Snapshot PreviewResult `json:"snapshot"`
+	Snapshot PreviewResult   `json:"snapshot"`
+	Campaign *CampaignResult `json:"campaign,omitempty"`
 }
 
 type ReviewPage struct {
@@ -138,7 +139,18 @@ func GetReview(ctx context.Context, db gdb.DB, id int64) (Review, error) {
 	if err != nil {
 		return Review{}, err
 	}
-	return reviewFromRow(row)
+	review, err := reviewFromRow(row)
+	if err != nil {
+		return Review{}, err
+	}
+	queued, err := db.GetOne(ctx, "SELECT task_id,recipient_count FROM okwhip_bulk_campaigns WHERE review_id=?", id)
+	if err != nil {
+		return Review{}, err
+	}
+	if !queued.IsEmpty() {
+		review.Campaign = &CampaignResult{TaskID: queued["task_id"].Int64(), RecipientCount: queued["recipient_count"].Int()}
+	}
+	return review, nil
 }
 
 func replayReview(row gdb.Record, fingerprint string) (Review, error) {

@@ -12,6 +12,7 @@
 		</n-flex>
 		<n-alert v-if="error" class="mt-12px" type="error" role="alert">{{ error }}</n-alert>
 		<n-alert v-if="listError" class="mt-12px" type="error" role="alert">{{ listError }}</n-alert>
+		<n-alert v-if="consentNotice" class="mt-12px" type="info">{{ consentNotice }}</n-alert>
 		<n-flex v-if="reviews?.length" class="mt-12px" align="center">
 			<n-select
 				v-model:value="selectedReviewId"
@@ -27,7 +28,7 @@
 		<p v-else-if="reviews" class="text-secondary mt-12px">本批次暂无已提交的审核名单。</p>
 		<template v-if="rows">
 			<n-alert v-if="activeReview" class="mt-12px" type="info">
-				名单 #{{ activeReview.id }} · 待审核 ·
+				名单 #{{ activeReview.id }} · {{ activeReview.campaign ? '已提交营销任务' : '待审核' }} ·
 				{{ formatDate(activeReview.created_at) }}（新加坡时间）。此处显示提交时的记录。
 			</n-alert>
 			<p class="text-secondary mt-12px mb-8px">
@@ -50,16 +51,33 @@
 				:columns="columns"
 				:data="visibleRows"
 				:row-key="row => row.key"
-				:scroll-x="690"
+				:scroll-x="790"
 				:max-height="360"
 				size="small" />
+			<bulk-mail-campaign
+				v-if="
+					activeReview && (activeReview.campaign || rows.some(row => row.status === 'eligible'))
+				"
+				:key="activeReview.id"
+				:review-id="activeReview.id"
+				:disabled="disabled || busy"
+				:existing-receipt="activeReview.campaign"
+				@busy="setCampaignBusy"
+				@queued="setQueuedCampaign" />
+			<p v-else-if="activeReview" class="mt-12px">这份名单目前没有符合发送条件的邮箱。</p>
 		</template>
+		<bulk-mail-consent
+			v-if="consentEmail"
+			:key="consentEmail"
+			:email="consentEmail"
+			@close="consentEmail = ''"
+			@changed="consentChanged" />
 	</section>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import type { DataTableColumns } from 'naive-ui'
+import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
+import { NButton, type DataTableColumns } from 'naive-ui'
 import type { BatchCompany } from '@/types/customer-batches'
 import {
 	MAX_MAIL_PREVIEW_COMPANIES,
@@ -68,10 +86,13 @@ import {
 	previewBulkMail,
 	submitBulkMailReview,
 	type BulkMailPreviewRow,
+	type BulkMailCampaignReceipt,
 	type BulkMailReview,
 	type BulkMailReviewSummary,
 } from '@/api/modules/bulk-mail-preview'
 import { writeIntent, type Intent } from './state'
+import BulkMailCampaign from './BulkMailCampaign.vue'
+import BulkMailConsent from './BulkMailConsent.vue'
 
 const props = defineProps<{
 	batchId: number
@@ -95,6 +116,7 @@ const reasons: Record<string, string> = {
 	company_excluded: '公司已排除',
 	archived_duplicate: '关联资料已归档为重复项',
 	contact_opted_out: '原联系人已停用或退订',
+	email_opt_in_revoked: '收件人已撤回营销邮件订阅许可',
 	positive_send_evidence: '后台有发送成功证据',
 	pending_or_unknown_send: '存在待发或结果未确认的记录',
 	missing_email_opt_in: '缺少邮箱订阅同意记录',
@@ -115,11 +137,14 @@ const singaporeTime = new Intl.DateTimeFormat('zh-CN', {
 	hourCycle: 'h23',
 })
 const busy = ref(false)
+const campaignBusy = ref(false)
+const consentEmail = ref('')
+const consentNotice = ref('')
 const error = ref('')
 const listBusy = ref(false)
 const listError = ref('')
 const reviews = ref<BulkMailReviewSummary[] | null>(null)
-const activeReview = ref<BulkMailReviewSummary | null>(null)
+const activeReview = ref<BulkMailReview | null>(null)
 const selectedReviewId = ref<number | null>(null)
 const reviewSelection = ref<number[] | null>(null)
 type PreviewTableRow = BulkMailPreviewRow & { key: number }
@@ -150,6 +175,7 @@ const statusOptions = computed(() => {
 const canPreview = computed(
 	() =>
 		!busy.value &&
+		!campaignBusy.value &&
 		props.batchId > 0 &&
 		props.companyIds.length > 0 &&
 		props.companyIds.length <= MAX_MAIL_PREVIEW_COMPANIES
@@ -183,6 +209,25 @@ const columns: DataTableColumns<PreviewTableRow> = [
 			return [formatDate(row.last_sent_at), source].filter(Boolean).join(' · ') || '—'
 		},
 	},
+	{
+		title: '订阅许可',
+		key: 'permission',
+		width: 100,
+		render: row =>
+			row.email && statusOf(row) !== 'invalid'
+				? h(
+						NButton,
+						{
+							size: 'tiny',
+							disabled: props.disabled || busy.value || campaignBusy.value,
+							onClick: () => {
+								consentEmail.value = row.email
+							},
+						},
+						{ default: () => '查看 / 记录' }
+					)
+				: '—',
+	},
 ]
 
 function lookup(values: Record<string, string>, key?: string) {
@@ -203,15 +248,31 @@ let listRequestId = 0
 let submitIntent: Intent | null = null
 function setBusy(value: boolean) {
 	busy.value = value
-	emit('busy', value)
+	emit('busy', value || campaignBusy.value)
+}
+
+function setCampaignBusy(value: boolean) {
+	campaignBusy.value = value
+	emit('busy', value || busy.value)
+}
+
+function setQueuedCampaign(receipt: BulkMailCampaignReceipt) {
+	if (activeReview.value) activeReview.value.campaign = receipt
 }
 
 function resetResult() {
 	rows.value = null
 	error.value = ''
+	consentEmail.value = ''
+	consentNotice.value = ''
 	activeReview.value = null
 	reviewSelection.value = null
 	filter.value = 'all'
+}
+
+function consentChanged() {
+	resetResult()
+	consentNotice.value = '订阅许可已更新。请重新预检名单，使用最新状态。'
 }
 
 watch(
@@ -315,7 +376,7 @@ function showSavedReview(record: BulkMailReview) {
 }
 
 async function openReview() {
-	if (props.disabled || busy.value || !selectedReviewId.value) return
+	if (props.disabled || busy.value || campaignBusy.value || !selectedReviewId.value) return
 	const id = selectedReviewId.value
 	const ticket = ++requestId
 	setBusy(true)

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,11 +47,12 @@ var (
 const maxDomains = 10
 
 type saved struct {
-	Enabled   bool     `json:"enabled"`
-	Provider  string   `json:"provider"`
-	APIKey    string   `json:"encrypted_api_key"`
-	Domains   []string `json:"domains"`
-	UpdatedAt int64    `json:"updated_at"`
+	Enabled          bool             `json:"enabled"`
+	Provider         string           `json:"provider"`
+	APIKey           string           `json:"encrypted_api_key"`
+	Domains          []string         `json:"domains"`
+	SenderIdentities []SenderIdentity `json:"sender_identities,omitempty"`
+	UpdatedAt        int64            `json:"updated_at"`
 }
 
 // SettingsInput is what the owner submits. An empty key keeps the stored key.
@@ -59,15 +61,18 @@ type SettingsInput struct {
 	APIKey      string
 	ClearAPIKey bool
 	Domains     []string
+	// A nil list keeps existing identities whose domains are still allowed.
+	SenderIdentities []SenderIdentity
 }
 
 // SettingsView never contains the API key.
 type SettingsView struct {
-	Enabled  bool     `json:"enabled"`
-	Provider string   `json:"provider"`
-	Endpoint string   `json:"endpoint"`
-	HasKey   bool     `json:"has_api_key"`
-	Domains  []string `json:"domains"`
+	Enabled          bool             `json:"enabled"`
+	Provider         string           `json:"provider"`
+	Endpoint         string           `json:"endpoint"`
+	HasKey           bool             `json:"has_api_key"`
+	Domains          []string         `json:"domains"`
+	SenderIdentities []SenderIdentity `json:"sender_identities"`
 	// Ready: the saved configuration is complete and switched on.
 	Ready bool `json:"ready"`
 	// BrokerReady and DeliveryEnabled are deployment facts the UI only shows.
@@ -183,6 +188,16 @@ func saveSettings(input SettingsInput) (saved, error) {
 	if err != nil {
 		return saved{}, err
 	}
+	if input.SenderIdentities != nil {
+		value.SenderIdentities, err = normalizeSenderIdentities(input.SenderIdentities, domains)
+		if err != nil {
+			return saved{}, err
+		}
+	} else {
+		value.SenderIdentities = slices.DeleteFunc(value.SenderIdentities, func(sender SenderIdentity) bool {
+			return !slices.Contains(domains, domainOf(sender.Email))
+		})
+	}
 	key := strings.TrimSpace(input.APIKey)
 	if key != "" && !keyPattern.MatchString(key) {
 		return saved{}, errors.New("API Key 格式无效（Resend 的 Key 以 re_ 开头）")
@@ -221,9 +236,13 @@ func viewOf(value saved) SettingsView {
 	if domains == nil {
 		domains = []string{}
 	}
-	_, cfgErr := loadConfig()
+	senders := value.SenderIdentities
+	if senders == nil {
+		senders = []SenderIdentity{}
+	}
+	_, cfgErr := configFromSaved(value)
 	return SettingsView{Enabled: value.Enabled, Provider: Provider, Endpoint: Endpoint, HasKey: value.APIKey != "", Domains: domains,
-		Ready: cfgErr == nil, BrokerReady: brokerhttp.Enabled(), DeliveryEnabled: outboundpolicy.Enabled(), HTTPSPermitted: outboundpolicy.HTTPSPermitted(), UpdatedAt: value.UpdatedAt}
+		SenderIdentities: senders, Ready: cfgErr == nil, BrokerReady: brokerhttp.Enabled(), DeliveryEnabled: outboundpolicy.Enabled(), HTTPSPermitted: outboundpolicy.HTTPSPermitted(), UpdatedAt: value.UpdatedAt}
 }
 
 // Active reports whether the owner switched HTTPS sending on. While true the
@@ -257,7 +276,14 @@ func loadConfig() (config, error) {
 	settingsMu.Lock()
 	value, err := readSaved()
 	settingsMu.Unlock()
-	if err != nil || !value.Enabled || value.APIKey == "" || len(value.Domains) == 0 {
+	if err != nil {
+		return config{}, ErrDisabled
+	}
+	return configFromSaved(value)
+}
+
+func configFromSaved(value saved) (config, error) {
+	if !value.Enabled || value.APIKey == "" || len(value.Domains) == 0 {
 		return config{}, ErrDisabled
 	}
 	key, err := askai.DecryptLocalSecret(value.APIKey)

@@ -3,6 +3,7 @@ package batch_mail
 import (
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/bulkmail"
 	"billionmail-core/internal/service/public"
 	"context"
 
@@ -17,13 +18,14 @@ func (c *ControllerV1) UpdateTaskInfo(ctx context.Context, req *v1.UpdateTaskInf
 	res = &v1.UpdateTaskInfoRes{}
 
 	var task struct {
-		Id          int `json:"id"`
-		TaskProcess int `json:"task_process"`
-		Pause       int `json:"pause"`
+		Id          int    `json:"id"`
+		TaskProcess int    `json:"task_process"`
+		Pause       int    `json:"pause"`
+		TaskName    string `json:"task_name"`
 	}
 
 	err = g.DB().Model("email_tasks").
-		Fields("id, task_process, pause").
+		Fields("id, task_process, pause, task_name").
 		Where("id", req.TaskId).
 		Scan(&task)
 
@@ -34,6 +36,10 @@ func (c *ControllerV1) UpdateTaskInfo(ctx context.Context, req *v1.UpdateTaskInf
 
 	if task.Id == 0 {
 		res.SetError(gerror.New(public.LangCtx(ctx, "The task does not exist.")))
+		return
+	}
+	if bulkmail.ManagedTask(task.TaskName) {
+		res.SetError(gerror.New("已确认的客户群发任务使用固定名单和内容，可暂停或恢复"))
 		return
 	}
 

@@ -4,6 +4,8 @@ import (
 	"billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/bulkmail"
+	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"context"
@@ -55,6 +57,21 @@ func (c *ControllerV1) ResumeTask(ctx context.Context, req *v1.ResumeTaskReq) (r
 	if taskInfo.Pause == 0 {
 		res.SetSuccess(public.LangCtx(ctx, "Task is already running"))
 		return
+	}
+
+	if bulkmail.ManagedTask(taskInfo.TaskName) {
+		if err := batch_mail.ResumeManagedHTTPSCampaign(ctx, req.TaskId); err != nil {
+			if mailprovider.IsLimit(err) {
+				res.Code = 429
+				res.SetError(err)
+			} else {
+				res.Code = 503
+				res.SetError(gerror.New("暂时无法恢复群发，请刷新任务状态后重试"))
+			}
+			return res, nil
+		}
+		res.SetSuccess("群发任务已恢复，等待发送队列")
+		return res, nil
 	}
 
 	// get task executor

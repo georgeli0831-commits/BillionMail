@@ -20,10 +20,15 @@ func TestBulkMailReviewRoutesRemainUIOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for operation, action := range map[string]authz.Action{
-		"mail_preview":       authz.SourcingBatchMailPreview,
-		"mail_review_submit": authz.SourcingBatchMailReviewSubmit,
-		"mail_review_list":   authz.SourcingBatchMailReviewList,
-		"mail_review_get":    authz.SourcingBatchMailReviewGet,
+		"mail_preview":          authz.SourcingBatchMailPreview,
+		"mail_review_submit":    authz.SourcingBatchMailReviewSubmit,
+		"mail_review_list":      authz.SourcingBatchMailReviewList,
+		"mail_review_get":       authz.SourcingBatchMailReviewGet,
+		"mail_consent_get":      authz.SourcingBatchMailConsentGet,
+		"mail_consent_record":   authz.SourcingBatchMailConsentRecord,
+		"mail_consent_revoke":   authz.SourcingBatchMailConsentRevoke,
+		"mail_campaign_preview": authz.SourcingBatchMailCampaignPreview,
+		"mail_campaign_queue":   authz.SourcingBatchMailCampaignQueue,
 	} {
 		path := "/api/okwhip/v1/sourcing/batches/" + operation
 		if off.Contains("POST", path) || !on.Contains("POST", path) || on.Contains("GET", path) ||

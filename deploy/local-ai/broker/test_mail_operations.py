@@ -1,8 +1,9 @@
+import io
 import json
 import unittest
 from urllib.parse import urlsplit
 
-from mail_operations import validate_mail
+from mail_operations import limit_response, validate_mail
 
 KEY = 'Bearer re_' + 'A' * 24
 GOOD = {'from': 'Sales <sales@example.com>', 'to': ['buyer@example.org'], 'subject': 'Hello', 'html': '<p>Hi</p>',
@@ -20,6 +21,20 @@ def call(url='https://api.resend.com/emails', method='POST', headers=None, body=
 
 
 class MailOperationTest(unittest.TestCase):
+    def test_rate_limit_response_only_returns_allowed_metadata(self):
+        class ProviderResponse(io.BytesIO):
+            def getheader(self, key, default):
+                return {'Retry-After': '120', 'Ratelimit-Reset': '0\r\nX-Injected: x'}.get(key, default)
+
+        result = limit_response(ProviderResponse(
+            b'{"name":"monthly_quota_exceeded","message":"sensitive value from provider"}'
+        ))
+        self.assertEqual(result, ('monthly_quota_exceeded', [('Retry-After', '120')]))
+        for raw in (b'{"name":"concurrent_idempotent_requests"}',
+                    b'{"name":"rate_limit_exceeded","name":"daily_quota_exceeded"}',
+                    b'{"name":[]}', b'invalid', b'x' * 4097):
+            self.assertEqual(limit_response(ProviderResponse(raw)), ('', ()))
+
     def test_exact_send_is_allowed(self):
         call()
         call(body={'from': 'sales@example.com', 'to': ['a@example.org'], 'subject': 's', 'text': 'plain'})

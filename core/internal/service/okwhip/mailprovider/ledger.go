@@ -41,7 +41,7 @@ func SchemaStatements() []string {
  idempotency_key VARCHAR(64) NOT NULL DEFAULT '', payload BYTEA, payload_hash CHAR(64) NOT NULL DEFAULT '',
  state VARCHAR(16) NOT NULL, provider_id VARCHAR(200) NOT NULL DEFAULT '', error_code VARCHAR(32) NOT NULL DEFAULT '',
  first_attempt_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
- CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`}
+ CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`, campaignLimitSchema}
 }
 
 // ValidDispatchKey reports whether key can identify one ledger row.
@@ -135,9 +135,28 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 			if !sameIdentity(cfg, p.payload, currentReq) {
 				return ErrIdentityDrift
 			}
-			return nil
+			// A second call might already be in flight. From now on, a later
+			// refusal must never prove that this entire attempt was unsent.
+			_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET error_code='replay_started' WHERE dispatch_key=? AND state='sending'`, key)
+			return err
 		default: // reserved, or rejected (definitely not sent): a fresh attempt
 			attempt := row["attempt"].Int() + 1
+			if state == "rejected" && knownLimit(row["error_code"].String()) {
+				payload = row["payload"].Bytes()
+				if !sameIdentity(cfg, payload, currentReq) {
+					return ErrIdentityDrift
+				}
+				if current-row["first_attempt_at"].Int64() < int64(replayWindow.Seconds()) {
+					p.payload, p.key, p.attempt = payload, row["idempotency_key"].String(), row["attempt"].Int()
+					if p.key == "" {
+						return ErrStorage
+					}
+					_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET state='sending',error_code='',updated_at=? WHERE dispatch_key=?`, current, key)
+					return err
+				}
+				// This attempt was definitively refused. A newer key is safe
+				// past the provider's window, using the same frozen bytes.
+			}
 			sum := sha256.Sum256(payload)
 			p.payload, p.key, p.attempt = payload, idempotencyFor(key, attempt), attempt
 			_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET state='sending',attempt=?,idempotency_key=?,payload=?,payload_hash=?,provider_id='',error_code='',first_attempt_at=?,updated_at=? WHERE dispatch_key=?`,
@@ -168,6 +187,9 @@ func finish(db gdb.DB, key string, attempt int, idempotencyKey, outcome, provide
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	allowed := "state='sending'"
+	if outcome == "rejected" {
+		allowed += " AND error_code<>'replay_started'"
+	}
 	if outcome == "accepted" {
 		// Explicit acceptance of this exact attempt/key outranks an earlier
 		// rejection or unknown from a concurrent call; accepted stays terminal.

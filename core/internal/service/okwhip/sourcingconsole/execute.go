@@ -174,7 +174,13 @@ func ReadOnly(action authz.Action) bool {
 		return action != authz.SourcingSearchStart && action != authz.SourcingSearchDiscover
 	}
 	if authz.IsSourcingMailAction(action) {
-		return action != authz.SourcingBatchMailReviewSubmit
+		switch action {
+		case authz.SourcingBatchMailReviewSubmit, authz.SourcingBatchMailConsentRecord,
+			authz.SourcingBatchMailConsentRevoke, authz.SourcingBatchMailCampaignQueue:
+			return false
+		default:
+			return true
+		}
 	}
 	return action == authz.SourcingLabelsList || action == authz.SourcingBatchCompanies || action == authz.SourcingBatchesList || action == authz.SourcingStrategiesList || action == authz.SourcingStrategiesGet || action == authz.SourcingCompaniesList || action == authz.SourcingCompaniesGet || action == authz.SourcingImportPreview
 }

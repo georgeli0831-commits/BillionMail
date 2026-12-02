@@ -2,10 +2,13 @@ package batch_mail
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"sync/atomic"
 
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/public"
 	"billionmail-core/internal/service/warmup"
@@ -18,9 +21,16 @@ func (e *TaskExecutor) processRecipientBatchU1(ctx context.Context, task *entity
 	done := make(chan error, 1)
 	go func() { done <- e.processSendResults(context.WithoutCancel(ctx), results) }()
 	var workers sync.WaitGroup
+	var throttled atomic.Bool
 	var stopped error
 	unstarted := make([]int, 0)
 	for index, recipient := range recipients {
+		if throttled.Load() {
+			for _, r := range recipients[index:] {
+				unstarted = append(unstarted, r.Id)
+			}
+			break
+		}
 		if ctx.Err() != nil {
 			stopped = &suppression.LookupError{Err: ctx.Err()}
 			for _, r := range recipients[index:] {
@@ -62,7 +72,9 @@ func (e *TaskExecutor) processRecipientBatchU1(ctx context.Context, task *entity
 			defer e.wg.Done()
 			personalized, _ := e.personalizeEmail(ctx, content, task, recipient)
 			result := e.sendEmail(ctx, task, recipient, personalized)
-			if !policySendError(result.Error) && !suppression.IsRecipientError(result.Error) {
+			if mailprovider.IsLimit(result.Error) {
+				throttled.Store(true)
+			} else if !policySendError(result.Error) && !suppression.IsRecipientError(result.Error) {
 				e.rateController.RecordSend()
 				if result.Success {
 					e.sentCount.Add(1)
@@ -82,6 +94,9 @@ func (e *TaskExecutor) processRecipientBatchU1(ctx context.Context, task *entity
 	close(results)
 	resultErr := <-done
 	if err := retryFetched(ctx, unstarted); err != nil {
+		if mailprovider.IsLimit(resultErr) {
+			return errors.Join(resultErr, err)
+		}
 		return &suppression.LookupError{Err: err}
 	}
 	if stopped != nil {

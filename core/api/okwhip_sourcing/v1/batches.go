@@ -25,3 +25,18 @@ type BatchMailReviewListReq struct {
 type BatchMailReviewGetReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_review_get" method:"post" tags:"客户开发" summary:"读取已提交的群发名单快照"`
 }
+type BatchMailConsentGetReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_consent_get" method:"post" tags:"客户开发" summary:"读取邮件订阅许可"`
+}
+type BatchMailConsentRecordReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_consent_record" method:"post" tags:"客户开发" summary:"登记明确邮件订阅许可"`
+}
+type BatchMailConsentRevokeReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_consent_revoke" method:"post" tags:"客户开发" summary:"登记邮件订阅许可撤回"`
+}
+type BatchMailCampaignPreviewReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_campaign_preview" method:"post" tags:"客户开发" summary:"核对群发确认内容"`
+}
+type BatchMailCampaignQueueReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_campaign_queue" method:"post" tags:"客户开发" summary:"确认群发并入队"`
+}

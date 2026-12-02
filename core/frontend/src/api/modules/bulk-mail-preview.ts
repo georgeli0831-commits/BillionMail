@@ -1,4 +1,5 @@
 import { instance } from '@/api'
+import type { MailSenderIdentity } from './mail-provider'
 
 export const MAX_MAIL_PREVIEW_COMPANIES = 50
 
@@ -27,6 +28,7 @@ export interface BulkMailReviewSummary {
 
 export interface BulkMailReview extends BulkMailReviewSummary {
 	snapshot: BulkMailPreviewResult
+	campaign?: BulkMailCampaignReceipt
 }
 
 interface BulkMailReviewList {
@@ -59,3 +61,65 @@ export const listBulkMailReviews = (batchId: number) =>
 
 export const getBulkMailReview = (id: number) =>
 	instance.post<BulkMailReview, BulkMailReview>(`${base}/mail_review_get`, { id })
+
+export interface BulkMailCampaignInput {
+	review_id: number
+	template_id: number
+	subject: string
+	sender: string
+	postal_address: string
+}
+
+export interface BulkMailCampaignPreview {
+	review_id: number
+	template_name: string
+	sender: MailSenderIdentity
+	subject: string
+	postal_address: string
+	recipients: string[]
+	fingerprint: string
+}
+
+export interface BulkMailCampaignReceipt {
+	task_id: number
+	recipient_count: number
+}
+
+export const previewBulkMailCampaign = (input: BulkMailCampaignInput) =>
+	instance.post<BulkMailCampaignPreview, BulkMailCampaignPreview>(
+		`${base}/mail_campaign_preview`,
+		input
+	)
+
+export const queueBulkMailCampaign = (input: BulkMailCampaignInput, fingerprint: string) =>
+	instance.post<BulkMailCampaignReceipt, BulkMailCampaignReceipt>(`${base}/mail_campaign_queue`, {
+		...input,
+		fingerprint,
+		confirmed: true,
+	})
+
+export type BulkMailConsentSource = 'confirmed_form' | 'recipient_reply' | 'signed_agreement'
+
+export interface BulkMailConsent {
+	email: string
+	state: 'none' | 'granted' | 'revoked'
+	source?: BulkMailConsentSource | 'recipient_withdrawal' | 'system_unsubscribe'
+	reference?: string
+	occurred_at?: number
+}
+
+interface BulkMailConsentEvidence {
+	email: string
+	reference: string
+	occurred_at: number
+}
+
+export const getBulkMailConsent = (email: string) =>
+	instance.post<BulkMailConsent, BulkMailConsent>(`${base}/mail_consent_get`, { email })
+
+export const recordBulkMailConsent = (
+	input: BulkMailConsentEvidence & { source: BulkMailConsentSource; explicit: true }
+) => instance.post<BulkMailConsent, BulkMailConsent>(`${base}/mail_consent_record`, input)
+
+export const revokeBulkMailConsent = (input: BulkMailConsentEvidence) =>
+	instance.post<BulkMailConsent, BulkMailConsent>(`${base}/mail_consent_revoke`, input)

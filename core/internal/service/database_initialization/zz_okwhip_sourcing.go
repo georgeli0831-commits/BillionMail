@@ -28,7 +28,10 @@ func initializeU3(ctx context.Context, db gdb.DB) error {
 		return errors.New("missing U3 database")
 	}
 	return db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		for _, statement := range append(sourcing.SchemaStatements(), bulkmail.SchemaStatements()...) {
+		statements := append(sourcing.SchemaStatements(), bulkmail.SchemaStatements()...)
+		statements = append(statements, bulkmail.ConsentSchemaStatements()...)
+		statements = append(statements, bulkmail.CampaignSchemaStatements()...)
+		for _, statement := range statements {
 			if _, err := tx.Exec(statement); err != nil {
 				return err
 			}

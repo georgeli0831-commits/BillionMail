@@ -22,10 +22,12 @@ import (
 type providerBindingProbe struct {
 	controller ControllerV1
 	calls      atomic.Int32
+	senders    atomic.Pointer[[]mailprovider.SenderIdentity]
 }
 
 func (p *providerBindingProbe) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq) (*v1.SettingsRes, error) {
 	p.calls.Add(1)
+	p.senders.Store(&req.SenderIdentities)
 	return p.controller.SettingsSave(ctx, req)
 }
 
@@ -54,9 +56,13 @@ func TestProviderHTTPBindsDomainArrayBeforeOwnerGuard(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = server.Shutdown() })
 	client := http.Client{Timeout: 3 * time.Second}
-	post := func(domains any, password string) (message string, success bool) {
+	post := func(domains any, password string, senders ...any) (message string, success bool) {
 		t.Helper()
-		body, _ := json.Marshal(map[string]any{"enabled": false, "api_key": "", "clear_api_key": false, "domains": domains, "password": password})
+		payload := map[string]any{"enabled": false, "api_key": "", "clear_api_key": false, "domains": domains, "password": password}
+		if len(senders) > 0 {
+			payload["sender_identities"] = senders[0]
+		}
+		body, _ := json.Marshal(payload)
 		response, err := client.Post(fmt.Sprintf("http://127.0.0.1:%d/api/okwhip/mail/provider/settings/save", server.GetListenedPort()), "application/json", strings.NewReader(string(body)))
 		if err != nil {
 			t.Fatal(err)
@@ -86,6 +92,24 @@ func TestProviderHTTPBindsDomainArrayBeforeOwnerGuard(t *testing.T) {
 			t.Fatalf("valid %d-item domain array did not reach the existing owner guard: message=%q calls=%d", count, message, probe.calls.Load()-before)
 		}
 	}
+	if bound := probe.senders.Load(); bound == nil || *bound != nil {
+		t.Fatal("legacy payload with no sender field must preserve identities")
+	}
+	message, success := post([]string{"example.invalid"}, "synthetic-current-password", []map[string]any{
+		{"email": "sales@example.invalid", "display_name": "Synthetic wholesale", "reply_to": "sales@example.invalid", "reply_confirmed": true},
+	})
+	if bound := probe.senders.Load(); success || message != errAdmin.Error() || bound == nil || len(*bound) != 1 ||
+		(*bound)[0] != (mailprovider.SenderIdentity{Email: "sales@example.invalid", DisplayName: "Synthetic wholesale", ReplyTo: "sales@example.invalid", ReplyConfirmed: true}) {
+		t.Fatal("sender JSON fields did not bind before the owner guard")
+	}
+	message, success = post([]string{"example.invalid"}, "synthetic-current-password", []map[string]any{})
+	if bound := probe.senders.Load(); success || message != errAdmin.Error() || bound == nil || *bound == nil || len(*bound) != 0 {
+		t.Fatal("explicit empty sender list must clear identities")
+	}
+	message, success = post([]string{"example.invalid"}, "synthetic-current-password", make([]mailprovider.SenderIdentity, 6))
+	if success || message != "HTTPS 发件身份最多 5 个" {
+		t.Fatal("oversized sender list was not rejected")
+	}
 	for _, duplicates := range []bool{false, true} {
 		domains := make([]string, 11)
 		for i := range domains {
@@ -101,7 +125,7 @@ func TestProviderHTTPBindsDomainArrayBeforeOwnerGuard(t *testing.T) {
 		}
 	}
 	before := probe.calls.Load()
-	message, success := post("example.invalid", "synthetic-current-password")
+	message, success = post("example.invalid", "synthetic-current-password")
 	if success || probe.calls.Load() != before || !strings.Contains(message, "array") {
 		t.Fatal("non-array domain input reached the controller")
 	}

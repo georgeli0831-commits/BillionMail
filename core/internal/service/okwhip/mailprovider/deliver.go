@@ -156,7 +156,8 @@ func build(cfg config, m Mail) (request, error) {
 // recovered dispatch replays the identical request instead of a new one.
 //
 // Error classes: outbound-policy disabled (nothing attempted, keep pending),
-// ErrRejected (provider answered 4xx, not sent), ErrUncertain (may be sent),
+// LimitError (provider rate or quota, keep pending), ErrRejected (provider
+// answered a definitive 4xx, not sent), ErrUncertain (may be sent),
 // ErrNeedsReview (unresolved and older than the provider's dedupe window).
 func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if err := outboundpolicy.RequireHTTPS(); err != nil {
@@ -167,6 +168,7 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 		return Result{}, notStarted(err)
 	}
 	durable := m.DispatchKey != ""
+	campaign := durable && strings.HasPrefix(m.DispatchKey, "campaign:")
 	if durable && (!ValidDispatchKey(m.DispatchKey) || m.MessageID == "") {
 		return Result{}, ErrMessage
 	}
@@ -186,18 +188,35 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 		return Result{}, notStarted(err)
 	}
 	key, attempt := m.IdempotencyKey, 0
+	var deliveryPlan plan
 	if durable {
-		p, err := begin(ctx, ledgerDB(), cfg, m.DispatchKey, m.MessageID, req, raw)
+		db := ledgerDB()
+		if campaign {
+			if err := CampaignLimit(ctx, db); err != nil {
+				return Result{}, err
+			}
+		}
+		deliveryPlan, err = begin(ctx, db, cfg, m.DispatchKey, m.MessageID, req, raw)
 		if err != nil {
 			return Result{}, err
 		}
-		if p.done != nil {
-			return *p.done, nil
+		if deliveryPlan.done != nil {
+			return *deliveryPlan.done, nil
 		}
-		raw, key, attempt = p.payload, p.key, p.attempt
+		raw, key, attempt = deliveryPlan.payload, deliveryPlan.key, deliveryPlan.attempt
 	}
 	result, state, code, err := post(ctx, client, cfg, raw, key)
 	if durable {
+		var limit *LimitError
+		if campaign && errors.As(err, &limit) {
+			if saveErr := persistCampaignLimit(ledgerDB(), m.DispatchKey, attempt, key, limit, deliveryPlan.replay); saveErr != nil {
+				return Result{}, errors.Join(err, notStarted(ErrStorage))
+			}
+			return Result{}, err
+		}
+		if deliveryPlan.replay && state == "rejected" {
+			state, err = "unknown", ErrUncertain
+		}
 		if ledgerErr := finish(ledgerDB(), m.DispatchKey, attempt, key, state, result.ID, code); ledgerErr != nil && err == nil {
 			// Accepted but not recorded: a recovery replays the same key and bytes.
 			return result, nil
@@ -239,6 +258,11 @@ func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key 
 			return Result{}, "unknown", code, ErrUncertain
 		}
 		return Result{ID: out.ID}, "accepted", "", nil
+	case resp.StatusCode == http.StatusTooManyRequests:
+		if limit := responseLimit(resp.Header, body, ledgerNow()); limit != nil {
+			return Result{}, "rejected", limit.Kind, limit
+		}
+		return Result{}, "unknown", code, ErrUncertain
 	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusConflict:
 		// 409 is an idempotency-key collision whose original outcome is unknown.
 		return Result{}, "rejected", code, fmt.Errorf("%w（HTTP %d）", ErrRejected, resp.StatusCode)

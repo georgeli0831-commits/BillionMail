@@ -4,6 +4,7 @@ import (
 	"billionmail-core/api/batch_mail/v1"
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/bulkmail"
 	"billionmail-core/internal/service/public"
 	"context"
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -42,6 +43,10 @@ func (c *ControllerV1) UpdateTaskSpeed(ctx context.Context, req *v1.UpdateTaskSp
 	}
 
 	// get task executor
+	if bulkmail.ManagedTask(taskInfo.TaskName) {
+		res.SetError(gerror.New("客户群发任务使用统一发送限速"))
+		return
+	}
 	executor := batch_mail.GetTaskExecutor(req.TaskId)
 	if executor == nil {
 		res.Code = 404

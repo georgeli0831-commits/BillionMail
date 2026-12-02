@@ -2,12 +2,20 @@
 // is write-only; reads report has_api_key only. No endpoint sends mail.
 import { instance } from '@/api'
 
+export interface MailSenderIdentity {
+	email: string
+	display_name: string
+	reply_to: string
+	reply_confirmed: boolean
+}
+
 export interface MailProviderSettings {
 	enabled: boolean
 	provider: string
 	endpoint: string
 	has_api_key: boolean
 	domains: string[]
+	sender_identities?: MailSenderIdentity[]
 	ready: boolean
 	broker_ready: boolean
 	delivery_enabled: boolean
@@ -21,6 +29,7 @@ export interface MailProviderSave {
 	api_key?: string
 	clear_api_key?: boolean
 	domains: string[]
+	sender_identities?: MailSenderIdentity[]
 	password: string
 }
 
@@ -28,7 +37,11 @@ export const getMailProviderSettings = () =>
 	instance.get<MailProviderSettings, MailProviderSettings>('/okwhip/mail/provider/settings')
 
 export const saveMailProviderSettings = (payload: MailProviderSave) =>
-	instance.post<MailProviderSettings, MailProviderSettings>('/okwhip/mail/provider/settings/save', payload, {
-		headers: { 'X-Okwhip-Login': '1' },
-		fetchOptions: { successMessage: true },
-	})
+	instance.post<MailProviderSettings, MailProviderSettings>(
+		'/okwhip/mail/provider/settings/save',
+		payload,
+		{
+			headers: { 'X-Okwhip-Login': '1' },
+			fetchOptions: { successMessage: true },
+		}
+	)

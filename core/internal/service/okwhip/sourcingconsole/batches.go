@@ -48,6 +48,43 @@ func executeBatches(ctx context.Context, db gdb.DB, p authz.Principal, action au
 		}
 		result, err := bulkmail.ListReviews(ctx, db, in.BatchID)
 		return result, false, validateMailReviewError(err)
+	case authz.SourcingBatchMailConsentGet:
+		var in struct {
+			Email string `json:"email"`
+		}
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, false, err
+		}
+		result, err := bulkmail.GetConsent(ctx, db, in.Email)
+		return result, false, err
+	case authz.SourcingBatchMailConsentRecord:
+		var in bulkmail.ConsentInput
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, true, err
+		}
+		result, err := bulkmail.RecordConsent(ctx, db, actor.ID, in)
+		return result, true, err
+	case authz.SourcingBatchMailConsentRevoke:
+		var in bulkmail.ConsentRevokeInput
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, true, err
+		}
+		result, err := bulkmail.RevokeConsent(ctx, db, actor.ID, in)
+		return result, true, err
+	case authz.SourcingBatchMailCampaignPreview:
+		var in bulkmail.CampaignInput
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, false, err
+		}
+		result, err := bulkmail.CampaignDetails(ctx, db, in)
+		return result, false, err
+	case authz.SourcingBatchMailCampaignQueue:
+		var in bulkmail.CampaignConfirm
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, true, err
+		}
+		result, err := bulkmail.QueueCampaign(ctx, db, actor.ID, in)
+		return result, true, err
 	case authz.SourcingBatchMailReviewGet:
 		var in IDArgs
 		if err := strictjson.Decode(raw, &in); err != nil {

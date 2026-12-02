@@ -21,9 +21,10 @@ type PreviewInput struct {
 
 type PreviewRow struct {
 	Assessment
-	CompanyIDs    []int64 `json:"company_ids"`
-	LastSentAt    int64   `json:"last_sent_at,omitempty"`
-	HistorySource string  `json:"history_source,omitempty"`
+	CompanyIDs      []int64 `json:"company_ids"`
+	DeliveryAddress string  `json:"delivery_address,omitempty"`
+	LastSentAt      int64   `json:"last_sent_at,omitempty"`
+	HistorySource   string  `json:"history_source,omitempty"`
 }
 
 type PreviewResult struct {
@@ -32,15 +33,15 @@ type PreviewResult struct {
 }
 
 type previewCandidate struct {
-	companyIDs  []int64
-	email       string
-	blockReason string
-	allArchived bool
+	companyIDs      []int64
+	email           string
+	deliveryAddress string
+	blockReason     string
+	allArchived     bool
 }
 
 // Preview checks a bounded, explicit selection against current batch membership,
-// the suppression policy and structured send records. It does not create a task.
-// No existing email opt-in record is considered authoritative in this release.
+// suppression, explicit email consent and structured send records.
 func Preview(ctx context.Context, db gdb.DB, in PreviewInput) (PreviewResult, error) {
 	result := PreviewResult{BatchID: in.BatchID, Rows: []PreviewRow{}}
 	if !suppression.Enabled() || db == nil {
@@ -61,10 +62,14 @@ func Preview(ctx context.Context, db gdb.DB, in PreviewInput) (PreviewResult, er
 		return result, err
 	}
 	blocked := map[string]*suppression.ErrSuppressed{}
+	consents := map[string]Consent{}
 	if len(emails) > 0 {
 		err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 			var err error
 			blocked, err = suppression.GuardTx(ctx, tx, emails)
+			if err == nil {
+				consents, err = LookupConsentTx(ctx, tx, emails)
+			}
 			return err
 		})
 		if err != nil {
@@ -73,13 +78,17 @@ func Preview(ctx context.Context, db gdb.DB, in PreviewInput) (PreviewResult, er
 	}
 	for _, candidate := range candidates {
 		known := history[candidate.email]
+		consent := consents[candidate.email]
 		blockReason := candidate.blockReason
 		if blockReason == "" && candidate.allArchived {
 			blockReason = "archived_duplicate"
 		}
+		if blockReason == "" && consent.State == ConsentStateRevoked {
+			blockReason = "email_opt_in_revoked"
+		}
 		assessment := Assess(Input{
 			Email: candidate.email, Blocked: blockReason != "" || blocked[candidate.email] != nil,
-			PositiveSend: known.PositiveSend, PendingOrUnknown: known.PendingOrUnknown,
+			PositiveSend: known.PositiveSend, PendingOrUnknown: known.PendingOrUnknown, HasEmailOptIn: consent.Granted(),
 		})
 		if assessment.Status == StatusBlocked && blocked[candidate.email] == nil {
 			assessment.Reason = blockReason
@@ -88,20 +97,27 @@ func Preview(ctx context.Context, db gdb.DB, in PreviewInput) (PreviewResult, er
 			assessment.Reason = "missing_email"
 		}
 		result.Rows = append(result.Rows, PreviewRow{
-			Assessment: assessment, CompanyIDs: candidate.companyIDs, LastSentAt: known.LastSentAt, HistorySource: known.Source,
+			Assessment: assessment, CompanyIDs: candidate.companyIDs, DeliveryAddress: candidate.deliveryAddress,
+			LastSentAt: known.LastSentAt, HistorySource: known.Source,
 		})
 	}
 	return result, nil
 }
 
 func readPreviewCandidates(ctx context.Context, db gdb.DB, companies []customerbatch.CompanyReference) ([]previewCandidate, []string, error) {
-	const maxPreviewRows = 50
-	if len(companies) == 0 || len(companies) > maxPreviewRows {
-		return nil, nil, customerbatch.ErrInvalid
-	}
 	archive, err := auditarchive.PresentDB(ctx, db)
 	if err != nil {
 		return nil, nil, err
+	}
+	return queryPreviewCandidates(archive, companies, func(query string, args ...any) (gdb.Result, error) {
+		return db.GetAll(ctx, query, args...)
+	})
+}
+
+func queryPreviewCandidates(archive bool, companies []customerbatch.CompanyReference, getAll func(string, ...any) (gdb.Result, error)) ([]previewCandidate, []string, error) {
+	const maxPreviewRows = 50
+	if len(companies) == 0 || len(companies) > maxPreviewRows {
+		return nil, nil, customerbatch.ErrInvalid
 	}
 	args := make([]any, 0, len(companies)+1)
 	for _, company := range companies {
@@ -111,7 +127,7 @@ func readPreviewCandidates(ctx context.Context, db gdb.DB, companies []customerb
 	parameters := strings.Repeat("?,", len(companies)-1) + "?"
 	visible := auditarchive.Clause(archive, auditarchive.Company, "c.id") + ` AND ` +
 		auditarchive.Clause(archive, auditarchive.CompanyContact, "sc.id")
-	rows, err := db.GetAll(ctx, `SELECT c.id,c.status,COALESCE(sc.email,'') AS email,NOT (`+visible+`) AS archived,
+	rows, err := getAll(`SELECT c.id,c.status,COALESCE(sc.email,'') AS email,NOT (`+visible+`) AS archived,
  EXISTS(SELECT 1 FROM okwhip_suppressions s WHERE s.kind='domain' AND c.domain<>''
  AND (s.value=c.domain OR right(c.domain,length(s.value)+1)='.'||s.value)) AS company_suppressed,
  COALESCE(contact.active=0,FALSE) AS contact_opted_out
@@ -138,6 +154,10 @@ func readPreviewCandidates(ctx context.Context, db gdb.DB, companies []customerb
 			candidates = append(candidates, previewCandidate{companyIDs: []int64{id}, email: email})
 			continue
 		}
+		// Canonicalization is for matching. Preserve the local part that
+		// appeared in the source and send with its validated ASCII domain.
+		email = strings.TrimSpace(email)
+		deliveryAddress := email[:strings.LastIndexByte(email, '@')] + key[strings.LastIndexByte(key, '@'):]
 		var reason string
 		switch {
 		case row["company_suppressed"].Bool():
@@ -152,10 +172,15 @@ func readPreviewCandidates(ctx context.Context, db gdb.DB, companies []customerb
 		if !exists {
 			indexByEmail[key] = len(candidates)
 			emails = append(emails, key)
-			candidates = append(candidates, previewCandidate{companyIDs: []int64{id}, email: key, blockReason: reason, allArchived: archived})
+			candidates = append(candidates, previewCandidate{
+				companyIDs: []int64{id}, email: key, deliveryAddress: deliveryAddress, blockReason: reason, allArchived: archived,
+			})
 			continue
 		}
 		candidate := &candidates[index]
+		if candidate.allArchived && !archived {
+			candidate.deliveryAddress = deliveryAddress
+		}
 		candidate.allArchived = candidate.allArchived && archived
 		if candidate.companyIDs[len(candidate.companyIDs)-1] != id {
 			candidate.companyIDs = append(candidate.companyIDs, id)

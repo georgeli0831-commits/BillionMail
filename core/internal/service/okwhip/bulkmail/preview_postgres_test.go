@@ -29,6 +29,8 @@ func TestPostgresBulkMailPreview(t *testing.T) {
 	fixture := append(customerbatch.SchemaStatements(), suppression.SchemaStatements()...)
 	fixture = append(fixture, mailprovider.SchemaStatements()...)
 	fixture = append(fixture, SchemaStatements()...)
+	fixture = append(fixture, ConsentSchemaStatements()...)
+	fixture = append(fixture, CampaignSchemaStatements()...)
 	fixture = append(fixture,
 		`CREATE TABLE okwhip_sourcing_companies (id BIGINT PRIMARY KEY,name TEXT,domain TEXT,status TEXT)`,
 		`CREATE TABLE okwhip_sourcing_contacts (id BIGINT PRIMARY KEY,company_id BIGINT,email TEXT)`,
@@ -84,7 +86,8 @@ func TestPostgresBulkMailPreview(t *testing.T) {
 		}
 	}
 	first := result.Rows[0]
-	if !reflect.DeepEqual(first.CompanyIDs, []int64{1, 2}) || first.LastSentAt != 120 || first.HistorySource != "campaign_https" {
+	if !reflect.DeepEqual(first.CompanyIDs, []int64{1, 2}) || first.DeliveryAddress != "Shared@example.invalid" ||
+		first.LastSentAt != 120 || first.HistorySource != "campaign_https" {
 		t.Fatalf("wrong grouping or send evidence: %#v", first)
 	}
 	if legacy := result.Rows[6]; legacy.LastSentAt != 145 || legacy.HistorySource != historyCampaignSMTP {
@@ -108,6 +111,8 @@ func TestPostgresBulkMailPreview(t *testing.T) {
 		t.Fatalf("partial exact origin was not rejected: %v", err)
 	}
 	verifyReviewSubmission(t, ctx, db)
+	verifyCampaignQueue(t, ctx, db)
+	verifyConsentEvidence(t, ctx, db)
 }
 
 func verifyReviewSubmission(t *testing.T, ctx context.Context, db gdb.DB) {

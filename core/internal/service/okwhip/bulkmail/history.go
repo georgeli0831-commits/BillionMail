@@ -59,6 +59,18 @@ FROM matches WHERE accepted_at IS NOT NULL GROUP BY recipient, source`
 // LookupHistory reports evidence from retained campaign recipients and API logs.
 // Unlinked SMTP records and direct test sends are outside this lookup's scope.
 func LookupHistory(ctx context.Context, db gdb.DB, emails []string) (map[string]History, error) {
+	return queryHistory(ctx, emails, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {
+		return db.GetAll(queryCtx, query, args...)
+	})
+}
+
+func lookupHistoryQuery(ctx context.Context, tx gdb.TX, emails []string) (map[string]History, error) {
+	return queryHistory(ctx, emails, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {
+		return tx.Ctx(queryCtx).GetAll(query, args...)
+	})
+}
+
+func queryHistory(ctx context.Context, emails []string, getAll func(context.Context, string, ...any) (gdb.Result, error)) (map[string]History, error) {
 	args, aliases, err := historyLookupArgs(emails)
 	if err != nil {
 		return nil, err
@@ -70,7 +82,7 @@ func LookupHistory(ctx context.Context, db gdb.DB, emails []string) (map[string]
 	query := `WITH targets(recipient) AS (VALUES ` + strings.Repeat("(CAST(? AS TEXT)),", len(args)-1) + "(CAST(? AS TEXT))" + historyMatchesSQL
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := db.GetAll(lookupCtx, query, args...)
+	rows, err := getAll(lookupCtx, query, args...)
 	if err != nil {
 		// Driver errors can include bound recipient addresses.
 		return nil, errors.New("send history unavailable")

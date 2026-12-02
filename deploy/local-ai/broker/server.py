@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from policy import Refused, operation
 from upstream import open_response, chunks
 from cancellation import Cancellation
+from mail_operations import limit_response
 from ui_proxy import make_server
 
 SLOTS = threading.BoundedSemaphore(4)
@@ -45,12 +46,17 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Never log URLs, bodies, authorization, keys or provider errors.
 
-    def reply(self, status, code):
-        body = json.dumps({'error': {'type': 'local_broker', 'message': code}}).encode()
+    def reply(self, status, code, mail_limit='', headers=()):
+        data = {'error': {'type': 'local_broker', 'message': code}}
+        if mail_limit:
+            data['name'] = mail_limit
+        body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
+        for key, value in headers:
+            self.send_header(key, value)
         self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(body)
@@ -88,6 +94,9 @@ class Handler(BaseHTTPRequestHandler):
             cancellation = Cancellation(self.connection)
             cancellation.start()
             upstream, response = open_response(op, cancellation)
+            if op['purpose'] == 'mail' and response.status == 429:
+                name, headers = limit_response(response)
+                return self.reply(429, 'PROVIDER_HTTP_429', name, headers)
             if response.status >= 400:
                 return self.reply(response.status if response.status <= 599 else 502, 'PROVIDER_HTTP_' + str(response.status))
             content_type = response.getheader('Content-Type', 'application/octet-stream')

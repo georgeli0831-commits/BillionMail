@@ -1,20 +1,41 @@
 // Okwhip modification, 2026-12-01: HTTPS email provider form helpers.
-import type { MailProviderSave, MailProviderSettings } from '@/api/modules/mail-provider'
+import type {
+	MailProviderSave,
+	MailProviderSettings,
+	MailSenderIdentity,
+} from '@/api/modules/mail-provider'
 
 export interface ProviderForm {
 	enabled: boolean
 	apiKey: string
 	clearAPIKey: boolean
 	domains: string
+	senders: MailSenderIdentity[]
 }
 
-export const emptyProviderForm = (): ProviderForm => ({ enabled: false, apiKey: '', clearAPIKey: false, domains: '' })
+export const MAX_SENDER_IDENTITIES = 5
+
+export const emptySender = (): MailSenderIdentity => ({
+	email: '',
+	display_name: '',
+	reply_to: '',
+	reply_confirmed: false,
+})
+
+export const emptyProviderForm = (): ProviderForm => ({
+	enabled: false,
+	apiKey: '',
+	clearAPIKey: false,
+	domains: '',
+	senders: [],
+})
 
 /** The API key always starts empty: the server never returns it. */
 export const formFromProvider = (view: MailProviderSettings): ProviderForm => ({
 	...emptyProviderForm(),
 	enabled: view.enabled,
 	domains: (view.domains || []).join('\n'),
+	senders: (view.sender_identities || []).map(sender => ({ ...sender })),
 })
 
 export const splitDomains = (text: string) =>
@@ -24,7 +45,12 @@ export const splitDomains = (text: string) =>
 		.filter(Boolean)
 
 export function providerPayload(form: ProviderForm, password: string): MailProviderSave {
-	const payload: MailProviderSave = { enabled: form.enabled, domains: splitDomains(form.domains), password }
+	const payload: MailProviderSave = {
+		enabled: form.enabled,
+		domains: splitDomains(form.domains),
+		sender_identities: form.senders.map(sender => ({ ...sender })),
+		password,
+	}
 	const key = form.apiKey.trim()
 	if (key) payload.api_key = key
 	else if (form.clearAPIKey) payload.clear_api_key = true
@@ -35,9 +61,15 @@ export function providerPayload(form: ProviderForm, password: string): MailProvi
 export function providerStatus(view: MailProviderSettings | null): string[] {
 	if (!view) return ['未读取']
 	const lines = [
-		view.ready ? '已启用：控制台发信将改走 HTTPS 邮件服务，不再连接 SMTP' : view.enabled ? '已启用但配置不完整' : '未启用（仍按原 SMTP 链路，当前禁发）',
+		view.ready
+			? '已启用：控制台发信将改走 HTTPS 邮件服务，不再连接 SMTP'
+			: view.enabled
+				? '已启用但配置不完整'
+				: '未启用（仍按原 SMTP 链路，当前禁发）',
 	]
-	lines.push(view.broker_ready ? 'HTTPS 出网代理：已部署' : 'HTTPS 出网代理：未部署（需运维开启 mail 用途）')
+	lines.push(
+		view.broker_ready ? 'HTTPS 出网代理：已部署' : 'HTTPS 出网代理：未部署（需运维开启 mail 用途）'
+	)
 	const httpsAllowed = view.delivery_enabled || view.https_permitted === true
 	lines.push(
 		httpsAllowed
