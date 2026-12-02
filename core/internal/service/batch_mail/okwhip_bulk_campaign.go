@@ -21,6 +21,7 @@ import (
 var bulkCampaignPace = rate.NewLimiter(5, 1)
 var frozenSender = mailprovider.ResolveSender
 var frozenDeliver = mailprovider.Deliver
+var errFrozenSender = errors.New("群发发件身份已停用或变更")
 
 func (e *TaskExecutor) campaignContent(ctx context.Context, task *entity.EmailTask) (string, error) {
 	if !bulkmail.ManagedTask(task.TaskName) {
@@ -42,12 +43,12 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 	result := &SendResult{RecipientID: recipient.Id}
 	frozen := e.frozenCampaign
 	if frozen == nil || !outboundpolicy.HTTPSRouteActive() {
-		result.Error = &outboundpolicy.DisabledError{}
+		result.Error = pauseManagedSender(ctx, task.Id)
 		return result
 	}
 	identity, err := frozenSender(frozen.Sender.Email)
 	if err != nil || identity != frozen.Sender {
-		result.Error = &outboundpolicy.DisabledError{}
+		result.Error = pauseManagedSender(ctx, task.Id)
 		return result
 	}
 	if err := bulkCampaignPace.Wait(ctx); err != nil {
@@ -72,37 +73,49 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	var sendErr error
-	err = g.DB().Transaction(sendCtx, func(ctx context.Context, tx gdb.TX) error {
-		// Keep the shared opt-out lock through the provider dispatch. A
-		// withdrawal that commits first is observed here on every attempt.
-		if err := bulkmail.CheckCampaignRecipient(ctx, tx, int64(task.Id), int64(recipient.Id), recipient.Recipient); err != nil {
-			return err
-		}
-		// The provider ledger must commit its reservation independently. Its
-		// completion write uses a separate connection after the HTTP request.
-		providerCtx := gdb.WithoutTX(ctx, g.DB().GetGroup())
-		_, sendErr = frozenDeliver(providerCtx, mailprovider.Mail{
-			From: identity.From(), ReplyTo: identity.ReplyTo, To: []string{recipient.Recipient},
-			Subject: frozen.Subject, HTML: oneClickBody(frozen.HTML, link),
-			Headers:     map[string]string{"List-Unsubscribe": "<" + link + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
-			DispatchKey: dispatch, MessageID: messageID,
-		})
-		return nil
+	_, err = frozenDeliver(sendCtx, mailprovider.Mail{
+		From: identity.From(), ReplyTo: identity.ReplyTo, To: []string{recipient.Recipient},
+		Subject: frozen.Subject, HTML: oneClickBody(frozen.HTML, link),
+		Headers:     map[string]string{"List-Unsubscribe": "<" + link + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
+		DispatchKey: dispatch, MessageID: messageID,
+		BeforeDispatch: func(ctx context.Context, tx gdb.TX) error {
+			// This check and the start of the durable attempt commit together.
+			// The transaction is released before HTTP, so an opt-out does not
+			// have to wait for a provider response already in progress.
+			if current, err := frozenSender(identity.Email); err != nil || current != identity {
+				return errFrozenSender
+			}
+			err := bulkmail.CheckCampaignRecipient(ctx, tx, int64(task.Id), int64(recipient.Id), recipient.Recipient)
+			if err == nil {
+				return mailprovider.CheckCampaignLimitTx(ctx, tx)
+			}
+			if suppression.IsSuppressed(err) || errors.Is(err, bulkmail.ErrCampaignPolicy) {
+				return err
+			}
+			return &suppression.LookupError{Err: err}
+		},
 	})
-	if err != nil {
-		switch {
-		case suppression.IsSuppressed(err):
-			result.Error = persistSuppressed(ctx, "campaign", int64(recipient.Id), recipient.Recipient, err)
-		case errors.Is(err, bulkmail.ErrCampaignPolicy):
-			result.Error = &outboundpolicy.DisabledError{}
-		default:
-			result.Error = &suppression.LookupError{Err: err}
-		}
-		return result
+	switch {
+	case suppression.IsSuppressed(err):
+		result.Error = persistSuppressed(ctx, "campaign", int64(recipient.Id), recipient.Recipient, err)
+	case errors.Is(err, bulkmail.ErrCampaignPolicy), errors.Is(err, errFrozenSender), errors.Is(err, mailprovider.ErrSender),
+		outboundpolicy.IsDisabled(err) && !outboundpolicy.HTTPSRouteActive():
+		result.Error = pauseManagedSender(ctx, task.Id)
+	default:
+		result.Error = err
 	}
-	result.Error = sendErr
-	result.Success = sendErr == nil
+	result.Success = result.Error == nil
 	result.MessageID = messageID
 	return result
+}
+
+func pauseManagedSender(ctx context.Context, id int) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_, err := g.DB().Exec(ctx, `UPDATE email_tasks SET pause=1,task_process=3,remark=?
+ WHERE id=? AND task_process IN (0,1,3)`, errFrozenSender.Error(), id)
+	if err != nil {
+		return &suppression.LookupError{Err: err}
+	}
+	return &outboundpolicy.DisabledError{}
 }

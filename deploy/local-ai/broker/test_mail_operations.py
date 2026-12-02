@@ -3,7 +3,7 @@ import json
 import unittest
 from urllib.parse import urlsplit
 
-from mail_operations import limit_response, validate_mail
+from mail_operations import limit_response, quota_response_headers, validate_mail
 
 KEY = 'Bearer re_' + 'A' * 24
 GOOD = {'from': 'Sales <sales@example.com>', 'to': ['buyer@example.org'], 'subject': 'Hello', 'html': '<p>Hi</p>',
@@ -21,6 +21,20 @@ def call(url='https://api.resend.com/emails', method='POST', headers=None, body=
 
 
 class MailOperationTest(unittest.TestCase):
+    def test_quota_metadata_accepts_only_bounded_decimal_counters(self):
+        class ProviderHeaders:
+            def __init__(self, daily, monthly):
+                self.values = {'X-Resend-Daily-Quota': daily, 'X-Resend-Monthly-Quota': monthly}
+
+            def getheader(self, key, default):
+                return self.values.get(key, default)
+
+        self.assertEqual(quota_response_headers(ProviderHeaders('80', '2800')),
+                         [('X-Resend-Daily-Quota', '80'), ('X-Resend-Monthly-Quota', '2800')])
+        for invalid in ('-1', '1, 2', '8\r\nX-Headers: value', '9999999999', 'x'):
+            self.assertEqual(quota_response_headers(ProviderHeaders(invalid, '0')),
+                             [('X-Resend-Monthly-Quota', '0')])
+
     def test_rate_limit_response_only_returns_allowed_metadata(self):
         class ProviderResponse(io.BytesIO):
             def getheader(self, key, default):

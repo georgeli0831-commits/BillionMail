@@ -81,6 +81,18 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if _, err = RecordConsent(ctx, db, 9, grant); err != nil {
 		t.Fatal(err)
 	}
+	duplicateReview, err := SubmitReview(ctx, db, 9, ReviewInput{
+		BatchID: 1, CompanyIDs: []int64{31}, IdempotencyKey: "b4d242c8-10d4-49c4-815a-1d8393041b5a",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicateInput := in
+	duplicateInput.ReviewID = duplicateReview.ID
+	duplicatePreview, err := CampaignDetails(ctx, db, duplicateInput)
+	if err != nil {
+		t.Fatal(err)
+	}
 	type result struct {
 		campaign CampaignResult
 		err      error
@@ -95,6 +107,15 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	a, b := <-results, <-results
 	if a.err != nil || b.err != nil || a.campaign != b.campaign || a.campaign.TaskID <= 0 {
 		t.Fatalf("confirmation replay: %#v, %#v", a, b)
+	}
+	duplicate := confirm
+	duplicate.ReviewID = duplicateReview.ID
+	duplicate.Fingerprint = duplicatePreview.Fingerprint
+	if _, err = QueueCampaign(ctx, db, 9, duplicate); !errors.Is(err, ErrAlreadyQueued) && !errors.Is(err, ErrCampaignChanged) {
+		t.Fatalf("duplicate address from another review was not blocked: %v", err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks"); n != 1 || err != nil {
+		t.Fatalf("duplicate confirmation left %d tasks: %v", n, err)
 	}
 	receipt, err := GetReview(ctx, db, saved.ID)
 	if err != nil || receipt.Campaign == nil || *receipt.Campaign != a.campaign {

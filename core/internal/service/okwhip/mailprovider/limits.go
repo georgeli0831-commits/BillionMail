@@ -94,17 +94,47 @@ const campaignLimitSchema = `CREATE TABLE IF NOT EXISTS okwhip_mail_campaign_lim
  retry_at BIGINT NOT NULL)`
 
 const campaignLimitLock = int64(0x4f4b57425052)
-const campaignLimitQuery = `SELECT kind,retry_at FROM okwhip_mail_campaign_limit WHERE singleton=TRUE AND retry_at>?`
+const providerCooldownQuery = `SELECT kind,retry_at FROM okwhip_mail_campaign_limit WHERE singleton=TRUE AND retry_at>?`
 
-// CampaignLimit is checked before fetching recipients and before an HTTPS
-// campaign dispatch. The single provider is shared across campaign workers.
+const campaignQuotaSchema = `CREATE TABLE IF NOT EXISTS okwhip_mail_campaign_quota (
+ period TEXT PRIMARY KEY CHECK(period IN ('daily','monthly')),
+ window_start BIGINT NOT NULL, used INTEGER NOT NULL CHECK(used>=0))`
+
+const (
+	dailyReserveThreshold   = 80
+	monthlyReserveThreshold = 2800
+)
+
+const campaignLimitQuery = `SELECT kind,retry_at FROM (
+ SELECT kind,retry_at,0 AS priority FROM okwhip_mail_campaign_limit WHERE singleton=TRUE AND retry_at>?
+ UNION ALL
+ SELECT 'daily_quota_reserved',CAST(? AS BIGINT),1 FROM okwhip_mail_campaign_quota
+ WHERE period='daily' AND window_start=? AND used>=?
+ UNION ALL
+ SELECT 'monthly_quota_reserved',CAST(? AS BIGINT),1 FROM okwhip_mail_campaign_quota
+ WHERE period='monthly' AND window_start=? AND used>=?
+ ) AS holds ORDER BY retry_at DESC,priority LIMIT 1`
+
+// CampaignProviderCooldown applies a reported 429 to every HTTPS campaign.
+func CampaignProviderCooldown(ctx context.Context, db gdb.DB) error {
+	if db == nil {
+		return notStarted(ErrStorage)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	row, err := db.GetOne(ctx, providerCooldownQuery, ledgerNow().Unix())
+	return campaignLimitFromRow(row, err)
+}
+
+// CampaignLimit applies the shared provider cooldown and the additional
+// usage reserve for managed marketing campaigns.
 func CampaignLimit(ctx context.Context, db gdb.DB) error {
 	if db == nil {
 		return notStarted(ErrStorage)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	row, err := db.GetOne(ctx, campaignLimitQuery, ledgerNow().Unix())
+	row, err := db.GetOne(ctx, campaignLimitQuery, campaignLimitArgs(ledgerNow())...)
 	return campaignLimitFromRow(row, err)
 }
 
@@ -114,8 +144,79 @@ func CheckCampaignLimitTx(ctx context.Context, tx gdb.TX) error {
 	if err := lockCampaignLimit(ctx, tx); err != nil {
 		return notStarted(ErrStorage)
 	}
-	row, err := tx.Ctx(ctx).GetOne(campaignLimitQuery, ledgerNow().Unix())
+	row, err := tx.Ctx(ctx).GetOne(campaignLimitQuery, campaignLimitArgs(ledgerNow())...)
 	return campaignLimitFromRow(row, err)
+}
+
+func utcQuotaWindows(now time.Time) (day, month time.Time) {
+	now = now.UTC()
+	day = now.Truncate(24 * time.Hour)
+	month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return day, month
+}
+
+func campaignLimitArgs(now time.Time) []any {
+	day, month := utcQuotaWindows(now)
+	return []any{now.Unix(), day.AddDate(0, 0, 1).Unix(), day.Unix(), dailyReserveThreshold,
+		month.AddDate(0, 1, 0).Unix(), month.Unix(), monthlyReserveThreshold}
+}
+
+// ObserveCampaignQuota records provider-reported usage, if the authenticated
+// mail response carried it. A lower or delayed response cannot undo the high
+// water mark for that period. Missing headers make neither a claim of usage
+// nor a claim of available capacity.
+func ObserveCampaignQuota(ctx context.Context, db gdb.DB, headers http.Header) error {
+	daily, hasDaily := usedQuotaHeader(headers, "X-Resend-Daily-Quota")
+	monthly, hasMonthly := usedQuotaHeader(headers, "X-Resend-Monthly-Quota")
+	if !hasDaily && !hasMonthly {
+		return nil
+	}
+	if db == nil {
+		return ErrStorage
+	}
+	day, month := utcQuotaWindows(ledgerNow())
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := lockCampaignLimit(ctx, tx); err != nil {
+			return err
+		}
+		if hasDaily {
+			if err := observeQuotaPeriod(ctx, tx, "daily", day, daily); err != nil {
+				return err
+			}
+		}
+		if hasMonthly {
+			return observeQuotaPeriod(ctx, tx, "monthly", month, monthly)
+		}
+		return nil
+	})
+	if err != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+func usedQuotaHeader(headers http.Header, name string) (int, bool) {
+	values := headers.Values(name)
+	if len(values) != 1 || len(values[0]) == 0 || len(values[0]) > 9 {
+		return 0, false
+	}
+	for _, char := range values[0] {
+		if char < '0' || char > '9' {
+			return 0, false
+		}
+	}
+	used, err := strconv.Atoi(values[0])
+	return used, err == nil
+}
+
+func observeQuotaPeriod(ctx context.Context, tx gdb.TX, period string, window time.Time, used int) error {
+	_, err := tx.Ctx(ctx).Exec(`INSERT INTO okwhip_mail_campaign_quota AS quota(period,window_start,used) VALUES (?,?,?)
+ ON CONFLICT(period) DO UPDATE SET window_start=EXCLUDED.window_start,
+ used=CASE WHEN quota.window_start=EXCLUDED.window_start THEN GREATEST(quota.used,EXCLUDED.used) ELSE EXCLUDED.used END
+ WHERE quota.window_start<=EXCLUDED.window_start`, period, window.Unix(), used)
+	return err
 }
 
 func campaignLimitFromRow(row gdb.Record, err error) error {

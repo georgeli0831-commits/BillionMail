@@ -27,6 +27,7 @@ type capture struct {
 	status int
 	reply  string
 	retry  string
+	daily  string
 }
 
 func ledgerFixture(t *testing.T) (gdb.DB, *capture) {
@@ -72,10 +73,13 @@ func ledgerFixture(t *testing.T) (gdb.DB, *capture) {
 		raw, _ := io.ReadAll(r.Body)
 		c.mu.Lock()
 		c.keys, c.bodies = append(c.keys, r.Header.Get("Idempotency-Key")), append(c.bodies, string(raw))
-		status, reply, retry := c.status, c.reply, c.retry
+		status, reply, retry, daily := c.status, c.reply, c.retry, c.daily
 		c.mu.Unlock()
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
+		}
+		if daily != "" {
+			w.Header().Set("X-Resend-Daily-Quota", daily)
 		}
 		w.WriteHeader(status)
 		if status == 200 {

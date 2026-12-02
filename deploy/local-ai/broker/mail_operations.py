@@ -20,6 +20,16 @@ MAX_BODY = 1 << 20
 SEND_LIMIT_NAMES = {'rate_limit_exceeded', 'daily_quota_exceeded', 'monthly_quota_exceeded'}
 
 
+def quota_response_headers(response):
+    """The mail broker forwards proved counters only, without provider details."""
+    headers = []
+    for key in ('X-Resend-Daily-Quota', 'X-Resend-Monthly-Quota'):
+        value = response.getheader(key, '')
+        if re.fullmatch(r'[0-9]{1,9}', value):
+            headers.append((key, value))
+    return headers
+
+
 def limit_response(response):
     """Pass only stable limit metadata, never the provider's raw error."""
     raw = response.read(4097)

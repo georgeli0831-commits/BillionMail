@@ -100,7 +100,7 @@ func ProcessEmailTasks(ctx context.Context) {
 	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
-	if campaignProviderLimit(ctx) != nil {
+	if campaignProviderLimit(ctx, false) != nil {
 		return
 	}
 
@@ -121,11 +121,15 @@ func ProcessEmailTasks(ctx context.Context) {
 	if len(tasks) == 0 {
 		return
 	}
+	managedOnHold := campaignProviderLimit(ctx, true) != nil
 
 	//g.Log().Debug(ctx, "Found %d pending email tasks", len(tasks))
 
 	// process each task
 	for _, task := range tasks {
+		if managedOnHold && bulkmail.ManagedTask(task.TaskName) {
+			continue
+		}
 		// check if task already has executor and is running
 		executor := GetTaskExecutor(task.Id)
 		if executor != nil && executor.IsRunning() {
@@ -145,11 +149,14 @@ func ProcessEmailTasks(ctx context.Context) {
 	}
 }
 
-func campaignProviderLimit(ctx context.Context) error {
+func campaignProviderLimit(ctx context.Context, managed bool) error {
 	if !mail_service.HTTPSProviderActive() {
 		return nil
 	}
-	return mailprovider.CampaignLimit(ctx, g.DB())
+	if managed {
+		return mailprovider.CampaignLimit(ctx, g.DB())
+	}
+	return mailprovider.CampaignProviderCooldown(ctx, g.DB())
 }
 
 // TaskExecutor task executor
@@ -577,10 +584,11 @@ func (e *TaskExecutor) getTaskConfig() *entity.EmailTask {
 func (e *TaskExecutor) processTaskRecipients(ctx context.Context, task *entity.EmailTask, emailContent string) error {
 	const batchSize = 50
 	var lastId = 0
-	if err := campaignProviderLimit(ctx); err != nil {
+	managed := bulkmail.ManagedTask(task.TaskName)
+	if err := campaignProviderLimit(ctx, managed); err != nil {
 		return err
 	}
-	if mail_service.HTTPSProviderActive() && bulkmail.ManagedTask(task.TaskName) {
+	if mail_service.HTTPSProviderActive() && managed {
 		// A restarted campaign must pick up fetched recipients. The HTTPS
 		// ledger replays the same request and key, or refuses expired ambiguity.
 		if _, err := e.resetFetchedRecords(task.Id); err != nil {
@@ -669,7 +677,7 @@ func (e *TaskExecutor) processTaskRecipients(ctx context.Context, task *entity.E
 			}
 		}
 
-		if err := campaignProviderLimit(ctx); err != nil {
+		if err := campaignProviderLimit(ctx, managed); err != nil {
 			return err
 		}
 		// get a batch of recipients to send

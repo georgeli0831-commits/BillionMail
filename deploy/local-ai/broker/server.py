@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from policy import Refused, operation
 from upstream import open_response, chunks
 from cancellation import Cancellation
-from mail_operations import limit_response
+from mail_operations import limit_response, quota_response_headers
 from ui_proxy import make_server
 
 SLOTS = threading.BoundedSemaphore(4)
@@ -94,16 +94,20 @@ class Handler(BaseHTTPRequestHandler):
             cancellation = Cancellation(self.connection)
             cancellation.start()
             upstream, response = open_response(op, cancellation)
+            mail_headers = quota_response_headers(response) if op['purpose'] == 'mail' else []
             if op['purpose'] == 'mail' and response.status == 429:
                 name, headers = limit_response(response)
-                return self.reply(429, 'PROVIDER_HTTP_429', name, headers)
+                return self.reply(429, 'PROVIDER_HTTP_429', name, [*mail_headers, *headers])
             if response.status >= 400:
-                return self.reply(response.status if response.status <= 599 else 502, 'PROVIDER_HTTP_' + str(response.status))
+                return self.reply(response.status if response.status <= 599 else 502, 'PROVIDER_HTTP_' + str(response.status),
+                                  headers=mail_headers)
             content_type = response.getheader('Content-Type', 'application/octet-stream')
             if len(content_type) > 256 or '\r' in content_type or '\n' in content_type:
                 raise Refused('INVALID_CONTENT_TYPE')
             self.send_response(response.status)
             self.send_header('Content-Type', content_type)
+            for key, value in mail_headers:
+                self.send_header(key, value)
             location = response.getheader('Location')
             if location and len(location) <= 8192 and not any(c in location for c in '\r\n'):
                 self.send_header('Location', location)

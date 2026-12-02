@@ -64,6 +64,9 @@ type Mail struct {
 	// the ledger: MessageID must be the one ReserveMessageID returned.
 	DispatchKey string
 	MessageID   string
+	// BeforeDispatch validates a durable managed recipient in the same
+	// database transaction that commits the decision to start the attempt.
+	BeforeDispatch func(context.Context, gdb.TX) error
 }
 
 type Result struct {
@@ -172,6 +175,9 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if durable && (!ValidDispatchKey(m.DispatchKey) || m.MessageID == "") {
 		return Result{}, ErrMessage
 	}
+	if m.BeforeDispatch != nil && !campaign {
+		return Result{}, ErrMessage
+	}
 	if !durable && !idemKey.MatchString(m.IdempotencyKey) {
 		return Result{}, ErrMessage
 	}
@@ -192,11 +198,11 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if durable {
 		db := ledgerDB()
 		if campaign {
-			if err := CampaignLimit(ctx, db); err != nil {
+			if err := CampaignProviderCooldown(ctx, db); err != nil {
 				return Result{}, err
 			}
 		}
-		deliveryPlan, err = begin(ctx, db, cfg, m.DispatchKey, m.MessageID, req, raw)
+		deliveryPlan, err = begin(ctx, db, cfg, m.DispatchKey, m.MessageID, req, raw, m.BeforeDispatch)
 		if err != nil {
 			return Result{}, err
 		}
@@ -247,6 +253,11 @@ func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key 
 		return Result{}, "unknown", "network", ErrUncertain
 	}
 	defer resp.Body.Close()
+	if resp.Header.Get("X-Resend-Daily-Quota") != "" || resp.Header.Get("X-Resend-Monthly-Quota") != "" {
+		if err := ObserveCampaignQuota(ctx, ledgerDB(), resp.Header); err != nil {
+			g.Log().Warning(ctx, "could not save HTTPS mail quota observation")
+		}
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	code := "http_" + strconv.Itoa(resp.StatusCode)
 	switch {

@@ -41,7 +41,7 @@ func SchemaStatements() []string {
  idempotency_key VARCHAR(64) NOT NULL DEFAULT '', payload BYTEA, payload_hash CHAR(64) NOT NULL DEFAULT '',
  state VARCHAR(16) NOT NULL, provider_id VARCHAR(200) NOT NULL DEFAULT '', error_code VARCHAR(32) NOT NULL DEFAULT '',
  first_attempt_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
- CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`, campaignLimitSchema}
+ CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`, campaignLimitSchema, campaignQuotaSchema}
 }
 
 // ValidDispatchKey reports whether key can identify one ledger row.
@@ -99,9 +99,16 @@ func idempotencyFor(key string, attempt int) string {
 
 // begin decides, under a row lock, whether this dispatch may call the provider
 // and with which exact bytes. It commits the decision before any network I/O.
-func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte) (plan, error) {
+func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte, beforeDispatch func(context.Context, gdb.TX) error) (plan, error) {
 	var p plan
+	var policyErr error
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if beforeDispatch != nil {
+			policyErr = beforeDispatch(ctx, tx)
+			if policyErr != nil {
+				return policyErr
+			}
+		}
 		current := ledgerNow().Unix()
 		if _, err := tx.Exec(`INSERT INTO okwhip_mail_https_dispatch(dispatch_key,message_id,state,created_at,updated_at) VALUES (?,?,'reserved',?,?) ON CONFLICT (dispatch_key) DO NOTHING`, key, messageID, current, current); err != nil {
 			return err
@@ -164,6 +171,9 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 			return err
 		}
 	})
+	if policyErr != nil {
+		return plan{}, policyErr
+	}
 	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) || errors.Is(err, ErrIdentityDrift) {
 		return plan{}, err
 	}
