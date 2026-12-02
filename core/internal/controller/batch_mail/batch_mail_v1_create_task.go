@@ -3,6 +3,7 @@ package batch_mail
 import (
 	"billionmail-core/internal/consts"
 	"billionmail-core/internal/service/batch_mail"
+	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
@@ -20,6 +21,11 @@ func (c *ControllerV1) CreateTask(ctx context.Context, req *v1.CreateTaskReq) (r
 	if policyErr := outboundpolicy.RequireMessages(); policyErr != nil {
 		res.Code = 503
 		res.SetError(policyErr)
+		return res, nil
+	}
+	if sourcing.Enabled() && outboundpolicy.HTTPSRouteActive() {
+		res.Code = 1007
+		res.SetError(gerror.New("HTTPS 群发请先在客户开发中心完成名单预检和审核"))
 		return res, nil
 	}
 

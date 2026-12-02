@@ -17,6 +17,7 @@ import (
 	"net/mail"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -120,6 +121,12 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 		if row["message_id"].String() != messageID {
 			// The message was built with another Message-ID than the reserved one.
 			return ErrMessage
+		}
+		if strings.HasPrefix(key, "manual-test:") && len(row["payload"].Bytes()) > 0 {
+			sum := sha256.Sum256(payload)
+			if row["payload_hash"].String() != hex.EncodeToString(sum[:]) {
+				return ErrIdentityDrift
+			}
 		}
 		switch state := row["state"].String(); state {
 		case "accepted":

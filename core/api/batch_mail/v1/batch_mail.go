@@ -236,12 +236,15 @@ type GetTaskMailLogsRes struct {
 }
 
 type SendTestEmailReq struct {
-	g.Meta        `path:"/batch_mail/task/send_test" method:"post" tags:"BatchMail" summary:"Send test email"`
-	Authorization string `json:"authorization" dc:"Authorization" in:"header"`
-	Addresser     string `json:"addresser" v:"required" dc:"Addresser"`
-	Subject       string `json:"subject" v:"required" dc:"Subject"`
-	Recipient     string `json:"recipient" v:"required" dc:"Recipient"`
-	TemplateId    int    `json:"template_id" v:"required" dc:"Template ID"`
+	g.Meta          `path:"/batch_mail/task/send_test" method:"post" tags:"BatchMail" summary:"Send test email"`
+	Authorization   string `json:"authorization" dc:"Authorization" in:"header"`
+	Addresser       string `json:"addresser" v:"required" dc:"Addresser"`
+	Subject         string `json:"subject" v:"required" dc:"Subject"`
+	Recipient       string `json:"recipient" v:"required" dc:"Recipient"`
+	TemplateId      int    `json:"template_id" v:"required" dc:"Template ID"`
+	RequireIdentity bool   `json:"require_identity" dc:"Use managed HTTPS sender and preview"`
+	TemplateSHA256  string `json:"template_sha256" dc:"Exact preview template fingerprint"`
+	RequestID       string `json:"request_id" dc:"Stable confirmation request ID"`
 }
 
 type SendTestEmailRes struct {
