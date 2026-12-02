@@ -115,6 +115,9 @@ export function sendTestEmail(params: {
 	subject: string
 	recipient: string
 	template_id: number
+	template_sha256?: string
+	request_id?: string
+	require_identity?: boolean
 }) {
 	return instance.post('/batch_mail/task/send_test', params, {
 		fetchOptions: {
