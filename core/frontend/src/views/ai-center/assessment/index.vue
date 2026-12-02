@@ -116,6 +116,9 @@
 		class="mb-16px"
 		>当前读取的历史任务目标与此表单不同，请按任务保存结果核对；读取不会启动新任务。</n-alert
 	>
+	<n-flex v-if="mailReviewRunId" class="mb-16px">
+		<n-button @click="openMailReviewBatch">查看本次研判的群发预检名单</n-button>
+	</n-flex>
 	<results
 		v-if="state.result"
 		:companies="state.result.companies"
@@ -164,6 +167,21 @@ const protectWhatsAppLinks = computed(
 		state.value.run?.target_channel === 'whatsapp' ||
 		state.value.result?.run.target_channel === 'whatsapp'
 )
+const router = useRouter()
+const mailReviewRunId = computed(() => {
+	const result = state.value.result
+	if (!result || protectWhatsAppLinks.value || !terminalStatuses.has(result.run.status)) return ''
+	return result.companies.length > 0 ? result.run.id : ''
+})
+
+function openMailReviewBatch() {
+	if (!mailReviewRunId.value) return
+	void router.push({
+		name: 'OutreachBatches',
+		query: { origin_kind: 'ai', origin_id: mailReviewRunId.value },
+	})
+}
+
 const route = useRoute(),
 	entryLoading = ref(false),
 	entryError = ref(''),

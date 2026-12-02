@@ -3,6 +3,7 @@ package okwhip_sourcing
 import (
 	v1 "billionmail-core/api/okwhip_sourcing/v1"
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/bulkmail"
 	"billionmail-core/internal/service/okwhip/console"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingai"
@@ -63,10 +64,10 @@ func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 	case errors.Is(err, sourcing.ErrDisabled), errors.Is(err, sourcingsearch.ErrDisabled), errors.Is(err, sourcingai.ErrDisabled):
 		request.Response.WriteStatus(http.StatusNotFound)
 		return nil, nil
-	case errors.Is(err, sourcing.ErrConflict), errors.Is(err, sourcingsearch.ErrConflict), errors.Is(err, sourcingai.ErrConflict):
+	case errors.Is(err, sourcing.ErrConflict), errors.Is(err, sourcingsearch.ErrConflict), errors.Is(err, sourcingai.ErrConflict), errors.Is(err, bulkmail.ErrReviewConflict):
 		response.Code = 1006
 		message = "数据版本或操作编号冲突，请刷新后重试"
-	case errors.Is(err, sourcing.ErrNotFound), errors.Is(err, sourcingsearch.ErrNotFound), errors.Is(err, sourcingai.ErrNotFound):
+	case errors.Is(err, sourcing.ErrNotFound), errors.Is(err, sourcingsearch.ErrNotFound), errors.Is(err, sourcingai.ErrNotFound), errors.Is(err, bulkmail.ErrReviewNotFound):
 		response.Code = 1003
 		message = "记录不存在，请刷新列表"
 	case errors.Is(err, sourcingsearch.ErrNotConfigured):
@@ -84,6 +85,9 @@ func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 	case errors.Is(err, sourcing.ErrApproval):
 		response.Code = 1003
 		message = "尚不符合入库条件：请核对身份、邮箱来源及验证、禁止联系名单和策略版本"
+	case errors.Is(err, bulkmail.ErrTooManyRecipients):
+		response.Code = 1003
+		message = "所选公司关联的邮件地址较多，请减少选择后预检（单次最多 50 条）"
 	case errors.As(err, &invalid), errors.Is(err, strictjson.ErrInvalid), errors.Is(err, sourcingai.ErrInvalid):
 		response.Code = 1003
 		message = "请求参数或导入行无效，请检查字段、映射及数量限制"

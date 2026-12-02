@@ -8,6 +8,8 @@ export const listCustomerBatches = (data: {
 	family: string
 	provider: string
 	status: string
+	origin_kind?: string
+	origin_id?: string
 	limit: number
 	offset: number
 }) => post<Page<CustomerBatch>>('batches/list', data)

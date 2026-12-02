@@ -1,0 +1,356 @@
+<template>
+	<section class="mt-16px" aria-label="群发预检">
+		<n-flex align="center">
+			<n-button type="primary" :disabled="disabled || !canPreview" :loading="busy" @click="preview">
+				群发预检
+			</n-button>
+			<span v-if="companyIds.length">已选本页 {{ companyIds.length }} 家公司</span>
+			<span v-else>勾选本页要检查的公司</span>
+			<n-button :disabled="disabled || busy" :loading="listBusy" @click="loadReviews">
+				{{ reviews ? '刷新审核名单' : '查看已提交名单' }}
+			</n-button>
+		</n-flex>
+		<n-alert v-if="error" class="mt-12px" type="error" role="alert">{{ error }}</n-alert>
+		<n-alert v-if="listError" class="mt-12px" type="error" role="alert">{{ listError }}</n-alert>
+		<n-flex v-if="reviews?.length" class="mt-12px" align="center">
+			<n-select
+				v-model:value="selectedReviewId"
+				:options="reviewOptions"
+				:disabled="disabled || busy || listBusy"
+				placeholder="选择已提交名单"
+				aria-label="选择本批次已提交名单"
+				style="min-width: 280px" />
+			<n-button :disabled="disabled || busy || listBusy || !selectedReviewId" @click="openReview">
+				打开审核名单
+			</n-button>
+		</n-flex>
+		<p v-else-if="reviews" class="text-secondary mt-12px">本批次暂无已提交的审核名单。</p>
+		<template v-if="rows">
+			<n-alert v-if="activeReview" class="mt-12px" type="info">
+				名单 #{{ activeReview.id }} · 待审核 ·
+				{{ formatDate(activeReview.created_at) }}（新加坡时间）。此处显示提交时的记录。
+			</n-alert>
+			<p class="text-secondary mt-12px mb-8px">
+				预检按邮箱去重，只查后台能核实的记录。其他系统或已经删除的历史需要人工核对。
+			</p>
+			<n-flex class="mb-12px" align="center">
+				<n-select
+					v-model:value="filter"
+					:options="statusOptions"
+					aria-label="筛选预检结果"
+					style="width: 220px" />
+				<n-popconfirm v-if="reviewSelection && rows.length" @positive-click="submitReview">
+					<template #trigger>
+						<n-button :disabled="disabled || busy" :loading="busy">提交名单审核</n-button>
+					</template>
+					按提交时的后台记录重新核对并保存。提交仅供审核，不发送邮件。
+				</n-popconfirm>
+			</n-flex>
+			<n-data-table
+				:columns="columns"
+				:data="visibleRows"
+				:row-key="row => row.key"
+				:scroll-x="690"
+				:max-height="360"
+				size="small" />
+		</template>
+	</section>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type { DataTableColumns } from 'naive-ui'
+import type { BatchCompany } from '@/types/customer-batches'
+import {
+	MAX_MAIL_PREVIEW_COMPANIES,
+	getBulkMailReview,
+	listBulkMailReviews,
+	previewBulkMail,
+	submitBulkMailReview,
+	type BulkMailPreviewRow,
+	type BulkMailReview,
+	type BulkMailReviewSummary,
+} from '@/api/modules/bulk-mail-preview'
+import { writeIntent, type Intent } from './state'
+
+const props = defineProps<{
+	batchId: number
+	companyIds: number[]
+	companies: BatchCompany[]
+	disabled: boolean
+}>()
+const emit = defineEmits<{ busy: [value: boolean] }>()
+
+const labels = {
+	invalid: '地址无效',
+	blocked: '禁止联系',
+	already_sent: '已有发送记录',
+	review: '待核实',
+	eligible: '符合预检条件',
+}
+const reasons: Record<string, string> = {
+	invalid_email: '邮箱格式无效',
+	missing_email: '这家公司没有可核对的邮箱',
+	suppressed: '命中禁止联系名单',
+	company_excluded: '公司已排除',
+	archived_duplicate: '关联资料已归档为重复项',
+	contact_opted_out: '原联系人已停用或退订',
+	positive_send_evidence: '后台有发送成功证据',
+	pending_or_unknown_send: '存在待发或结果未确认的记录',
+	missing_email_opt_in: '缺少邮箱订阅同意记录',
+	opt_in_without_matching_send: '有订阅同意，未找到匹配的发送记录',
+}
+const historyLabels: Record<string, string> = {
+	campaign_https: 'HTTPS 营销邮件',
+	campaign_smtp: '旧版 SMTP 营销邮件',
+	api_mail: 'API 投递',
+}
+const singaporeTime = new Intl.DateTimeFormat('zh-CN', {
+	timeZone: 'Asia/Singapore',
+	year: 'numeric',
+	month: '2-digit',
+	day: '2-digit',
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23',
+})
+const busy = ref(false)
+const error = ref('')
+const listBusy = ref(false)
+const listError = ref('')
+const reviews = ref<BulkMailReviewSummary[] | null>(null)
+const activeReview = ref<BulkMailReviewSummary | null>(null)
+const selectedReviewId = ref<number | null>(null)
+const reviewSelection = ref<number[] | null>(null)
+type PreviewTableRow = BulkMailPreviewRow & { key: number }
+const rows = ref<PreviewTableRow[] | null>(null)
+const filter = ref('all')
+const reviewOptions = computed(() =>
+	(reviews.value ?? []).map(review => ({
+		label: `#${review.id} · ${formatDate(review.created_at)} · ${review.recipient_count} 条`,
+		value: review.id,
+	}))
+)
+const visibleRows = computed(() =>
+	filter.value === 'all'
+		? (rows.value ?? [])
+		: (rows.value ?? []).filter(row => statusOf(row) === filter.value)
+)
+const statusOptions = computed(() => {
+	const counts = { invalid: 0, blocked: 0, already_sent: 0, review: 0, eligible: 0 }
+	for (const row of rows.value ?? []) counts[statusOf(row)]++
+	return [
+		{ label: `全部（${rows.value?.length ?? 0}）`, value: 'all' },
+		...Object.entries(counts).map(([value, count]) => ({
+			label: `${labels[value as keyof typeof labels]}（${count}）`,
+			value,
+		})),
+	]
+})
+const canPreview = computed(
+	() =>
+		!busy.value &&
+		props.batchId > 0 &&
+		props.companyIds.length > 0 &&
+		props.companyIds.length <= MAX_MAIL_PREVIEW_COMPANIES
+)
+const companyNames = computed(() => new Map(props.companies.map(row => [row.id, row.name])))
+const columns: DataTableColumns<PreviewTableRow> = [
+	{
+		title: '公司',
+		key: 'company_ids',
+		minWidth: 160,
+		render: row =>
+			row.company_ids.map(id => companyNames.value.get(id) || `公司 #${id}`).join('、'),
+	},
+	{ title: '邮箱', key: 'email', minWidth: 180, render: row => row.email || '—' },
+	{
+		title: '预检结果',
+		key: 'status',
+		minWidth: 170,
+		render: row => {
+			const label = labels[statusOf(row)]
+			const detail = lookup(reasons, row.reason) || '请核对原始记录'
+			return `${label} · ${detail}`
+		},
+	},
+	{
+		title: '最近发送（新加坡时间）',
+		key: 'last_sent_at',
+		minWidth: 180,
+		render: row => {
+			const source = lookup(historyLabels, row.history_source)
+			return [formatDate(row.last_sent_at), source].filter(Boolean).join(' · ') || '—'
+		},
+	},
+]
+
+function lookup(values: Record<string, string>, key?: string) {
+	return key && Object.hasOwn(values, key) ? values[key] : ''
+}
+
+function formatDate(seconds?: number) {
+	const date = new Date((seconds ?? 0) * 1000)
+	return seconds && !Number.isNaN(date.getTime()) ? singaporeTime.format(date) : ''
+}
+
+function statusOf(row: BulkMailPreviewRow): keyof typeof labels {
+	return Object.hasOwn(labels, row.status) ? (row.status as keyof typeof labels) : 'review'
+}
+
+let requestId = 0
+let listRequestId = 0
+let submitIntent: Intent | null = null
+function setBusy(value: boolean) {
+	busy.value = value
+	emit('busy', value)
+}
+
+function resetResult() {
+	rows.value = null
+	error.value = ''
+	activeReview.value = null
+	reviewSelection.value = null
+	filter.value = 'all'
+}
+
+watch(
+	() => props.batchId,
+	() => {
+		requestId++
+		listRequestId++
+		resetResult()
+		reviews.value = null
+		selectedReviewId.value = null
+		listError.value = ''
+		listBusy.value = false
+		submitIntent = null
+		if (busy.value) setBusy(false)
+	},
+	{ flush: 'sync' }
+)
+
+watch(
+	() => props.companyIds,
+	() => {
+		if (activeReview.value) return
+		requestId++
+		resetResult()
+		if (busy.value) setBusy(false)
+	},
+	{ flush: 'sync' }
+)
+
+onBeforeUnmount(() => {
+	requestId++
+	listRequestId++
+})
+
+async function preview() {
+	if (props.disabled || !canPreview.value) return
+	const ticket = ++requestId
+	const batchId = props.batchId
+	const companyIds = [...props.companyIds].sort((a, b) => a - b)
+	setBusy(true)
+	resetResult()
+	try {
+		const result = await previewBulkMail(batchId, companyIds)
+		if (ticket !== requestId) return
+		const expectedIds = new Set(companyIds)
+		if (
+			result?.batch_id !== batchId ||
+			!Array.isArray(result.rows) ||
+			result.rows.some(
+				row =>
+					!Array.isArray(row?.company_ids) ||
+					row.company_ids.length === 0 ||
+					row.company_ids.some(id => !expectedIds.has(id))
+			)
+		) {
+			throw new Error('Invalid preview')
+		}
+		rows.value = result.rows.map((row, key) => ({ ...row, key }))
+		reviewSelection.value = companyIds
+	} catch {
+		if (ticket === requestId) error.value = '群发预检失败，请重试。'
+	} finally {
+		if (ticket === requestId) setBusy(false)
+	}
+}
+
+async function loadReviews() {
+	if (props.disabled || listBusy.value || props.batchId <= 0) return
+	const ticket = ++listRequestId
+	const batchId = props.batchId
+	listBusy.value = true
+	listError.value = ''
+	try {
+		const result = await listBulkMailReviews(batchId)
+		if (ticket !== listRequestId) return
+		if (!Array.isArray(result?.list) || result.list.some(row => row.batch_id !== batchId)) {
+			throw new Error('Invalid review list')
+		}
+		reviews.value = result.list
+		if (!result.list.some(row => row.id === selectedReviewId.value)) selectedReviewId.value = null
+	} catch {
+		if (ticket === listRequestId) listError.value = '审核名单读取失败，请重试。'
+	} finally {
+		if (ticket === listRequestId) listBusy.value = false
+	}
+}
+
+function showSavedReview(record: BulkMailReview) {
+	if (
+		record?.batch_id !== props.batchId ||
+		record.status !== 'pending_review' ||
+		record.snapshot?.batch_id !== props.batchId ||
+		!Array.isArray(record.snapshot.rows)
+	) {
+		throw new Error('Invalid saved review')
+	}
+	rows.value = record.snapshot.rows.map((row, key) => ({ ...row, key }))
+	activeReview.value = record
+	reviewSelection.value = null
+	filter.value = 'all'
+}
+
+async function openReview() {
+	if (props.disabled || busy.value || !selectedReviewId.value) return
+	const id = selectedReviewId.value
+	const ticket = ++requestId
+	setBusy(true)
+	error.value = ''
+	try {
+		const record = await getBulkMailReview(id)
+		if (ticket !== requestId) return
+		if (record?.id !== id) throw new Error('Unexpected review ID')
+		showSavedReview(record)
+	} catch {
+		if (ticket === requestId) error.value = '无法打开这份审核名单，请重试。'
+	} finally {
+		if (ticket === requestId) setBusy(false)
+	}
+}
+
+async function submitReview() {
+	if (props.disabled || busy.value || !reviewSelection.value || !rows.value?.length) return
+	const ticket = ++requestId
+	const batchId = props.batchId
+	const companyIds = reviewSelection.value
+	setBusy(true)
+	error.value = ''
+	try {
+		submitIntent = writeIntent(submitIntent, [batchId, companyIds])
+		const record = await submitBulkMailReview(batchId, companyIds, submitIntent.key)
+		if (ticket !== requestId) return
+		showSavedReview(record)
+		submitIntent = null
+		selectedReviewId.value = record.id
+		await loadReviews()
+	} catch {
+		if (ticket === requestId) error.value = '提交结果未确认。可刷新审核名单，或重试同一份名单。'
+	} finally {
+		if (ticket === requestId) setBusy(false)
+	}
+}
+</script>

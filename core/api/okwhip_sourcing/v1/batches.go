@@ -12,3 +12,16 @@ type CustomsDefaultReq struct {
 type BatchCompaniesReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/companies" method:"post" tags:"客户开发" summary:"批次关联客户"`
 }
+
+type BatchMailPreviewReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_preview" method:"post" tags:"客户开发" summary:"预检已选批次客户的邮件历史"`
+}
+type BatchMailReviewSubmitReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_review_submit" method:"post" tags:"客户开发" summary:"提交群发名单审核"`
+}
+type BatchMailReviewListReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_review_list" method:"post" tags:"客户开发" summary:"查看已提交的批次群发审核"`
+}
+type BatchMailReviewGetReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_review_get" method:"post" tags:"客户开发" summary:"读取已提交的群发名单快照"`
+}

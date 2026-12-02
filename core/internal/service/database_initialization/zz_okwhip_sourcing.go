@@ -1,6 +1,7 @@
 package database_initialization
 
 import (
+	"billionmail-core/internal/service/okwhip/bulkmail"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"context"
 	"errors"
@@ -27,7 +28,7 @@ func initializeU3(ctx context.Context, db gdb.DB) error {
 		return errors.New("missing U3 database")
 	}
 	return db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		for _, statement := range sourcing.SchemaStatements() {
+		for _, statement := range append(sourcing.SchemaStatements(), bulkmail.SchemaStatements()...) {
 			if _, err := tx.Exec(statement); err != nil {
 				return err
 			}

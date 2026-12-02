@@ -9,6 +9,9 @@
 		{{ result.new_count }}、复用 {{ result.reused_count }}、待审 {{ result.review_count }}、冲突
 		{{ result.conflict_count }}。原资料和联系许可不会被覆盖。
 		<n-button text type="primary" @click="openCandidates">查看客户开发候选资料</n-button>
+		<n-button text type="primary" class="ml-8px" @click="openImportedBatch(result.batch_id)">
+			打开本批次做群发预检
+		</n-button>
 		<p class="break-all">规范数据 SHA256：{{ result.canonical_payload_sha256 }}</p></n-alert
 	>
 	<n-card title="1. 选择策略与数据来源" class="mb-16px">
@@ -124,6 +127,7 @@ import StrategySelect from './StrategySelect.vue'
 import { writeIntent, type Intent } from './state'
 import ImportPreviewPanel from './ImportPreview.vue'
 const router = useRouter()
+const route = useRoute()
 const creatingDefault = ref(false)
 const defaultKey = crypto.randomUUID()
 async function useDefaultStrategy() {
@@ -139,6 +143,12 @@ async function useDefaultStrategy() {
 function openCandidates() {
 	router.push({ name: 'OutreachCompanies', query: { strategy_id: selectedStrategy.value?.id } })
 }
+function openImportedBatch(importID: number) {
+	router.push({
+		name: 'OutreachBatches',
+		query: { origin_kind: 'import', origin_id: String(importID) },
+	})
+}
 const selectedStrategy = ref<Strategy | null>(null),
 	sheets = ref<string[]>([]),
 	sheetIndex = ref(0),
@@ -147,7 +157,9 @@ const selectedStrategy = ref<Strategy | null>(null),
 	declaredSHA = ref(''),
 	mapping = ref<Record<string, number | null>>({})
 const metadata = reactive({
-	source_kind: 'customs' as ImportInput['source_kind'],
+	source_kind: (route.query.from === 'batches'
+		? 'manual'
+		: 'customs') as ImportInput['source_kind'],
 	source_name: '',
 	terms_note: '',
 	terms_confirmed: false,

@@ -3,23 +3,27 @@ package authz
 import "os"
 
 const (
-	SourcingBatchCompanies   Action = "sourcing_batch_companies"
-	SourcingBatchesList      Action = "sourcing_batches_list"
-	SourcingCustomsDefault   Action = "sourcing_customs_default"
-	SourcingStrategiesList   Action = "sourcing_strategies_list"
-	SourcingStrategiesGet    Action = "sourcing_strategies_get"
-	SourcingStrategiesCreate Action = "sourcing_strategies_create"
-	SourcingStrategiesUpdate Action = "sourcing_strategies_update"
-	SourcingCompaniesList    Action = "sourcing_companies_list"
-	SourcingCompaniesGet     Action = "sourcing_companies_get"
-	SourcingCompaniesCreate  Action = "sourcing_companies_create"
-	SourcingCompaniesUpdate  Action = "sourcing_companies_update"
-	SourcingCompaniesExclude Action = "sourcing_companies_exclude"
-	SourcingEvidenceAdd      Action = "sourcing_evidence_add"
-	SourcingContactsAdd      Action = "sourcing_contacts_add"
-	SourcingImportPreview    Action = "sourcing_import_preview"
-	SourcingImportCommit     Action = "sourcing_import_commit"
-	SourcingCompaniesApprove Action = "sourcing_companies_approve"
+	SourcingBatchCompanies        Action = "sourcing_batch_companies"
+	SourcingBatchMailPreview      Action = "sourcing_batch_mail_preview"
+	SourcingBatchMailReviewSubmit Action = "sourcing_batch_mail_review_submit"
+	SourcingBatchMailReviewList   Action = "sourcing_batch_mail_review_list"
+	SourcingBatchMailReviewGet    Action = "sourcing_batch_mail_review_get"
+	SourcingBatchesList           Action = "sourcing_batches_list"
+	SourcingCustomsDefault        Action = "sourcing_customs_default"
+	SourcingStrategiesList        Action = "sourcing_strategies_list"
+	SourcingStrategiesGet         Action = "sourcing_strategies_get"
+	SourcingStrategiesCreate      Action = "sourcing_strategies_create"
+	SourcingStrategiesUpdate      Action = "sourcing_strategies_update"
+	SourcingCompaniesList         Action = "sourcing_companies_list"
+	SourcingCompaniesGet          Action = "sourcing_companies_get"
+	SourcingCompaniesCreate       Action = "sourcing_companies_create"
+	SourcingCompaniesUpdate       Action = "sourcing_companies_update"
+	SourcingCompaniesExclude      Action = "sourcing_companies_exclude"
+	SourcingEvidenceAdd           Action = "sourcing_evidence_add"
+	SourcingContactsAdd           Action = "sourcing_contacts_add"
+	SourcingImportPreview         Action = "sourcing_import_preview"
+	SourcingImportCommit          Action = "sourcing_import_commit"
+	SourcingCompaniesApprove      Action = "sourcing_companies_approve"
 )
 
 // Newly added scopes are never added to an existing token. Token issuance must
@@ -31,8 +35,16 @@ func SourcingAgentActions() []Action {
 	return append(append(actions, AIAgentActions()...), LocalSearchAgentActions()...)
 }
 
+func IsSourcingMailAction(action Action) bool {
+	switch action {
+	case SourcingBatchMailPreview, SourcingBatchMailReviewSubmit, SourcingBatchMailReviewList, SourcingBatchMailReviewGet:
+		return true
+	}
+	return false
+}
+
 func IsSourcingAction(action Action) bool {
-	if IsTaxonomyAction(action) || action == SourcingCompaniesApprove || action == SourcingCustomsDefault {
+	if IsTaxonomyAction(action) || IsSourcingMailAction(action) || action == SourcingCompaniesApprove || action == SourcingCustomsDefault {
 		return true
 	}
 	for _, known := range SourcingAgentActions() {

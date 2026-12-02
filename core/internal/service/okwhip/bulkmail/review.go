@@ -1,0 +1,165 @@
+package bulkmail
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"billionmail-core/internal/service/okwhip/customerbatch"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/google/uuid"
+)
+
+var (
+	ErrReviewConflict = errors.New("review request key was reused with another selection")
+	ErrReviewNotFound = errors.New("review does not exist")
+)
+
+type ReviewInput struct {
+	BatchID        int64   `json:"batch_id"`
+	CompanyIDs     []int64 `json:"company_ids"`
+	IdempotencyKey string  `json:"idempotency_key"`
+}
+
+type ReviewSummary struct {
+	ID             int64  `json:"id"`
+	BatchID        int64  `json:"batch_id"`
+	CreatedAt      int64  `json:"created_at"`
+	CreatedBy      int64  `json:"created_by"`
+	Status         string `json:"status"`
+	RecipientCount int    `json:"recipient_count"`
+}
+
+type Review struct {
+	ReviewSummary
+	Snapshot PreviewResult `json:"snapshot"`
+}
+
+type ReviewPage struct {
+	List []ReviewSummary `json:"list"`
+}
+
+const reviewSummaryColumns = "id,batch_id,created_at,created_by,status,recipient_count"
+const reviewColumns = reviewSummaryColumns + ",snapshot,input_hash"
+
+// SubmitReview stores a server-produced snapshot for staff to inspect. It
+// neither grants consent nor creates a campaign or email queue entry.
+func SubmitReview(ctx context.Context, db gdb.DB, actorID int64, in ReviewInput) (Review, error) {
+	empty := Review{}
+	key, err := uuid.Parse(in.IdempotencyKey)
+	if db == nil || actorID <= 0 || in.BatchID <= 0 || err != nil ||
+		key == uuid.Nil || key.String() != in.IdempotencyKey ||
+		len(in.CompanyIDs) == 0 || len(in.CompanyIDs) > 50 {
+		return empty, customerbatch.ErrInvalid
+	}
+	companyIDs := slices.Clone(in.CompanyIDs)
+	slices.Sort(companyIDs)
+	for i, id := range companyIDs {
+		if id <= 0 || (i > 0 && id == companyIDs[i-1]) {
+			return empty, customerbatch.ErrInvalid
+		}
+	}
+	selection := PreviewInput{BatchID: in.BatchID, CompanyIDs: companyIDs}
+	encoded, err := json.Marshal(selection)
+	if err != nil {
+		return empty, err
+	}
+	digest := sha256.Sum256(encoded)
+	fingerprint := hex.EncodeToString(digest[:])
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	replayQuery := "SELECT " + reviewColumns + " FROM okwhip_bulk_mail_reviews WHERE created_by=? AND idempotency_key=?"
+	previous, err := db.GetOne(ctx, replayQuery, actorID, in.IdempotencyKey)
+	if err != nil {
+		return empty, err
+	}
+	if !previous.IsEmpty() {
+		return replayReview(previous, fingerprint)
+	}
+	snapshot, err := Preview(ctx, db, selection)
+	if err != nil {
+		return empty, err
+	}
+	encoded, err = json.Marshal(snapshot)
+	if err != nil {
+		return empty, err
+	}
+	var result Review
+	err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		row, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_bulk_mail_reviews
+ (batch_id,created_at,created_by,recipient_count,idempotency_key,input_hash,snapshot)
+ VALUES (?,?,?,?,?,?,?::jsonb) ON CONFLICT (created_by,idempotency_key) DO NOTHING RETURNING `+
+			reviewColumns, in.BatchID, time.Now().Unix(), actorID, len(snapshot.Rows), in.IdempotencyKey, fingerprint, string(encoded))
+		if err != nil {
+			return err
+		}
+		if row.IsEmpty() {
+			row, err = tx.Ctx(ctx).GetOne(replayQuery, actorID, in.IdempotencyKey)
+			if err != nil {
+				return err
+			}
+		}
+		result, err = replayReview(row, fingerprint)
+		return err
+	})
+	return result, err
+}
+
+func ListReviews(ctx context.Context, db gdb.DB, batchID int64) (ReviewPage, error) {
+	page := ReviewPage{List: []ReviewSummary{}}
+	if db == nil || batchID <= 0 {
+		return page, customerbatch.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	rows, err := db.GetAll(ctx, "SELECT "+reviewSummaryColumns+
+		" FROM okwhip_bulk_mail_reviews WHERE batch_id=? ORDER BY id DESC LIMIT 30", batchID)
+	if err != nil {
+		return page, err
+	}
+	for _, row := range rows {
+		page.List = append(page.List, reviewSummary(row))
+	}
+	return page, nil
+}
+
+func GetReview(ctx context.Context, db gdb.DB, id int64) (Review, error) {
+	if db == nil || id <= 0 {
+		return Review{}, customerbatch.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	row, err := db.GetOne(ctx, "SELECT "+reviewColumns+" FROM okwhip_bulk_mail_reviews WHERE id=?", id)
+	if err != nil {
+		return Review{}, err
+	}
+	return reviewFromRow(row)
+}
+
+func replayReview(row gdb.Record, fingerprint string) (Review, error) {
+	if !row.IsEmpty() && row["input_hash"].String() != fingerprint {
+		return Review{}, ErrReviewConflict
+	}
+	return reviewFromRow(row)
+}
+
+func reviewFromRow(row gdb.Record) (Review, error) {
+	if row.IsEmpty() {
+		return Review{}, ErrReviewNotFound
+	}
+	out := Review{ReviewSummary: reviewSummary(row)}
+	err := json.Unmarshal(row["snapshot"].Bytes(), &out.Snapshot)
+	return out, err
+}
+
+func reviewSummary(row gdb.Record) ReviewSummary {
+	return ReviewSummary{
+		ID: row["id"].Int64(), BatchID: row["batch_id"].Int64(), CreatedAt: row["created_at"].Int64(),
+		CreatedBy: row["created_by"].Int64(), Status: row["status"].String(), RecipientCount: row["recipient_count"].Int(),
+	}
+}

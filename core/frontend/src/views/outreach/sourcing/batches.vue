@@ -3,6 +3,9 @@
 		>按新加坡日期统一编号，原采集时间和来源仍保留。临时搜索仅保存我方任务信息，结果未保存。</n-alert
 	>
 	<n-alert v-if="error" type="error" class="mb-16px" role="alert">{{ error }}</n-alert>
+	<n-alert v-if="handoffError" type="error" class="mb-16px" role="alert">{{
+		handoffError
+	}}</n-alert>
 	<n-card>
 		<n-flex class="mb-16px" align="center">
 			<n-input
@@ -28,6 +31,9 @@
 				aria-label="批次状态"
 				style="width: 150px" />
 			<n-button :loading="busy" @click="search">筛选 / 刷新</n-button>
+			<n-button @click="router.push({ name: 'OutreachImports', query: { from: 'batches' } })">
+				导入客户表格
+			</n-button>
 		</n-flex>
 		<n-data-table
 			:columns="columns"
@@ -55,29 +61,43 @@
 			:data="members"
 			:loading="membersBusy"
 			:row-key="row => row.id"
-			:scroll-x="600" />
+			:checked-row-keys="selectedCompanyIDs"
+			:scroll-x="600"
+			@update:checked-row-keys="updateSelectedCompanies" />
 		<n-pagination
 			v-model:page="memberPage"
 			:item-count="memberTotal"
 			:page-size="50"
-			:disabled="membersBusy"
+			:disabled="membersBusy || previewBusy"
 			@update:page="loadMembers" />
+		<bulk-mail-preview
+			v-if="membersOpen && activeBatch"
+			:key="activeBatch.id"
+			:batch-id="activeBatch.id"
+			:company-ids="selectedCompanyIDs"
+			:companies="members"
+			:disabled="membersBusy"
+			@busy="previewBusy = $event" />
 	</n-modal>
 	<company-detail :id="companyID" v-model:show="companyOpen" :strategies="[]" />
 </template>
 <script setup lang="tsx">
 import { NButton, type DataTableColumns } from 'naive-ui'
 import type { CustomerBatch, BatchCompany } from '@/types/customer-batches'
+import { MAX_MAIL_PREVIEW_COMPANIES } from '@/api/modules/bulk-mail-preview'
 import { listCustomerBatches, listBatchCompanies } from '@/api/modules/customer-batches'
 import { statusLabel } from './state'
+import BulkMailPreview from './BulkMailPreview.vue'
 import CompanyDetail from './CompanyDetail.vue'
 const router = useRouter()
+const route = useRoute()
 const date = ref(''),
 	family = ref(''),
 	provider = ref(''),
 	status = ref(''),
 	busy = ref(false),
-	error = ref('')
+	error = ref(''),
+	handoffError = ref('')
 const items = ref<CustomerBatch[]>([]),
 	page = ref(1),
 	total = ref(0)
@@ -88,6 +108,8 @@ const activeBatch = ref<CustomerBatch | null>(null),
 const members = ref<BatchCompany[]>([]),
 	memberPage = ref(1),
 	memberTotal = ref(0),
+	selectedCompanyIDs = ref<number[]>([]),
+	previewBusy = ref(false),
 	companyID = ref(0),
 	companyOpen = ref(false)
 const familyNames: Record<string, string> = {
@@ -118,7 +140,8 @@ const statuses = [
 	...Object.entries(stateNames).map(([value, label]) => ({ value, label })),
 ]
 let sequence = 0,
-	memberSequence = 0
+	memberSequence = 0,
+	handoffSequence = 0
 const columns: DataTableColumns<CustomerBatch> = [
 	{ key: 'name', title: '日期批次', width: 280 },
 	{
@@ -183,6 +206,7 @@ const columns: DataTableColumns<CustomerBatch> = [
 	},
 ]
 const memberColumns: DataTableColumns<BatchCompany> = [
+	{ type: 'selection', disabled: () => membersBusy.value || previewBusy.value },
 	{ key: 'name', title: '公司', minWidth: 200 },
 	{ key: 'domain', title: '域名', minWidth: 180 },
 	{
@@ -244,17 +268,63 @@ function openTask(row: CustomerBatch) {
 		})
 }
 function openMembers(row: CustomerBatch) {
+	handoffSequence++
 	activeBatch.value = row
 	memberPage.value = 1
+	memberTotal.value = 0
+	previewBusy.value = false
 	membersOpen.value = true
-	members.value = []
 	loadMembers()
+}
+async function openSourceBatch(originKind: unknown, originID: unknown) {
+	const ticket = ++handoffSequence
+	handoffError.value = ''
+	if (
+		(originKind !== 'import' && originKind !== 'ai') ||
+		typeof originID !== 'string' ||
+		!originID ||
+		originID.length > 128
+	)
+		return
+	try {
+		const data = await listCustomerBatches({
+			date: '',
+			family: '',
+			provider: '',
+			status: '',
+			origin_kind: originKind,
+			origin_id: originID,
+			limit: 1,
+			offset: 0,
+		})
+		if (ticket !== handoffSequence) return
+		const batch = data.list.find(
+			row =>
+				row.origin_kind === originKind &&
+				row.origin_id === originID &&
+				row.storage_mode !== 'ephemeral'
+		)
+		if (!batch) throw new Error('Source batch unavailable')
+		openMembers(batch)
+	} catch {
+		if (ticket === handoffSequence)
+			handoffError.value = '无法打开指定的客户批次，可在来源批次列表中按日期查找。'
+	}
+}
+function updateSelectedCompanies(keys: (string | number)[]) {
+	if (membersBusy.value || previewBusy.value) return
+	const visible = new Set(members.value.map(company => company.id))
+	selectedCompanyIDs.value = keys
+		.filter((id): id is number => typeof id === 'number' && visible.has(id))
+		.slice(0, MAX_MAIL_PREVIEW_COMPANIES)
 }
 async function loadMembers() {
 	if (!activeBatch.value) return
 	const ticket = ++memberSequence
 	membersBusy.value = true
 	memberError.value = ''
+	selectedCompanyIDs.value = []
+	members.value = []
 	try {
 		const data = await listBatchCompanies(activeBatch.value.id, (memberPage.value - 1) * 50)
 		if (ticket === memberSequence) {
@@ -268,9 +338,27 @@ async function loadMembers() {
 		if (ticket === memberSequence) membersBusy.value = false
 	}
 }
+watch(
+	membersOpen,
+	open => {
+		if (open) return
+		memberSequence++
+		membersBusy.value = false
+		previewBusy.value = false
+		selectedCompanyIDs.value = []
+		members.value = []
+	},
+	{ flush: 'sync' }
+)
 onMounted(load)
+watch(
+	[() => route.query.origin_kind, () => route.query.origin_id],
+	([kind, id]) => void openSourceBatch(kind, id),
+	{ immediate: true }
+)
 onUnmounted(() => {
 	sequence++
 	memberSequence++
+	handoffSequence++
 })
 </script>
