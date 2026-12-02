@@ -36,6 +36,19 @@ WHATSAPP_ACTIONS = {
     'acquisition/start', 'acquisition/get', 'acquisition/results', 'acquisition/transfer',
 }
 WORKSPACE_PATHS = {SOURCE_PREFIX: SOURCE_ACTIONS, WHATSAPP_PREFIX: WHATSAPP_ACTIONS}
+PROVIDER_SETTINGS = '/api/okwhip/mail/provider/settings'
+BULK_MODE = os.environ.get('U3_BULK_BROWSER_PREVIEW') == 'true'
+BULK_ACTIONS = {
+    'batches/list', 'batches/companies', 'batches/mail_preview',
+    'batches/mail_review_submit', 'batches/mail_review_list', 'batches/mail_review_get',
+    'batches/mail_consent_get', 'batches/mail_consent_record', 'batches/mail_consent_revoke',
+    'batches/mail_campaign_preview', 'batches/mail_campaign_queue',
+}
+if BULK_MODE:
+    # Real fixture sourcing routes, with no external AI/search/WhatsApp actions.
+    WORKSPACE_PATHS = {SOURCE_PREFIX: (SOURCE_ACTIONS - {
+        action for action in SOURCE_ACTIONS if action.startswith(('search/', 'ai/'))
+    }) | BULK_ACTIONS}
 BODY_LIMIT = 4 * 1024 * 1024
 LABEL = 'U3 本机合成验收 · 真 Go / 隔离 PostgreSQL · 不发送邮件'
 
@@ -64,9 +77,14 @@ class Handler(base.AcceptanceHandler):
         parsed = urlsplit(self.path)
         if any(parsed.path.startswith(prefix) for prefix in WORKSPACE_PATHS):
             return self.reply(405, None, LABEL)
+        if BULK_MODE and self.command == 'GET' and parsed.path == PROVIDER_SETTINGS:
+            if parsed.query or parsed.fragment:
+                return self.reply(400, None, LABEL)
+            return self.forward_local(None)
         if self.command == 'GET' and parsed.path == '/api/settings/get_version':
             return self.reply(200, {
-                'version': '4.9 · U3 本机合成验收', 'okwhip_u1_enabled': True,
+                'version': '4.9 · 群发本机合成验收' if BULK_MODE else '4.9 · U3 本机合成验收',
+                'okwhip_u1_enabled': True,
                 'okwhip_u3_enabled': True, 'okwhip_mcp_enabled': False,
                 'okwhip_u2_enabled': False,
                 'okwhip_search_enabled': os.environ.get('BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED') == 'true',
@@ -84,6 +102,10 @@ class Handler(base.AcceptanceHandler):
                 parsed.path.removeprefix(route[0]) not in route[1] or
                 len(raw) > BODY_LIMIT or self.command != 'POST'):
             return self.reply(400, None, LABEL)
+        return self.forward_local(raw)
+
+    def forward_local(self, raw):
+        parsed = urlsplit(self.path)
         headers = {'Content-Type': 'application/json'}
         authorization = self.headers.get('Authorization')
         if authorization is not None:
@@ -91,7 +113,7 @@ class Handler(base.AcceptanceHandler):
         connection = http.client.HTTPConnection(
             '127.0.0.1', self.server.owner_port, timeout=25)
         try:
-            connection.request('POST', parsed.path, body=raw, headers=headers)
+            connection.request(self.command, parsed.path, body=raw, headers=headers)
             response = connection.getresponse()
             body = response.read(16 * 1024 * 1024 + 1)
             if 300 <= response.status < 400 or len(body) > 16 * 1024 * 1024:
@@ -110,12 +132,15 @@ class Handler(base.AcceptanceHandler):
 
 def main():
     try:
+        port_ui = int(os.environ.get('U3_PREVIEW_PORT') or '4360')
+        if not 1024 <= port_ui <= 65535 or (BULK_MODE and port_ui == 4360):
+            raise ValueError('invalid separate preview port')
         port, jwt = base.load_manifest(os.environ['UM_ACCEPTANCE_MANIFEST'])
         root = base.FRONTEND / 'dist-local-preview'
         if not (root / 'index.html').is_file():
             raise ValueError('fixture build required')
         handler = functools.partial(Handler, directory=str(root))
-        with base.AcceptanceServer(('127.0.0.1', 4360), handler, port, jwt) as server:
+        with base.AcceptanceServer(('127.0.0.1', port_ui), handler, port, jwt) as server:
             server.serve_forever()
     except (KeyError, OSError, ValueError, TypeError):
         sys.stderr.write('U3 local preview failed to start.\n')
