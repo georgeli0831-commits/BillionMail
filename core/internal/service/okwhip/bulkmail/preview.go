@@ -57,6 +57,10 @@ func Preview(ctx context.Context, db gdb.DB, in PreviewInput) (PreviewResult, er
 	if err != nil {
 		return result, err
 	}
+	return assessPreviewCandidates(ctx, db, result, candidates, emails)
+}
+
+func assessPreviewCandidates(ctx context.Context, db gdb.DB, result PreviewResult, candidates []previewCandidate, emails []string) (PreviewResult, error) {
 	history, err := LookupHistory(ctx, db, emails)
 	if err != nil {
 		return result, err

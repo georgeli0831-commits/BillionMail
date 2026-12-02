@@ -4,9 +4,13 @@
 			<n-button type="primary" :disabled="disabled || !canPreview" :loading="busy" @click="preview">
 				群发预检
 			</n-button>
-			<span v-if="companyIds.length">已选本页 {{ companyIds.length }} 家公司</span>
-			<span v-else>勾选本页要检查的公司</span>
-			<n-button :disabled="disabled || busy" :loading="listBusy" @click="loadReviews">
+			<span v-if="!isManual && companyIds.length">已选 {{ companyIds.length }} 家公司</span>
+			<span v-else-if="!isManual">勾选要检查的公司</span>
+			<n-button
+				v-if="!isManual"
+				:disabled="disabled || busy"
+				:loading="listBusy"
+				@click="loadReviews">
 				{{ reviews ? '刷新审核名单' : '查看已提交名单' }}
 			</n-button>
 		</n-flex>
@@ -56,7 +60,9 @@
 				size="small" />
 			<bulk-mail-campaign
 				v-if="
-					activeReview && (activeReview.campaign || rows.some(row => row.status === 'eligible'))
+					!separateCampaign &&
+					activeReview &&
+					(activeReview.campaign || rows.some(row => row.status === 'eligible'))
 				"
 				:key="activeReview.id"
 				:review-id="activeReview.id"
@@ -64,7 +70,13 @@
 				:existing-receipt="activeReview.campaign"
 				@busy="setCampaignBusy"
 				@queued="setQueuedCampaign" />
-			<p v-else-if="activeReview" class="mt-12px">这份名单目前没有符合发送条件的邮箱。</p>
+			<p
+				v-else-if="
+					activeReview && !activeReview.campaign && !rows.some(row => row.status === 'eligible')
+				"
+				class="mt-12px">
+				这份名单目前没有符合发送条件的邮箱。
+			</p>
 		</template>
 		<bulk-mail-consent
 			v-if="consentEmail"
@@ -84,7 +96,9 @@ import {
 	getBulkMailReview,
 	listBulkMailReviews,
 	previewBulkMail,
+	previewManualBulkMail,
 	submitBulkMailReview,
+	submitManualBulkMail,
 	type BulkMailPreviewRow,
 	type BulkMailCampaignReceipt,
 	type BulkMailReview,
@@ -99,8 +113,10 @@ const props = defineProps<{
 	companyIds: number[]
 	companies: BatchCompany[]
 	disabled: boolean
+	manualRecipients?: string
+	separateCampaign?: boolean
 }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const emit = defineEmits<{ busy: [value: boolean]; review: [value: BulkMailReview | null] }>()
 
 const labels = {
 	invalid: '地址无效',
@@ -146,7 +162,8 @@ const listError = ref('')
 const reviews = ref<BulkMailReviewSummary[] | null>(null)
 const activeReview = ref<BulkMailReview | null>(null)
 const selectedReviewId = ref<number | null>(null)
-const reviewSelection = ref<number[] | null>(null)
+const isManual = computed(() => props.manualRecipients !== undefined)
+const reviewSelection = ref<number[] | string | null>(null)
 type PreviewTableRow = BulkMailPreviewRow & { key: number }
 const rows = ref<PreviewTableRow[] | null>(null)
 const filter = ref('all')
@@ -176,9 +193,11 @@ const canPreview = computed(
 	() =>
 		!busy.value &&
 		!campaignBusy.value &&
-		props.batchId > 0 &&
-		props.companyIds.length > 0 &&
-		props.companyIds.length <= MAX_MAIL_PREVIEW_COMPANIES
+		(isManual.value
+			? !!props.manualRecipients?.trim()
+			: props.batchId > 0 &&
+				props.companyIds.length > 0 &&
+				props.companyIds.length <= MAX_MAIL_PREVIEW_COMPANIES)
 )
 const companyNames = computed(() => new Map(props.companies.map(row => [row.id, row.name])))
 const columns: DataTableColumns<PreviewTableRow> = [
@@ -187,7 +206,9 @@ const columns: DataTableColumns<PreviewTableRow> = [
 		key: 'company_ids',
 		minWidth: 160,
 		render: row =>
-			row.company_ids.map(id => companyNames.value.get(id) || `公司 #${id}`).join('、'),
+			isManual.value
+				? '手动录入'
+				: row.company_ids.map(id => companyNames.value.get(id) || `公司 #${id}`).join('、'),
 	},
 	{ title: '邮箱', key: 'email', minWidth: 180, render: row => row.email || '—' },
 	{
@@ -270,6 +291,8 @@ function resetResult() {
 	filter.value = 'all'
 }
 
+watch(activeReview, value => emit('review', value), { flush: 'sync' })
+
 function consentChanged() {
 	resetResult()
 	consentNotice.value = '订阅许可已更新。请重新预检名单，使用最新状态。'
@@ -292,9 +315,9 @@ watch(
 )
 
 watch(
-	() => props.companyIds,
+	[() => props.companyIds, () => props.manualRecipients],
 	() => {
-		if (activeReview.value) return
+		if (!props.separateCampaign && activeReview.value) return
 		requestId++
 		resetResult()
 		if (busy.value) setBusy(false)
@@ -312,10 +335,14 @@ async function preview() {
 	const ticket = ++requestId
 	const batchId = props.batchId
 	const companyIds = [...props.companyIds].sort((a, b) => a - b)
+	const addresses = props.manualRecipients?.trim()
 	setBusy(true)
 	resetResult()
 	try {
-		const result = await previewBulkMail(batchId, companyIds)
+		const result =
+			addresses === undefined
+				? await previewBulkMail(batchId, companyIds)
+				: await previewManualBulkMail(addresses)
 		if (ticket !== requestId) return
 		const expectedIds = new Set(companyIds)
 		if (
@@ -324,16 +351,20 @@ async function preview() {
 			result.rows.some(
 				row =>
 					!Array.isArray(row?.company_ids) ||
-					row.company_ids.length === 0 ||
-					row.company_ids.some(id => !expectedIds.has(id))
+					(addresses === undefined && row.company_ids.length === 0) ||
+					(addresses === undefined && row.company_ids.some(id => !expectedIds.has(id)))
 			)
 		) {
 			throw new Error('Invalid preview')
 		}
 		rows.value = result.rows.map((row, key) => ({ ...row, key }))
-		reviewSelection.value = companyIds
+		reviewSelection.value = addresses ?? companyIds
 	} catch {
-		if (ticket === requestId) error.value = '群发预检失败，请重试。'
+		if (ticket === requestId)
+			error.value =
+				addresses === undefined
+					? '群发预检失败，请重试。'
+					: '无法预检。请检查邮箱格式，单次最多 50 个地址。'
 	} finally {
 		if (ticket === requestId) setBusy(false)
 	}
@@ -397,19 +428,22 @@ async function submitReview() {
 	if (props.disabled || busy.value || !reviewSelection.value || !rows.value?.length) return
 	const ticket = ++requestId
 	const batchId = props.batchId
-	const companyIds = reviewSelection.value
+	const selection = reviewSelection.value
 	setBusy(true)
 	error.value = ''
 	try {
-		submitIntent = writeIntent(submitIntent, [batchId, companyIds])
-		const record = await submitBulkMailReview(batchId, companyIds, submitIntent.key)
+		submitIntent = writeIntent(submitIntent, [batchId, selection])
+		const record =
+			typeof selection === 'string'
+				? await submitManualBulkMail(selection, submitIntent.key)
+				: await submitBulkMailReview(batchId, selection, submitIntent.key)
 		if (ticket !== requestId) return
 		showSavedReview(record)
 		submitIntent = null
 		selectedReviewId.value = record.id
 		await loadReviews()
 	} catch {
-		if (ticket === requestId) error.value = '提交结果未确认。可刷新审核名单，或重试同一份名单。'
+		if (ticket === requestId) error.value = '提交结果未确认。请保留同一份名单重试。'
 	} finally {
 		if (ticket === requestId) setBusy(false)
 	}

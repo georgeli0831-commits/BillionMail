@@ -7,6 +7,9 @@
 		</n-alert>
 		<template v-else>
 			<n-alert v-if="error" type="warning" class="mb-12px" role="alert">{{ error }}</n-alert>
+			<p v-if="!reviewId" class="text-secondary mb-12px">
+				提交合格的收件名单后，可核对最终发送内容。
+			</p>
 			<n-alert v-if="!loading && !senders.length" type="info" class="mb-12px">
 				请在「设置 → HTTPS 邮件服务」配置群发发件邮箱并确认回复地址。
 				<n-button text type="primary" :disabled="busy || uncertain" @click="loadOptions"
@@ -83,11 +86,15 @@ import {
 } from '@/api/modules/bulk-mail-preview'
 
 const props = defineProps<{
-	reviewId: number
+	reviewId?: number
 	disabled: boolean
 	existingReceipt?: BulkMailCampaignReceipt
 }>()
-const emit = defineEmits<{ busy: [value: boolean]; queued: [receipt: BulkMailCampaignReceipt] }>()
+const emit = defineEmits<{
+	busy: [value: boolean]
+	locked: [value: boolean]
+	queued: [receipt: BulkMailCampaignReceipt]
+}>()
 const sender = ref<string | null>(null)
 const template = ref<number | null>(null)
 const subject = ref('')
@@ -104,7 +111,12 @@ const receipt = computed(() => props.existingReceipt ?? queued.value)
 let generation = 0
 
 const complete = computed(
-	() => sender.value && template.value && subject.value.trim() && postal.value.trim().length >= 10
+	() =>
+		props.reviewId &&
+		sender.value &&
+		template.value &&
+		subject.value.trim() &&
+		postal.value.trim().length >= 10
 )
 
 function setBusy(value: boolean) {
@@ -113,10 +125,19 @@ function setBusy(value: boolean) {
 }
 
 watch(
-	[sender, template, subject, postal],
+	[sender, template, subject, postal, () => props.reviewId],
 	() => {
 		prepared.value = null
 		error.value = ''
+	},
+	{ flush: 'sync' }
+)
+watch(uncertain, value => emit('locked', value), { flush: 'sync' })
+watch(
+	() => props.reviewId,
+	() => {
+		queued.value = null
+		uncertain.value = false
 	},
 	{ flush: 'sync' }
 )
@@ -155,6 +176,7 @@ async function loadOptions() {
 async function preview() {
 	if (
 		!complete.value ||
+		!props.reviewId ||
 		!sender.value ||
 		!template.value ||
 		receipt.value ||

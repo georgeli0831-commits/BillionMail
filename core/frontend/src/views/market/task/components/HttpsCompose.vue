@@ -4,7 +4,7 @@
 			{{ loadError }}
 			<n-button text type="primary" :disabled="busy" @click="load">重试</n-button>
 		</n-alert>
-		<n-tabs v-model:value="mode" type="line" :disabled="busy">
+		<n-tabs v-model:value="mode" type="line" :disabled="busy || bulkBusy">
 			<n-tab-pane name="single" tab="单发测试">
 				<n-grid cols="1 m:2" responsive="screen" :x-gap="24" :y-gap="16">
 					<n-gi>
@@ -105,14 +105,8 @@
 					</n-gi>
 				</n-grid>
 			</n-tab-pane>
-			<n-tab-pane name="bulk" tab="群发营销">
-				<p class="mb-16px">从客户开发的来源批次勾选收件人，再核对历史发送、退订和订阅许可。</p>
-				<n-space>
-					<n-button type="primary" @click="router.push({ name: 'OutreachBatches' })"
-						>从客户开发选收件人</n-button
-					>
-					<n-button @click="router.push({ name: 'OutreachImports' })">导入客户表格</n-button>
-				</n-space>
+			<n-tab-pane name="bulk" tab="群发营销" display-directive="show:lazy">
+				<bulk-composer @busy="bulkBusy = $event" />
 			</n-tab-pane>
 		</n-tabs>
 	</n-card>
@@ -126,12 +120,14 @@ import { getTaskDetails, sendTestEmail } from '@/api/modules/market/task'
 import { addTemplate, getTemplateAll } from '@/api/modules/market/template'
 import { useGlobalStore } from '@/store'
 import type { Template } from '../../template/interface'
+import BulkComposer from './BulkComposer.vue'
 
 const emit = defineEmits<{ legacy: [] }>()
 const router = useRouter()
 const route = useRoute()
 const globalStore = useGlobalStore()
 const mode = ref('single')
+const bulkBusy = ref(false)
 const bodyMode = ref<'template' | 'plain' | 'html'>('template')
 const sender = ref<string | null>(null)
 const senderOptions = ref<{ label: string; value: string }[]>([])

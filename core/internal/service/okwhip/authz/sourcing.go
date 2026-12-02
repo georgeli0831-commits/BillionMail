@@ -5,6 +5,8 @@ import "os"
 const (
 	SourcingBatchCompanies           Action = "sourcing_batch_companies"
 	SourcingBatchMailPreview         Action = "sourcing_batch_mail_preview"
+	SourcingBatchMailManualPreview   Action = "sourcing_batch_mail_manual_preview"
+	SourcingBatchMailManualSubmit    Action = "sourcing_batch_mail_manual_submit"
 	SourcingBatchMailReviewSubmit    Action = "sourcing_batch_mail_review_submit"
 	SourcingBatchMailReviewList      Action = "sourcing_batch_mail_review_list"
 	SourcingBatchMailReviewGet       Action = "sourcing_batch_mail_review_get"
@@ -42,7 +44,8 @@ func SourcingAgentActions() []Action {
 
 func IsSourcingMailAction(action Action) bool {
 	switch action {
-	case SourcingBatchMailPreview, SourcingBatchMailReviewSubmit, SourcingBatchMailReviewList, SourcingBatchMailReviewGet,
+	case SourcingBatchMailPreview, SourcingBatchMailManualPreview, SourcingBatchMailManualSubmit,
+		SourcingBatchMailReviewSubmit, SourcingBatchMailReviewList, SourcingBatchMailReviewGet,
 		SourcingBatchMailConsentGet, SourcingBatchMailConsentRecord, SourcingBatchMailConsentRevoke,
 		SourcingBatchMailCampaignPreview, SourcingBatchMailCampaignQueue:
 		return true

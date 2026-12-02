@@ -175,7 +175,7 @@ func ReadOnly(action authz.Action) bool {
 	}
 	if authz.IsSourcingMailAction(action) {
 		switch action {
-		case authz.SourcingBatchMailReviewSubmit, authz.SourcingBatchMailConsentRecord,
+		case authz.SourcingBatchMailReviewSubmit, authz.SourcingBatchMailManualSubmit, authz.SourcingBatchMailConsentRecord,
 			authz.SourcingBatchMailConsentRevoke, authz.SourcingBatchMailCampaignQueue:
 			return false
 		default:

@@ -112,6 +112,7 @@ func TestPostgresBulkMailPreview(t *testing.T) {
 	}
 	verifyReviewSubmission(t, ctx, db)
 	verifyCampaignQueue(t, ctx, db)
+	verifyManualCampaign(t, ctx, db)
 	verifyConsentEvidence(t, ctx, db)
 }
 

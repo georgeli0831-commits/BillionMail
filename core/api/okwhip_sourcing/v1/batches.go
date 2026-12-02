@@ -16,6 +16,12 @@ type BatchCompaniesReq struct {
 type BatchMailPreviewReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_preview" method:"post" tags:"客户开发" summary:"预检已选批次客户的邮件历史"`
 }
+type BatchMailManualPreviewReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_manual_preview" method:"post" tags:"客户开发" summary:"预检手动输入的收件人"`
+}
+type BatchMailManualSubmitReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_manual_submit" method:"post" tags:"客户开发" summary:"提交手动输入的收件人审核"`
+}
 type BatchMailReviewSubmitReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_review_submit" method:"post" tags:"客户开发" summary:"提交群发名单审核"`
 }

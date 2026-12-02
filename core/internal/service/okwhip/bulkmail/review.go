@@ -52,10 +52,7 @@ const reviewColumns = reviewSummaryColumns + ",snapshot,input_hash"
 // neither grants consent nor creates a campaign or email queue entry.
 func SubmitReview(ctx context.Context, db gdb.DB, actorID int64, in ReviewInput) (Review, error) {
 	empty := Review{}
-	key, err := uuid.Parse(in.IdempotencyKey)
-	if db == nil || actorID <= 0 || in.BatchID <= 0 || err != nil ||
-		key == uuid.Nil || key.String() != in.IdempotencyKey ||
-		len(in.CompanyIDs) == 0 || len(in.CompanyIDs) > 50 {
+	if in.BatchID <= 0 || len(in.CompanyIDs) == 0 || len(in.CompanyIDs) > 50 {
 		return empty, customerbatch.ErrInvalid
 	}
 	companyIDs := slices.Clone(in.CompanyIDs)
@@ -66,6 +63,19 @@ func SubmitReview(ctx context.Context, db gdb.DB, actorID int64, in ReviewInput)
 		}
 	}
 	selection := PreviewInput{BatchID: in.BatchID, CompanyIDs: companyIDs}
+	return submitReview(ctx, db, actorID, in.BatchID, in.IdempotencyKey, selection, func(ctx context.Context) (PreviewResult, error) {
+		return Preview(ctx, db, selection)
+	})
+}
+
+func submitReview(ctx context.Context, db gdb.DB, actorID, batchID int64, idempotencyKey string, selection any,
+	preview func(context.Context) (PreviewResult, error),
+) (Review, error) {
+	empty := Review{}
+	key, err := uuid.Parse(idempotencyKey)
+	if db == nil || actorID <= 0 || err != nil || key == uuid.Nil || key.String() != idempotencyKey {
+		return empty, customerbatch.ErrInvalid
+	}
 	encoded, err := json.Marshal(selection)
 	if err != nil {
 		return empty, err
@@ -75,14 +85,14 @@ func SubmitReview(ctx context.Context, db gdb.DB, actorID int64, in ReviewInput)
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	replayQuery := "SELECT " + reviewColumns + " FROM okwhip_bulk_mail_reviews WHERE created_by=? AND idempotency_key=?"
-	previous, err := db.GetOne(ctx, replayQuery, actorID, in.IdempotencyKey)
+	previous, err := db.GetOne(ctx, replayQuery, actorID, idempotencyKey)
 	if err != nil {
 		return empty, err
 	}
 	if !previous.IsEmpty() {
 		return replayReview(previous, fingerprint)
 	}
-	snapshot, err := Preview(ctx, db, selection)
+	snapshot, err := preview(ctx)
 	if err != nil {
 		return empty, err
 	}
@@ -94,13 +104,13 @@ func SubmitReview(ctx context.Context, db gdb.DB, actorID int64, in ReviewInput)
 	err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		row, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_bulk_mail_reviews
  (batch_id,created_at,created_by,recipient_count,idempotency_key,input_hash,snapshot)
- VALUES (?,?,?,?,?,?,?::jsonb) ON CONFLICT (created_by,idempotency_key) DO NOTHING RETURNING `+
-			reviewColumns, in.BatchID, time.Now().Unix(), actorID, len(snapshot.Rows), in.IdempotencyKey, fingerprint, string(encoded))
+ VALUES (NULLIF(CAST(? AS BIGINT),0),?,?,?,?,?,?::jsonb) ON CONFLICT (created_by,idempotency_key) DO NOTHING RETURNING `+
+			reviewColumns, batchID, time.Now().Unix(), actorID, len(snapshot.Rows), idempotencyKey, fingerprint, string(encoded))
 		if err != nil {
 			return err
 		}
 		if row.IsEmpty() {
-			row, err = tx.Ctx(ctx).GetOne(replayQuery, actorID, in.IdempotencyKey)
+			row, err = tx.Ctx(ctx).GetOne(replayQuery, actorID, idempotencyKey)
 			if err != nil {
 				return err
 			}

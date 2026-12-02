@@ -40,6 +40,7 @@ PROVIDER_SETTINGS = '/api/okwhip/mail/provider/settings'
 BULK_MODE = os.environ.get('U3_BULK_BROWSER_PREVIEW') == 'true'
 BULK_ACTIONS = {
     'batches/list', 'batches/companies', 'batches/mail_preview',
+    'batches/mail_manual_preview', 'batches/mail_manual_submit',
     'batches/mail_review_submit', 'batches/mail_review_list', 'batches/mail_review_get',
     'batches/mail_consent_get', 'batches/mail_consent_record', 'batches/mail_consent_revoke',
     'batches/mail_campaign_preview', 'batches/mail_campaign_queue',

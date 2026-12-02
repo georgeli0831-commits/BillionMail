@@ -189,6 +189,9 @@ func buildCampaign(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPr
 	if err != nil {
 		return out, frozen, err
 	}
+	if review.BatchID != review.Snapshot.BatchID {
+		return out, frozen, ErrCampaignChanged
+	}
 	emails := make([]string, 0, len(review.Snapshot.Rows))
 	delivery := make([]string, 0, len(review.Snapshot.Rows))
 	for _, row := range review.Snapshot.Rows {
@@ -207,7 +210,12 @@ func buildCampaign(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPr
 	if err := verifyCampaignRecipients(ctx, tx, emails); err != nil {
 		return out, frozen, err
 	}
-	if err := verifyCampaignSources(ctx, tx, review.Snapshot.Rows); err != nil {
+	if review.BatchID == 0 {
+		err = verifyManualSources(ctx, tx, emails)
+	} else {
+		err = verifyCampaignSources(ctx, tx, review.Snapshot.Rows)
+	}
+	if err != nil {
 		return out, frozen, err
 	}
 	if err := campaignBudget(ctx, tx, len(emails), time.Now().UTC()); err != nil {

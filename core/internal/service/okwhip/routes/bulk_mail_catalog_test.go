@@ -21,6 +21,8 @@ func TestBulkMailReviewRoutesRemainUIOnly(t *testing.T) {
 	}
 	for operation, action := range map[string]authz.Action{
 		"mail_preview":          authz.SourcingBatchMailPreview,
+		"mail_manual_preview":   authz.SourcingBatchMailManualPreview,
+		"mail_manual_submit":    authz.SourcingBatchMailManualSubmit,
 		"mail_review_submit":    authz.SourcingBatchMailReviewSubmit,
 		"mail_review_list":      authz.SourcingBatchMailReviewList,
 		"mail_review_get":       authz.SourcingBatchMailReviewGet,

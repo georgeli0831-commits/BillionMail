@@ -89,6 +89,12 @@ func invoke(ctx context.Context, action authz.Action) (*v1.Response, error) {
 	case errors.Is(err, bulkmail.ErrTooManyRecipients):
 		response.Code = 1003
 		message = "所选公司关联的邮件地址较多，请减少选择后预检（单次最多 50 条）"
+	case errors.Is(err, bulkmail.ErrManualAddresses):
+		response.Code = 1003
+		message = "请填写有效邮箱地址，用换行、逗号或分号分隔"
+	case errors.Is(err, bulkmail.ErrManualAddressLimit):
+		response.Code = 1003
+		message = "手动输入单次最多 50 条邮箱地址"
 	case errors.Is(err, bulkmail.ErrConsentInvalid):
 		response.Code = 1003
 		message = "请核对邮箱、明确许可来源、证据编号和发生时间"

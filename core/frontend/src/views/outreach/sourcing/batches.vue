@@ -143,6 +143,27 @@ let sequence = 0,
 	memberSequence = 0,
 	handoffSequence = 0
 const columns: DataTableColumns<CustomerBatch> = [
+	{
+		key: 'action',
+		title: '操作',
+		width: 200,
+		fixed: 'left',
+		render: row =>
+			row.storage_mode === 'ephemeral' ? (
+				'临时结果未保存'
+			) : (
+				<>
+					<NButton size="small" onClick={() => openMembers(row)}>
+						选择客户
+					</NButton>
+					{['ai', 'local_filter', 'discovery'].includes(row.origin_kind) ? (
+						<NButton size="small" class="ml-8px" onClick={() => openTask(row)}>
+							查看任务
+						</NButton>
+					) : null}
+				</>
+			),
+	},
 	{ key: 'name', title: '日期批次', width: 280 },
 	{
 		key: 'family',
@@ -183,26 +204,6 @@ const columns: DataTableColumns<CustomerBatch> = [
 		title: '处理结果数',
 		width: 100,
 		render: row => (row.counts_known ? row.result_count : '未核实'),
-	},
-	{
-		key: 'action',
-		title: '查看',
-		width: 220,
-		render: row =>
-			row.storage_mode === 'ephemeral' ? (
-				'临时结果未保存'
-			) : (
-				<>
-					<NButton size="small" onClick={() => openMembers(row)}>
-						关联客户
-					</NButton>
-					{['ai', 'local_filter', 'discovery'].includes(row.origin_kind) ? (
-						<NButton size="small" class="ml-8px" onClick={() => openTask(row)}>
-							查看任务
-						</NButton>
-					) : null}
-				</>
-			),
 	},
 ]
 const memberColumns: DataTableColumns<BatchCompany> = [

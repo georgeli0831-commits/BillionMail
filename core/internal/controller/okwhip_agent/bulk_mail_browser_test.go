@@ -70,6 +70,12 @@ func seedBrowserBulkMail(t *testing.T, f *ownerFixture) {
 	}); err != nil {
 		t.Fatalf("synthetic opt-in setup failed: %v", err)
 	}
+	if _, err := bulkmail.RecordConsent(context.Background(), f.db, 1, bulkmail.ConsentInput{
+		Email: "manual-subscriber@preview.example.invalid", Source: "recipient_reply",
+		Reference: "SYNTHETIC-OPT-IN-MANUAL", OccurredAt: time.Now().Add(-time.Minute).Unix(), Explicit: true,
+	}); err != nil {
+		t.Fatalf("manual synthetic opt-in setup failed: %v", err)
+	}
 
 	// The provider package's configuration path is relative. Point the
 	// process at a fresh private directory before using the real settings API.

@@ -20,6 +20,12 @@ func (c *ControllerV1) BatchCompanies(ctx context.Context, req *v1.BatchCompanie
 func (c *ControllerV1) BatchMailPreview(ctx context.Context, req *v1.BatchMailPreviewReq) (*v1.Response, error) {
 	return invoke(ctx, authz.SourcingBatchMailPreview)
 }
+func (c *ControllerV1) BatchMailManualPreview(ctx context.Context, req *v1.BatchMailManualPreviewReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailManualPreview)
+}
+func (c *ControllerV1) BatchMailManualSubmit(ctx context.Context, req *v1.BatchMailManualSubmitReq) (*v1.Response, error) {
+	return invoke(ctx, authz.SourcingBatchMailManualSubmit)
+}
 func (c *ControllerV1) BatchMailReviewSubmit(ctx context.Context, req *v1.BatchMailReviewSubmitReq) (*v1.Response, error) {
 	return invoke(ctx, authz.SourcingBatchMailReviewSubmit)
 }

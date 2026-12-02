@@ -32,6 +32,22 @@ func executeBatches(ctx context.Context, db gdb.DB, p authz.Principal, action au
 			return nil, false, &sourcing.ValidationError{Message: "所选公司不属于可预检的批次"}
 		}
 		return result, false, err
+	case authz.SourcingBatchMailManualPreview:
+		var in struct {
+			Addresses string `json:"addresses"`
+		}
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, false, err
+		}
+		result, err := bulkmail.PreviewManual(ctx, db, in.Addresses)
+		return result, false, err
+	case authz.SourcingBatchMailManualSubmit:
+		var in bulkmail.ManualReviewInput
+		if err := strictjson.Decode(raw, &in); err != nil {
+			return nil, true, err
+		}
+		result, err := bulkmail.SubmitManualReview(ctx, db, actor.ID, in)
+		return result, true, validateMailReviewError(err)
 	case authz.SourcingBatchMailReviewSubmit:
 		var in bulkmail.ReviewInput
 		if err := strictjson.Decode(raw, &in); err != nil {

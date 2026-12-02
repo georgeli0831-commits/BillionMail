@@ -43,6 +43,17 @@ export const previewBulkMail = (batchId: number, companyIds: number[]) =>
 		company_ids: companyIds,
 	})
 
+export const previewManualBulkMail = (addresses: string) =>
+	instance.post<BulkMailPreviewResult, BulkMailPreviewResult>(`${base}/mail_manual_preview`, {
+		addresses,
+	})
+
+export const submitManualBulkMail = (addresses: string, idempotencyKey: string) =>
+	instance.post<BulkMailReview, BulkMailReview>(`${base}/mail_manual_submit`, {
+		addresses,
+		idempotency_key: idempotencyKey,
+	})
+
 export const submitBulkMailReview = (
 	batchId: number,
 	companyIds: number[],
