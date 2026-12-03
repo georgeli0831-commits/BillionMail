@@ -8,6 +8,7 @@ import (
 	"billionmail-core/internal/service/database_initialization"
 	"billionmail-core/internal/service/maillog_stat"
 	"billionmail-core/internal/service/middlewares"
+	"billionmail-core/internal/service/okwhip/abtracking"
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/agenthttp"
 	"billionmail-core/internal/service/okwhip/authz"
@@ -252,6 +253,9 @@ var (
 					if middleware.IsPublicUnsubscribeRequest(r.Method, r.URL.Path) {
 						return
 					}
+					if abtracking.PublicRequest(r.Method, r.URL.Path) {
+						return
+					}
 					// Safe path check
 					if safepath != "" {
 						if r.URL.Path == "/"+safepath {
@@ -459,6 +463,7 @@ var (
 			})
 
 			// Email Campaign Tracker
+			abtracking.Register(s)
 			s.BindHandler("/pmta/*any", func(r *ghttp.Request) {
 				maillog_stat.CampaignEventHandler(r, r.Get("any").String())
 			})

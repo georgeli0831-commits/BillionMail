@@ -1,8 +1,10 @@
 package middleware
 
 import (
-	"github.com/gogf/gf/v2/net/ghttp"
 	"net/http"
+
+	"billionmail-core/internal/service/okwhip/abtracking"
+	"github.com/gogf/gf/v2/net/ghttp"
 )
 
 // UnsubscribePrivacy removes bearer links from framework access/error logs only
@@ -24,6 +26,9 @@ func RedactUnsubscribeRequest(r *ghttp.Request) {
 		r.RequestURI = r.URL.Path
 		r.Header.Del("Referer")
 		r.Header.Del("Cf-Access-Jwt-Assertion")
+		if r.URL.Path == abtracking.PublicPath {
+			r.Header.Set("User-Agent", "public-ab-tracking")
+		}
 		return
 	}
 	if !IsUnsubscribePath(r.URL.Path) {
@@ -56,6 +61,7 @@ func IsPublicUnsubscribeRequest(method, path string) bool {
 func IsAuthSecretPath(path string) bool {
 	switch path {
 	case "/login", "/settings/account-security", "/api/okwhip/auth/google/callback", "/api/okwhip/auth/cf/login", "/api/okwhip/auth/cf/bind",
+		abtracking.PublicPath,
 		// WhatsApp Cloud API subscription check carries hub.verify_token (2026-12-01).
 		"/api/okwhip/whatsapp/webhook":
 		return true

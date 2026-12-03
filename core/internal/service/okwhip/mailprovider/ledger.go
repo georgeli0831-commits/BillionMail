@@ -103,7 +103,7 @@ func idempotencyFor(key string, attempt int) string {
 
 // begin decides, under a row lock, whether this dispatch may call the provider
 // and with which exact bytes. It commits the decision before any network I/O.
-func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte, beforeDispatch func(context.Context, gdb.TX) error) (plan, error) {
+func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte, beforeDispatch func(context.Context, gdb.TX) error, noRetryAfterRejection bool) (plan, error) {
 	var p plan
 	var policyErr error
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
@@ -131,7 +131,11 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 				return ErrIdentityDrift
 			}
 		}
-		switch state := row["state"].String(); state {
+		state := row["state"].String()
+		if state == "rejected" && noRetryAfterRejection {
+			return ErrRejected
+		}
+		switch state {
 		case "accepted":
 			// Acceptance only confirms the frozen sender and recipients.
 			if !sameIdentity(cfg, row["payload"].Bytes(), currentReq) {
@@ -184,7 +188,7 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 	if policyErr != nil {
 		return plan{}, policyErr
 	}
-	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) || errors.Is(err, ErrIdentityDrift) {
+	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) || errors.Is(err, ErrIdentityDrift) || errors.Is(err, ErrRejected) {
 		return plan{}, err
 	}
 	if err != nil {

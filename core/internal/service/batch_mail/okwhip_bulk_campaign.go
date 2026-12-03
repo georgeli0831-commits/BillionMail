@@ -8,6 +8,7 @@ import (
 
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/mail_service"
+	"billionmail-core/internal/service/okwhip/abtracking"
 	"billionmail-core/internal/service/okwhip/bulkmail"
 	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/suppression"
@@ -71,13 +72,28 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 		result.Error = err
 		return result
 	}
+	body := oneClickBody(frozen.HTML, link)
+	if frozen.ABVariant == "B" {
+		trackingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		links, trackingErr := abtracking.Issue(trackingCtx, g.DB(), link, int64(task.Id), int64(recipient.Id))
+		cancel()
+		if trackingErr != nil {
+			result.Error = &suppression.LookupError{Err: trackingErr}
+			return result
+		}
+		body, err = abtracking.RenderVariantB(body, links)
+		if err != nil {
+			result.Error = pauseManagedSender(ctx, task.Id)
+			return result
+		}
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	_, err = frozenDeliver(sendCtx, mailprovider.Mail{
 		From: identity.From(), ReplyTo: identity.ReplyTo, To: []string{recipient.Recipient},
-		Subject: frozen.Subject, HTML: oneClickBody(frozen.HTML, link),
+		Subject: frozen.Subject, HTML: body,
 		Headers:     map[string]string{"List-Unsubscribe": "<" + link + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
-		DispatchKey: dispatch, MessageID: messageID,
+		DispatchKey: dispatch, MessageID: messageID, NoRetryAfterRejection: frozen.ABVariant != "",
 		BeforeDispatch: func(ctx context.Context, tx gdb.TX) error {
 			// This check and the start of the durable attempt commit together.
 			// The transaction is released before HTTP, so an opt-out does not
@@ -89,7 +105,7 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 			if err == nil {
 				return mailprovider.CheckCampaignLimitTx(ctx, tx)
 			}
-			if suppression.IsSuppressed(err) || errors.Is(err, bulkmail.ErrCampaignPolicy) {
+			if suppression.IsSuppressed(err) || errors.Is(err, bulkmail.ErrCampaignPolicy) || errors.Is(err, bulkmail.ErrABRejected) {
 				return err
 			}
 			return &suppression.LookupError{Err: err}
@@ -101,12 +117,26 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 	case errors.Is(err, bulkmail.ErrCampaignPolicy), errors.Is(err, errFrozenSender), errors.Is(err, mailprovider.ErrSender),
 		outboundpolicy.IsDisabled(err) && !outboundpolicy.HTTPSRouteActive():
 		result.Error = pauseManagedSender(ctx, task.Id)
+	case frozen.ABVariant != "" && mailprovider.IsLimit(err):
+		// A shared cooldown leaves an untouched recipient pending. A
+		// definitive 429 on this A/B dispatch itself must never send again.
+		result.Error = abCampaignLimitOutcome(ctx, dispatch, err)
 	default:
 		result.Error = err
 	}
 	result.Success = result.Error == nil
 	result.MessageID = messageID
 	return result
+}
+
+func abCampaignLimitOutcome(ctx context.Context, dispatch string, limit error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	state, err := g.DB().GetValue(ctx, "SELECT state FROM okwhip_mail_https_dispatch WHERE dispatch_key=?", dispatch)
+	if err == nil && state.String() == "rejected" {
+		return bulkmail.ErrABRejected
+	}
+	return limit
 }
 
 func pauseManagedSender(ctx context.Context, id int) error {

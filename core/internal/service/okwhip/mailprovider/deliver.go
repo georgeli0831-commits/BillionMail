@@ -69,6 +69,9 @@ type Mail struct {
 	// BeforeDispatch validates a durable managed recipient in the same
 	// database transaction that commits the decision to start the attempt.
 	BeforeDispatch func(context.Context, gdb.TX) error
+	// NoRetryAfterRejection keeps a definitive refusal terminal for an
+	// approved one-attempt campaign. It retains same-key uncertainty recovery.
+	NoRetryAfterRejection bool
 }
 
 type Result struct {
@@ -181,12 +184,18 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if (m.BeforeDispatch != nil && !campaign && !testBatch) || (testBatch && m.BeforeDispatch == nil) {
 		return Result{}, ErrMessage
 	}
+	if m.NoRetryAfterRejection && (!campaign || m.BeforeDispatch == nil) {
+		return Result{}, ErrMessage
+	}
 	if !durable && !idemKey.MatchString(m.IdempotencyKey) {
 		return Result{}, ErrMessage
 	}
 	req, err := build(cfg, m)
 	if err != nil {
 		return Result{}, err
+	}
+	if err := requireABTestEnvelope(campaign, m.BeforeDispatch != nil, req.To); err != nil {
+		return Result{}, notStarted(err)
 	}
 	raw, err := json.Marshal(req)
 	if err != nil || len(raw) > MaxBody {
@@ -205,7 +214,7 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 				return Result{}, err
 			}
 		}
-		deliveryPlan, err = begin(ctx, db, cfg, m.DispatchKey, m.MessageID, req, raw, m.BeforeDispatch)
+		deliveryPlan, err = begin(ctx, db, cfg, m.DispatchKey, m.MessageID, req, raw, m.BeforeDispatch, m.NoRetryAfterRejection)
 		if err != nil {
 			return Result{}, err
 		}

@@ -43,3 +43,23 @@ func TestBulkMailReviewRoutesRemainUIOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestABMailOperationsRequireAdminUI(t *testing.T) {
+	t.Setenv("BILLIONMAIL_OKWHIP_U3_ENABLED", "false")
+	off, err := authz.FromControllers(Controllers()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BILLIONMAIL_OKWHIP_U3_ENABLED", "true")
+	on, err := authz.FromControllers(Controllers()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"status", "prepare", "preview", "queue", "proof"} {
+		path := "/api/okwhip/v1/sourcing/batches/mail_ab_" + action
+		if off.Contains("POST", path) || !on.Contains("POST", path) || on.Contains("GET", path) ||
+			authz.Exempt("POST", path) || authz.LegacyExempt(path) || authz.IsReadonly("POST", path) {
+			t.Fatal("A/B operation escaped authenticated admin UI", path)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"billionmail-core/internal/service/okwhip/abtracking"
 	"billionmail-core/internal/service/public"
 	"bytes"
 	"context"
@@ -105,6 +106,10 @@ func isIPWhitelistEnabled(envMap map[string]string) bool {
 }
 
 func IPWhitelist(r *ghttp.Request) {
+	if abtracking.PublicRequest(r.Method, r.URL.Path) {
+		r.Middleware.Next()
+		return
+	}
 	// Public acceptance is available even when the console whitelist is enabled.
 	// Bound the body before GoFrame request binding parses or buffers form data.
 	if IsPublicUnsubscribeRequest(r.Method, r.URL.Path) {

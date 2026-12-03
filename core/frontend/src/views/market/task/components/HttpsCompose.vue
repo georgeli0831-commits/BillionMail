@@ -4,7 +4,10 @@
 			{{ loadError }}
 			<n-button text type="primary" :disabled="busy" @click="load">重试</n-button>
 		</n-alert>
-		<n-tabs v-model:value="mode" type="line" :disabled="busy || bulkBusy || testBatchBusy">
+		<n-tabs
+			v-model:value="mode"
+			type="line"
+			:disabled="busy || bulkBusy || testBatchBusy || abBusy">
 			<n-tab-pane name="single" tab="单发测试">
 				<n-grid cols="1 m:2" responsive="screen" :x-gap="24" :y-gap="16">
 					<n-gi>
@@ -118,6 +121,14 @@
 			<n-tab-pane name="bulk" tab="群发营销" display-directive="show:lazy">
 				<bulk-composer @busy="bulkBusy = $event" />
 			</n-tab-pane>
+			<n-tab-pane v-if="abEnabled" name="ab" tab="A/B 投递测试" display-directive="show:lazy">
+				<a-b-mail-experiment
+					:sender="sender"
+					:sender-label="currentSender?.label || ''"
+					:postal-address="postalAddress"
+					:templates="templates"
+					@busy="abBusy = $event" />
+			</n-tab-pane>
 		</n-tabs>
 	</n-card>
 </template>
@@ -125,6 +136,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { getABMailStatus } from '@/api/modules/ab-mail-experiment'
 import { getMailProviderSettings } from '@/api/modules/mail-provider'
 import { getTaskDetails, sendTestEmail } from '@/api/modules/market/task'
 import { addTemplate, getTemplateAll } from '@/api/modules/market/template'
@@ -133,6 +145,7 @@ import type { Template } from '../../template/interface'
 import { selectSender, senderChoices, templateSubject } from '../compose-defaults'
 import BulkComposer from './BulkComposer.vue'
 import BatchTestCompose from './BatchTestCompose.vue'
+import ABMailExperiment from './ABMailExperiment.vue'
 
 const emit = defineEmits<{ legacy: [] }>()
 const router = useRouter()
@@ -141,6 +154,9 @@ const globalStore = useGlobalStore()
 const mode = ref('single')
 const bulkBusy = ref(false)
 const testBatchBusy = ref(false)
+const abBusy = ref(false)
+const abEnabled = ref(false)
+const postalAddress = ref('')
 const bodyMode = ref<'template' | 'plain' | 'html'>('template')
 const sender = ref<string | null>(null)
 const senderOptions = ref<{ label: string; value: string }[]>([])
@@ -241,6 +257,9 @@ async function load() {
 			templateId.value = aiTemplate.id
 		}
 		sender.value = selectSender(senderOptions.value, sender.value, settings.default_sender_email)
+		postalAddress.value = settings.postal_address || ''
+		abEnabled.value = (await getABMailStatus().catch(() => undefined))?.enabled ?? false
+		if (abEnabled.value && route.query.mode === 'ab') mode.value = 'ab'
 	} catch {
 		loadError.value = '无法读取发件设置或模板，请稍后重试。'
 	} finally {

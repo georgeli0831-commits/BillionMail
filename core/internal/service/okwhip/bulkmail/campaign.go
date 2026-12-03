@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"billionmail-core/internal/service/okwhip/abtracking"
 	"billionmail-core/internal/service/okwhip/auditarchive"
 	"billionmail-core/internal/service/okwhip/customerbatch"
 	"billionmail-core/internal/service/okwhip/mailprovider"
@@ -67,18 +68,22 @@ type CampaignResult struct {
 }
 
 type FrozenCampaign struct {
-	HTML    string                      `json:"html"`
-	Sender  mailprovider.SenderIdentity `json:"sender"`
-	Subject string                      `json:"subject"`
-	GroupID int                         `json:"group_id"`
+	HTML       string                      `json:"html"`
+	Sender     mailprovider.SenderIdentity `json:"sender"`
+	Subject    string                      `json:"subject"`
+	GroupID    int                         `json:"group_id"`
+	ABRunID    int64                       `json:"ab_run_id,omitempty"`
+	ABVariant  string                      `json:"ab_variant,omitempty"`
+	TrackOpen  bool                        `json:"track_open,omitempty"`
+	TrackClick bool                        `json:"track_click,omitempty"`
 }
 
 func ManagedTask(name string) bool {
-	return strings.HasPrefix(name, managedTaskPrefix)
+	return strings.HasPrefix(name, managedTaskPrefix) || name == "AB-TEST-A" || name == "AB-TEST-B"
 }
 
 func CampaignSchemaStatements() []string {
-	return []string{
+	statements := []string{
 		`CREATE TABLE IF NOT EXISTS okwhip_bulk_campaigns (
  review_id BIGINT PRIMARY KEY, task_id BIGINT UNIQUE NOT NULL, queued_by BIGINT NOT NULL,
  queued_at BIGINT NOT NULL, fingerprint TEXT NOT NULL, request_hash TEXT NOT NULL, recipient_count INT NOT NULL,
@@ -87,6 +92,8 @@ func CampaignSchemaStatements() []string {
  email TEXT PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES okwhip_bulk_campaigns(task_id),
  recipient_id BIGINT UNIQUE NOT NULL)`,
 	}
+	statements = append(statements, abSchema...)
+	return append(statements, abtracking.SchemaStatements()...)
 }
 
 func campaignEnabled() bool {
@@ -103,6 +110,9 @@ func CampaignDetails(ctx context.Context, db gdb.DB, in CampaignInput) (out Camp
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := suppression.AcquireTx(ctx, tx); err != nil {
+			return err
+		}
 		if err := mailprovider.CampaignLimit(ctx, db); err != nil {
 			return err
 		}
@@ -130,6 +140,9 @@ func QueueCampaign(ctx context.Context, db gdb.DB, actor int64, in CampaignConfi
 			return e
 		}
 		if _, e := tx.Ctx(ctx).Exec("SELECT pg_advisory_xact_lock(?)", int64(0x4f4b57425051)); e != nil {
+			return e
+		}
+		if e := abOrdinaryCampaignAllowed(ctx, tx); e != nil {
 			return e
 		}
 		old, e := tx.Ctx(ctx).GetOne(`SELECT task_id,recipient_count,fingerprint,request_hash FROM okwhip_bulk_campaigns WHERE review_id=?`, in.ReviewID)
@@ -171,6 +184,9 @@ func QueueCampaign(ctx context.Context, db gdb.DB, actor int64, in CampaignConfi
 func buildCampaign(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
 	var out CampaignPreview
 	var frozen FrozenCampaign
+	if err := abOrdinaryCampaignAllowed(ctx, tx); err != nil {
+		return out, frozen, err
+	}
 	subject := strings.TrimSpace(in.Subject)
 	postal := strings.TrimSpace(in.PostalAddress)
 	if in.ReviewID <= 0 || in.TemplateID <= 0 || !validCampaignText(subject, 1, 220) ||
@@ -355,29 +371,43 @@ func campaignBudget(ctx context.Context, tx gdb.TX, requested int, now time.Time
 	return nil
 }
 
-func insertCampaign(ctx context.Context, tx gdb.TX, actor int64, in CampaignConfirm, preview CampaignPreview, frozen FrozenCampaign, requestHash string) (CampaignResult, error) {
-	now := time.Now().Unix()
+func insertManagedTask(ctx context.Context, tx gdb.TX, name string, templateID int64, count int, now int64, frozen *FrozenCampaign) (int64, error) {
 	const groupName = "OK Whip marketing opt-outs"
 	if _, err := tx.Ctx(ctx).Exec(`INSERT INTO bm_contact_groups(name) VALUES (?) ON CONFLICT (name) DO NOTHING`, groupName); err != nil {
-		return CampaignResult{}, err
+		return 0, err
 	}
 	group, err := tx.Ctx(ctx).GetOne(`SELECT id FROM bm_contact_groups WHERE name=?`, groupName)
 	if err != nil || group["id"].Int() <= 0 {
-		return CampaignResult{}, errors.Join(ErrCampaignPolicy, err)
+		return 0, errors.Join(ErrCampaignPolicy, err)
 	}
 	frozen.GroupID = group["id"].Int()
+	trackOpen, trackClick := 0, 0
+	if frozen.TrackOpen {
+		trackOpen = 1
+	}
+	if frozen.TrackClick {
+		trackClick = 1
+	}
+	task, err := tx.Ctx(ctx).GetOne(`INSERT INTO email_tasks
+ (task_name,addresser,subject,full_name,recipient_count,template_id,unsubscribe,threads,track_open,track_click,start_time,active,group_id)
+ VALUES (?,?,?,?,?,?,1,1,?,?,?,1,?) RETURNING id`, name, frozen.Sender.Email, frozen.Subject,
+		frozen.Sender.DisplayName, count, templateID, trackOpen, trackClick, now, frozen.GroupID)
+	if err != nil {
+		return 0, err
+	}
+	return task["id"].Int64(), nil
+}
+
+func insertCampaign(ctx context.Context, tx gdb.TX, actor int64, in CampaignConfirm, preview CampaignPreview, frozen FrozenCampaign, requestHash string) (CampaignResult, error) {
+	now := time.Now().Unix()
+	id, err := insertManagedTask(ctx, tx, managedTaskPrefix+strconv.FormatInt(in.ReviewID, 10), in.TemplateID, len(preview.Recipients), now, &frozen)
+	if err != nil {
+		return CampaignResult{}, err
+	}
 	raw, err := json.Marshal(frozen)
 	if err != nil {
 		return CampaignResult{}, err
 	}
-	task, err := tx.Ctx(ctx).GetOne(`INSERT INTO email_tasks
- (task_name,addresser,subject,full_name,recipient_count,template_id,unsubscribe,threads,track_open,track_click,start_time,active,group_id)
- VALUES (?,?,?,?,?,?,1,1,0,0,?,1,?) RETURNING id`, managedTaskPrefix+strconv.FormatInt(in.ReviewID, 10),
-		frozen.Sender.Email, frozen.Subject, frozen.Sender.DisplayName, len(preview.Recipients), in.TemplateID, now, frozen.GroupID)
-	if err != nil {
-		return CampaignResult{}, err
-	}
-	id := task["id"].Int64()
 	if _, err = tx.Ctx(ctx).Exec(`INSERT INTO okwhip_bulk_campaigns
  (review_id,task_id,queued_by,queued_at,fingerprint,request_hash,recipient_count,frozen) VALUES (?,?,?,?,?,?,?,?::jsonb)`,
 		in.ReviewID, id, actor, now, preview.Fingerprint, requestHash, len(preview.Recipients), string(raw)); err != nil {
@@ -401,7 +431,8 @@ func insertCampaign(ctx context.Context, tx gdb.TX, actor int64, in CampaignConf
 }
 
 func LoadFrozenCampaign(ctx context.Context, db gdb.DB, id int64) (out FrozenCampaign, err error) {
-	row, err := db.GetOne(ctx, "SELECT frozen FROM okwhip_bulk_campaigns WHERE task_id=?", id)
+	row, err := db.GetOne(ctx, `SELECT frozen FROM okwhip_bulk_campaigns WHERE task_id=?
+ UNION ALL SELECT frozen FROM okwhip_bulk_ab_tasks WHERE task_id=?`, id, id)
 	if err != nil {
 		return out, err
 	}
@@ -421,6 +452,19 @@ func CheckCampaignRecipient(ctx context.Context, tx gdb.TX, taskID, itemID int64
 	}
 	key, err := suppression.Normalize("email", email)
 	if err != nil {
+		return err
+	}
+	if err := lockAB(ctx, tx, true); err != nil {
+		return err
+	}
+	experiment, err := tx.Ctx(ctx).GetOne("SELECT run_id,variant FROM okwhip_bulk_ab_tasks WHERE task_id=?", taskID)
+	if err != nil {
+		return err
+	}
+	if !experiment.IsEmpty() {
+		return checkABRecipient(ctx, tx, experiment["run_id"].Int64(), taskID, itemID, experiment["variant"].String(), key)
+	}
+	if err := abOrdinaryCampaignAllowed(ctx, tx); err != nil {
 		return err
 	}
 	consents, err := LookupConsentTx(ctx, tx, []string{key})
