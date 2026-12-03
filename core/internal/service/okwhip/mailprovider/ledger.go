@@ -42,7 +42,10 @@ func SchemaStatements() []string {
  idempotency_key VARCHAR(64) NOT NULL DEFAULT '', payload BYTEA, payload_hash CHAR(64) NOT NULL DEFAULT '',
  state VARCHAR(16) NOT NULL, provider_id VARCHAR(200) NOT NULL DEFAULT '', error_code VARCHAR(32) NOT NULL DEFAULT '',
  first_attempt_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
- CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`, campaignLimitSchema, campaignQuotaSchema}
+ CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_mail_test_batches (
+ batch_key CHAR(64) PRIMARY KEY, confirmation_hash CHAR(64) NOT NULL, created_at BIGINT NOT NULL)`,
+		campaignLimitSchema, campaignQuotaSchema}
 }
 
 // ValidDispatchKey reports whether key can identify one ledger row.

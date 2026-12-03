@@ -88,6 +88,9 @@ func (s *Store) Consume(ctx context.Context, token string, mutation Mutation) (R
 }
 
 func (s *Store) Manual(ctx context.Context, email, remoteAddr string, mutation Mutation) (Result, error) {
+	if !AllowManualAcceptance() {
+		return Result{}, ErrRecipientProofRequired
+	}
 	key, err := suppression.Normalize("email", email)
 	if err != nil {
 		return Result{}, &ValidationError{"enter an exact email address"}

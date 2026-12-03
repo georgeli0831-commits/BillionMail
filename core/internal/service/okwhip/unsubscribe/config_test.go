@@ -14,6 +14,20 @@ func enableU2(t *testing.T) {
 	t.Setenv(PublicOriginEnv, "https://mail.example.invalid")
 }
 
+func TestDeployedProfileRequiresRecipientProofBeforeManualProcessing(t *testing.T) {
+	t.Setenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", "production-v1")
+	for _, issuance := range []string{"false", "true"} {
+		t.Setenv("BILLIONMAIL_OKWHIP_U2_ENABLED", issuance)
+		if _, err := New(nil).Manual(context.Background(), "", "", nil); !errors.Is(err, ErrRecipientProofRequired) {
+			t.Fatalf("issuance=%s: missing recipient proof reached manual processing: %v", issuance, err)
+		}
+	}
+	t.Setenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", "")
+	if !AllowManualAcceptance() {
+		t.Fatal("unset deployment profile lost its original local behavior")
+	}
+}
+
 func TestU2ConfigurationRequiresLiteralFlagsAndTrustedOrigin(t *testing.T) {
 	for _, flag := range []string{"", "false", "TRUE"} {
 		t.Setenv("BILLIONMAIL_OKWHIP_U2_ENABLED", flag)

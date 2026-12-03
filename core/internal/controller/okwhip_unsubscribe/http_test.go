@@ -13,6 +13,7 @@ import (
 
 func TestPublicCookieFreeOneClickAndReadOnlyGET(t *testing.T) {
 	f := newFixture(t)
+	t.Setenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", "production-v1")
 	t.Setenv("BILLIONMAIL_OKWHIP_BM2_ENABLED", "true")
 	f.exec(t, `INSERT INTO bm_contacts(email,group_id,active) VALUES ('Original@Example.Invalid',1,1),('Original@Example.Invalid',2,1)`)
 	link := f.issue(t, "Original@Example.Invalid", 1)

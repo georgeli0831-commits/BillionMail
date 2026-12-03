@@ -48,11 +48,13 @@ FIXED = {
     "BILLIONMAIL_AI_MASTER_KEY_FILE": "/run/secrets/ai-master-key",
 }
 SSO_SECRET_FILE = "/run/secrets/okwhip-sso/google-client-secret"
+U2_ISSUANCE = "BILLIONMAIL_OKWHIP_U2_ENABLED"
+U2_ORIGIN = "BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN"
 OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_SECRET_FILE",
             "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6",
             "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE", "BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING",
             "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "BILLIONMAIL_OKWHIP_MCP_IMPORT",
-            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC"}
+            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", U2_ORIGIN}
 # Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
 # a Unix socket in this host directory, created at boot by tmpfiles.
 MCP_SOCKET_DIR = "/run/okwhip-mcp"
@@ -66,7 +68,7 @@ REQUIRED = (set(FIXED) | GENERATED | {
 } | {k + "_NET" + v for k in NETWORKS for v in "46"} | {k + "_GATEWAY" + v for k in NETWORKS for v in "46"}
             | {k + "_IPV" + v for k in HOSTS for v in "46"})
 # Feature switches the owner may turn on; anything else BILLIONMAIL_OKWHIP_* is refused.
-FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", "BILLIONMAIL_OKWHIP_U3_ENABLED",
+FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", U2_ISSUANCE, "BILLIONMAIL_OKWHIP_U3_ENABLED",
             "BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "BILLIONMAIL_OKWHIP_U5_ENABLED",
             "BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "BILLIONMAIL_OKWHIP_W1_ENABLED", "BILLIONMAIL_OKWHIP_W2_ENABLED"}
 
@@ -122,7 +124,8 @@ def init(path, core_image, console_host):
     path.mkdir(mode=0o700)
     for name, mode in DIRECTORIES.items():
         (path / name).mkdir(mode=mode)
-    values = {**FIXED, "BILLIONMAIL_OKWHIP_MCP_ENABLED": "false", **default_addresses(), "CORE_IMAGE": core_image, "CONSOLE_HOST": console_host,
+    values = {**FIXED, "BILLIONMAIL_OKWHIP_MCP_ENABLED": "false", U2_ISSUANCE: "false", **default_addresses(),
+              "CORE_IMAGE": core_image, "CONSOLE_HOST": console_host,
               "BILLIONMAIL_HOSTNAME": console_host, "BILLIONMAIL_OKWHIP_PUBLIC_URL": "https://" + console_host,
               "ADMIN_USERNAME": "owner", "TZ": "Asia/Singapore",
               "OWNER_ID": os.urandom(16).hex(), "SafePath": os.urandom(12).hex()}
@@ -199,6 +202,12 @@ def load(path, check_owner_files=True):
     host = values["CONSOLE_HOST"]
     if not HOST.fullmatch(host) or values["BILLIONMAIL_OKWHIP_PUBLIC_URL"] != "https://" + host:
         raise ValueError("public URL must be exactly https://<console host>")
+    u2_origin = values.get(U2_ORIGIN, "")
+    if u2_origin and u2_origin != values["BILLIONMAIL_OKWHIP_PUBLIC_URL"]:
+        raise ValueError("U2 public origin must be the exact validated HTTPS console origin")
+    if values.get(U2_ISSUANCE) == "true" and (
+            not u2_origin or values.get("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true"):
+        raise ValueError("U2 issuance requires the public HTTPS origin and U1 enabled")
     subnets = _networks(values)
     if values["BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS"] != values["CONNECTOR_IPV4"] + "," + values["CONNECTOR_IPV6"]:
         raise ValueError("only the connector may be a trusted proxy")

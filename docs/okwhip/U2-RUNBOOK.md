@@ -10,23 +10,27 @@ connection check does not establish U1/U2 enforcement or actual delivery.
 
 ## Before enabling issuance
 
-1. Select a stable, trusted public HTTPS origin whose `/api/okwhip/unsubscribe`
-   GET/POST route reaches this consumer without console login, safe-path cookies,
-   CAPTCHA or a POST redirect. Do not route it through click tracking.
-2. Back up the existing database using the normal backup procedure. Confirm the
+1. Deploy the version that requires a recipient link in production. Keep
+   issuance off while verifying how the public route handles requests lacking
+   that proof and use a disposable recipient for valid-link checks.
+2. Use the stable, trusted HTTPS console origin for production. Verify that
+   GET and POST on `/api/okwhip/unsubscribe` reach the consumer directly
+   without console login, safe-path cookies, CAPTCHA or click tracking. A
+   valid one-click POST returns without a redirect.
+3. Back up the existing database using the normal backup procedure. Confirm the
    U1 policy tables and original contact tables are available. If BM2 is enabled,
    its capture storage must also be available; a capture failure rolls back the
    opt-out rather than silently dropping the event.
-3. Configure application and external proxy/CDN logging separately. App redaction
+4. Configure application and external proxy/CDN logging separately. App redaction
    does not remove token/email queries, Referer or User-Agent from an upstream
    access/error log, trace or retained request dump. Check actual emitted logs
    with synthetic data before release.
-4. Finish the final-source build/vet/tests, frontend build, original Dockerfile
-   image verification, independent review and relevant console/public screenshots.
-   Confirm both unsubscribe headers are signed in a live production-like raw
-   message before claiming live DKIM support; offline synthetic DKIM is separate.
+5. Complete the build, regression tests and independent release review.
+   Verify both unsubscribe headers are covered by a valid DKIM signature in a
+   raw message delivered through the actual production provider before opening
+   ordinary campaign sending.
 
-Example settings, with a deliberately non-production origin to replace:
+These settings illustrate issuance in a local or staging environment.
 
 ```dotenv
 BILLIONMAIL_OKWHIP_BM4_ENABLED=true
@@ -50,8 +54,10 @@ do not submit a real customer's address as a smoke test.
 | GET issued link | Confirmation with no database writes; no-store/no-referrer. |
 | Cookie-free RFC POST | 200 without Location/Set-Cookie; policy, audit and exact group commit together. |
 | Multipart RFC POST | Same acceptance behavior. |
-| Unknown/expired link | Usable manual exact-email form. |
-| Manual existing/absent address | Same generic success; matching memberships change, unrelated addresses do not. |
+| Unknown, expired or missing link on production GET | Guidance to use or reply to the original email. |
+| POST without a recipient link on production | HTTP 400 and no policy, membership or audit writes. |
+| Valid browser confirmation on production | Same exact-recipient opt-out as an explicit one-click request. |
+| Manual exact-email form with the deployment profile unset | Consistent generic response and changes limited to exact matching memberships. |
 | Missing required storage or BM2 write failure | Retryable 503; no partial policy/group/audit and no private log values. |
 | All three flags off, existing tables | Previously issued valid token still records an opt-out. |
 | Sender U1 check | A new covered send to the suppressed synthetic recipient is blocked before SMTP. |
@@ -77,7 +83,9 @@ container or run package-parallel PG fixture commands.
   acceptance. A database outage or missing policy/audit table is not permission
   to degrade an existing global path. Never describe group-only acceptance as a
   recorded global suppression.
-- **429 manual form:** actual remote peer IP is limited to 10 new requests/minute
+- **400 on production when recipient proof is missing:** follow the link in
+  the original email or reply to that message so the sender can record the request.
+- **429 on the local manual form:** actual remote peer IP is limited to 10 new requests/minute
   and normalized email to 5/day. Arbitrary forwarded-IP headers do not bypass
   this. An already active suppression can be repeated; valid-token requests are
   exempt from the small manual quotas. Do not disable the limits to test a token.
@@ -97,7 +105,7 @@ records; they intentionally need not emit a framework error file. An empty error
 file is normal for that path. Check every actual log sink, and do not paste real
 bearer links or raw database errors into tickets or logs.
 
-Known low-risk distinction: an already suppressed address succeeds idempotently,
+With the deployment profile unset, an already suppressed address succeeds idempotently,
 while a new address can receive 429 after repeated quota-exhausting attempts.
 An observer making repeated requests may infer suppression state from that
 difference. Generic response text alone does not remove this rate-limit side
@@ -112,8 +120,8 @@ channel; this documented behavior is retained for reliable repeat opt-outs.
    by acceptance. Never drop these tables as a rollback step.
 3. Keep sender U1/BM4 enabled for global enforcement. Verify acceptance with an
    existing synthetic token after disabling issuance.
-4. Keep an acceptance-capable application version running. Reverting to a binary
-   without the consumer is not a safe rollback while issued links remain valid.
+4. Keep the application version that requires recipient proof in production.
+   Maintain acceptance of any existing links throughout rollback.
 
 Each token is valid for 365 days. Maintain service and storage for at least the
 remaining lifetime of every issued token; record the latest expiry before
@@ -125,8 +133,6 @@ SELECT to_timestamp(MAX(expires_at)) AS latest_issued_token_expiry
 FROM okwhip_unsubscribe_tokens;
 ```
 
-Expiry does not authorize deleting suppression history or disabling a manual
-opt-out service. Any future retention/removal procedure needs its own decision;
-this runbook introduces no automatic cleanup. Preserve the first public audit
+Preserve suppression history and the first public audit
 per active suppression generation. Later explicit opt-outs after owner removal
 can create a new generation using a still-valid old token.

@@ -37,6 +37,7 @@ WHATSAPP_ACTIONS = {
 }
 WORKSPACE_PATHS = {SOURCE_PREFIX: SOURCE_ACTIONS, WHATSAPP_PREFIX: WHATSAPP_ACTIONS}
 PROVIDER_SETTINGS = '/api/okwhip/mail/provider/settings'
+SYNTHETIC_TEST_BATCH = '/api/batch_mail/task/send_test_batch'
 BULK_MODE = os.environ.get('U3_BULK_BROWSER_PREVIEW') == 'true'
 BULK_ACTIONS = {
     'batches/list', 'batches/companies', 'batches/mail_preview',
@@ -82,6 +83,22 @@ class Handler(base.AcceptanceHandler):
             if parsed.query or parsed.fragment:
                 return self.reply(400, None, LABEL)
             return self.forward_local(None)
+        if BULK_MODE and self.command == 'POST' and parsed.path == SYNTHETIC_TEST_BATCH:
+            recipients = params.get('recipients')
+            request_id = params.get('request_id')
+            if (parsed.query or parsed.fragment or params.get('confirmed') is not True
+                    or self.headers.get('X-Okwhip-Login') != '1'
+                    or not isinstance(request_id, str) or not re.fullmatch(r'[0-9a-f-]{36}', request_id)
+                    or not isinstance(recipients, list) or not 2 <= len(recipients) <= 3
+                    or not all(isinstance(email, str) and re.fullmatch(r'[a-z0-9.-]+@preview\.example\.invalid', email)
+                               for email in recipients)
+                    or len(set(recipients)) != len(recipients)):
+                return self.reply(400, None, LABEL)
+            return self.reply(200, {
+                'request_id': request_id,
+                'results': [{'recipient': email, 'status': 'accepted', 'provider_id': 'synthetic-preview'}
+                            for email in recipients],
+            }, LABEL)
         if self.command == 'GET' and parsed.path == '/api/settings/get_version':
             return self.reply(200, {
                 'version': '4.9 · 群发本机合成验收' if BULK_MODE else '4.9 · U3 本机合成验收',

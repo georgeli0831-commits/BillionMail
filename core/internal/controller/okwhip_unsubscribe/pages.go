@@ -10,7 +10,7 @@ import (
 
 type pageData struct {
 	Title, Message, Token, JWT, Button string
-	Confirm                            bool
+	Confirm, Manual                    bool
 }
 
 //go:embed templates/unsubscribe.html

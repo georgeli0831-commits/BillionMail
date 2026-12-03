@@ -24,6 +24,7 @@ func legacyToken(t *testing.T, email string, group int) string {
 }
 func TestLegacyVerifiedLinksAndMissingStorageCompatibility(t *testing.T) {
 	f := newFixture(t)
+	t.Setenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", "production-v1")
 	raw := legacyToken(t, "legacy@example.invalid", 1)
 	f.exec(t, `INSERT INTO bm_contacts(email,group_id,active) VALUES ('legacy@example.invalid',1,1),('legacy@example.invalid',2,1)`)
 	status, body, _ := f.request(t, "GET", "/api/okwhip/unsubscribe?jwt="+url.QueryEscape(raw), "", "")
@@ -49,6 +50,7 @@ func TestLegacyVerifiedLinksAndMissingStorageCompatibility(t *testing.T) {
 }
 func TestLegacyOldPOSTOffPreservedAndOnGlobal(t *testing.T) {
 	f := newFixture(t)
+	t.Setenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", "production-v1")
 	raw := legacyToken(t, "old-route@example.invalid", 1)
 	f.exec(t, `INSERT INTO bm_contacts(email,group_id,active) VALUES ('old-route@example.invalid',1,1),('old-route@example.invalid',2,1)`)
 	t.Setenv("BILLIONMAIL_OKWHIP_U2_ENABLED", "false")

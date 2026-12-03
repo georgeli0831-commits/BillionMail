@@ -2,9 +2,56 @@ package okwhip_unsubscribe_test
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestProductionBrowserRequiresRecipientLink(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE", "production-v1")
+
+	const path = "/api/okwhip/unsubscribe"
+	const original = "browser@example.invalid"
+	f.exec(t, `INSERT INTO bm_contacts(email,group_id,active) VALUES (?,1,1)`, original)
+	active := f.issue(t, original, 1)
+	expired := f.issue(t, "expired@example.invalid", 1)
+	f.exec(t, `UPDATE okwhip_unsubscribe_tokens SET expires_at=? WHERE recipient=?`, time.Now().Add(-time.Hour).Unix(), "expired@example.invalid")
+
+	t.Setenv("BILLIONMAIL_OKWHIP_U2_ENABLED", "false")
+	noStore := func(headers http.Header) bool {
+		return headers.Get("Cache-Control") == "no-store" && headers.Get("Referrer-Policy") == "no-referrer"
+	}
+	for _, query := range []string{"", "?token=" + url.QueryEscape(expired.Token)} {
+		status, body, headers := f.request(t, "GET", path+query, "", "")
+		if status != http.StatusOK || !noStore(headers) || strings.Contains(body, "<form") || !strings.Contains(body, "original email") {
+			t.Fatalf("production help page must guide the recipient without an unsigned form: status %d", status)
+		}
+	}
+	status, body, headers := f.request(t, "POST", path, "application/x-www-form-urlencoded", "confirm=yes")
+	if status != http.StatusBadRequest || !noStore(headers) || strings.Contains(body, "<form") {
+		t.Fatalf("browser confirmation without a recipient link must be rejected: status %d", status)
+	}
+	formPath := path + "?token=" + url.QueryEscape(active.Token)
+	status, body, headers = f.request(t, "GET", formPath, "", "")
+	if status != http.StatusOK || !noStore(headers) || !strings.Contains(body, `name="confirm"`) || strings.Contains(body, original) {
+		t.Fatalf("recipient link must show a private confirmation form: status %d", status)
+	}
+	if f.count(t, `SELECT COUNT(*) FROM okwhip_suppressions`) != 0 || f.count(t, `SELECT COUNT(*) FROM bm_contacts WHERE active=1`) != 1 {
+		t.Fatal("viewing the confirmation or lacking proof changed unsubscribe state")
+	}
+
+	status, body, headers = f.request(t, "POST", path, "application/x-www-form-urlencoded", url.Values{"token": {active.Token}, "confirm": {"yes"}}.Encode())
+	if status != http.StatusOK || !strings.Contains(body, "recorded") || headers.Get("Location") != "" || headers.Get("Set-Cookie") != "" {
+		t.Fatalf("a valid recipient link must remain usable without issuance: status %d", status)
+	}
+	if f.count(t, `SELECT COUNT(*) FROM okwhip_suppressions WHERE value=?`, original) != 1 ||
+		f.count(t, `SELECT COUNT(*) FROM bm_contacts WHERE email=? AND active=0`, original) != 1 {
+		t.Fatal("verified production browser consent did not record the exact opt-out")
+	}
+}
 
 func TestPublicAbsentOrInactiveMembershipStillGloballySuppressed(t *testing.T) {
 	f := newFixture(t)

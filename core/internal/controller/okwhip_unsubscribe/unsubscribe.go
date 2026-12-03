@@ -52,7 +52,7 @@ func (c *ControllerV1) Confirm(ctx context.Context, req *v1.ConfirmReq) (*v1.Pub
 		if c.tokenLegacy(ctx, r, token, false) {
 			return &v1.PublicRes{}, nil
 		}
-		manual(r, http.StatusOK, "Enter the email address you want to unsubscribe.")
+		unsignedRequest(r, http.StatusOK, "Use your unsubscribe link to stop marketing emails from this sender.")
 		return &v1.PublicRes{}, nil
 	}
 	_, err := unsubscribe.New(g.DB()).Lookup(ctx, token)
@@ -66,7 +66,7 @@ func (c *ControllerV1) Confirm(ctx context.Context, req *v1.ConfirmReq) (*v1.Pub
 func (c *ControllerV1) Submit(ctx context.Context, req *v1.SubmitReq) (*v1.PublicRes, error) {
 	r := g.RequestFromCtx(ctx)
 	if err := parseForm(r); err != nil {
-		manual(r, http.StatusBadRequest, "Use the unsubscribe form to submit an exact email address.")
+		unsignedRequest(r, http.StatusBadRequest, "Use the unsubscribe form to submit your request.")
 		return &v1.PublicRes{}, nil
 	}
 	legacy := r.PostForm.Get("jwt")
@@ -84,17 +84,21 @@ func (c *ControllerV1) Submit(ctx context.Context, req *v1.SubmitReq) (*v1.Publi
 			if c.tokenLegacy(ctx, r, token, true) {
 				return &v1.PublicRes{}, nil
 			}
-			manual(r, http.StatusBadRequest, "This link cannot be used. Enter your email address below.")
+			unsignedRequest(r, http.StatusBadRequest, "This unsubscribe link cannot be used.")
 			return &v1.PublicRes{}, nil
 		}
 		if r.PostForm.Get("List-Unsubscribe") != "One-Click" && r.PostForm.Get("confirm") != "yes" {
-			manual(r, http.StatusBadRequest, "Please confirm your unsubscribe request.")
+			unsignedRequest(r, http.StatusBadRequest, "Please confirm your unsubscribe request.")
 			return &v1.PublicRes{}, nil
 		}
 		_, err = unsubscribe.New(g.DB()).Consume(ctx, token, contactMutation)
 	} else {
+		if !unsubscribe.AllowManualAcceptance() {
+			unsignedRequest(r, http.StatusBadRequest, "An unsubscribe link is required.")
+			return &v1.PublicRes{}, nil
+		}
 		if r.PostForm.Get("manual") != "yes" {
-			manual(r, http.StatusBadRequest, "Use the email form below to unsubscribe.")
+			unsignedRequest(r, http.StatusBadRequest, "Use the email form below to unsubscribe.")
 			return &v1.PublicRes{}, nil
 		}
 		_, err = unsubscribe.New(g.DB()).Manual(ctx, r.PostForm.Get("email"), r.RemoteAddr, contactMutation)
@@ -136,29 +140,31 @@ func parseForm(r *ghttp.Request) error {
 	_, err = io.Copy(io.Discard, r.Body)
 	return err
 }
-func manual(r *ghttp.Request, status int, message string) {
-	renderPage(r, status, pageData{Title: "Unsubscribe", Message: message})
+func unsignedRequest(r *ghttp.Request, status int, message string) {
+	renderPage(r, status, pageData{Title: "Unsubscribe", Message: message, Manual: unsubscribe.AllowManualAcceptance()})
 }
 func displayError(ctx context.Context, r *ghttp.Request, err error) {
 	switch {
 	case errors.Is(err, unsubscribe.ErrUnknownToken), errors.Is(err, unsubscribe.ErrExpiredToken):
-		manual(r, http.StatusOK, "This link is unavailable or has expired. Enter your email address below.")
+		unsignedRequest(r, http.StatusOK, "This unsubscribe link is unavailable or has expired.")
+	case errors.Is(err, unsubscribe.ErrRecipientProofRequired):
+		unsignedRequest(r, http.StatusBadRequest, "An unsubscribe link is required.")
 	default:
 		var rate *unsubscribe.RateLimitError
 		var invalid *unsubscribe.ValidationError
 		if errors.As(err, &rate) {
 			r.Response.Header().Set("Retry-After", "60")
-			manual(r, http.StatusTooManyRequests, "Please wait before trying again, or reply to the original email for help.")
+			unsignedRequest(r, http.StatusTooManyRequests, "Please wait before trying again, or reply to the original email for help.")
 			return
 		}
 		if errors.As(err, &invalid) {
-			manual(r, http.StatusBadRequest, "Enter one exact email address to unsubscribe.")
+			unsignedRequest(r, http.StatusBadRequest, "The unsubscribe request could not be validated.")
 			return
 		}
 		// Never include addresses, tokens or underlying SQL errors in public logs.
 		g.Log().Warningf(ctx, "unsubscribe unavailable time=%s reason=storage", time.Now().UTC().Format(time.RFC3339))
 		r.Response.Header().Set("Retry-After", "60")
-		manual(r, http.StatusServiceUnavailable, "We could not record your request. Please retry later, use the original email link, or reply to that email for help.")
+		unsignedRequest(r, http.StatusServiceUnavailable, "We could not record your request. Please retry later, use the original email link, or reply to that email for help.")
 	}
 }
 

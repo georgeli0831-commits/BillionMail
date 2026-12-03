@@ -4,7 +4,7 @@
 			{{ loadError }}
 			<n-button text type="primary" :disabled="busy" @click="load">重试</n-button>
 		</n-alert>
-		<n-tabs v-model:value="mode" type="line" :disabled="busy || bulkBusy">
+		<n-tabs v-model:value="mode" type="line" :disabled="busy || bulkBusy || testBatchBusy">
 			<n-tab-pane name="single" tab="单发测试">
 				<n-grid cols="1 m:2" responsive="screen" :x-gap="24" :y-gap="16">
 					<n-gi>
@@ -108,6 +108,13 @@
 					</n-gi>
 				</n-grid>
 			</n-tab-pane>
+			<n-tab-pane name="test-batch" tab="批量测试" display-directive="show:lazy">
+				<batch-test-compose
+					:sender-options="senderOptions"
+					:default-sender="sender"
+					:templates="templates"
+					@busy="testBatchBusy = $event" />
+			</n-tab-pane>
 			<n-tab-pane name="bulk" tab="群发营销" display-directive="show:lazy">
 				<bulk-composer @busy="bulkBusy = $event" />
 			</n-tab-pane>
@@ -125,6 +132,7 @@ import { useGlobalStore } from '@/store'
 import type { Template } from '../../template/interface'
 import { selectSender, senderChoices, templateSubject } from '../compose-defaults'
 import BulkComposer from './BulkComposer.vue'
+import BatchTestCompose from './BatchTestCompose.vue'
 
 const emit = defineEmits<{ legacy: [] }>()
 const router = useRouter()
@@ -132,6 +140,7 @@ const route = useRoute()
 const globalStore = useGlobalStore()
 const mode = ref('single')
 const bulkBusy = ref(false)
+const testBatchBusy = ref(false)
 const bodyMode = ref<'template' | 'plain' | 'html'>('template')
 const sender = ref<string | null>(null)
 const senderOptions = ref<{ label: string; value: string }[]>([])

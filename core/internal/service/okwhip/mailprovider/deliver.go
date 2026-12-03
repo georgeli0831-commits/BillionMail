@@ -28,6 +28,8 @@ const (
 	maxHeaders    = 20
 )
 
+const TestBatchDispatchPrefix = "manual-test:batch_"
+
 var (
 	ErrMessage   = errors.New("邮件内容不符合 HTTPS 邮件服务的发送规则")
 	ErrSender    = errors.New("发件人域名不在已允许的发件域名中")
@@ -172,10 +174,11 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	}
 	durable := m.DispatchKey != ""
 	campaign := durable && strings.HasPrefix(m.DispatchKey, "campaign:")
+	testBatch := durable && strings.HasPrefix(m.DispatchKey, TestBatchDispatchPrefix)
 	if durable && (!ValidDispatchKey(m.DispatchKey) || m.MessageID == "") {
 		return Result{}, ErrMessage
 	}
-	if m.BeforeDispatch != nil && !campaign {
+	if (m.BeforeDispatch != nil && !campaign && !testBatch) || (testBatch && m.BeforeDispatch == nil) {
 		return Result{}, ErrMessage
 	}
 	if !durable && !idemKey.MatchString(m.IdempotencyKey) {

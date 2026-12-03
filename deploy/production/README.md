@@ -62,6 +62,8 @@ core 镜像必须带 `org.okwhip.core.trusted-proxy=v1` 标签（已加到 `Dock
 
 `runtime.env` 里留有 `REPLACE_` 占位，需逐项审核后填写：五个镜像 digest、`RESOLVER_IPV4`、`EDGE_IPV4`（可选 `EDGE_IPV6`）。边缘地址必须是当天 Cloudflare 文档核对过的公网地址或 /24（IPv6 /48）以内的前缀，最多 64 项。Google 与 Access 各自可选，但填了就必须成对填全。允许登录的邮箱只写在 Access 策略和后台绑定里，不写进本仓库。
 
+生产默认关闭新退订链接的签发。启用时，在私有 `runtime.env` 设置 `BILLIONMAIL_OKWHIP_U2_ENABLED=true` 和 `BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN`。后者必须等于已验证的控制台 HTTPS origin，U1 和 BM4 需要启用。启用前按 [退订运行手册](../../docs/okwhip/U2-RUNBOOK.md) 验证收件人在无需登录的情况下能使用退订路径，并核对实际投递邮件的 DKIM 签名。停用签发时保留 origin 和已发链接的接收服务。
+
 ## 管理员账号
 
 管理员用户名写在 `runtime.env` 的 `ADMIN_USERNAME`，可以是业主原来的账号名（不含空白、`=`、`#`、引号、`$`、反斜杠）。管理员密码只放在 `admin/initial-password`，不限字符类型，长度不超过 bcrypt 的 72 字节。启动器只检查权限和大小，不读取内容；仓库、PR 和日志里都不出现密码。数据库、Redis 随机密码的格式限制不适用于它。
