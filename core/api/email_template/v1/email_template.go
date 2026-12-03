@@ -9,6 +9,7 @@ import (
 type EmailTemplate struct {
 	Id         int    `json:"id"          description:"Template ID"     orm:"id"`
 	TempName   string `json:"temp_name"   description:"Template Name"   orm:"temp_name"`
+	Subject    string `json:"subject,omitempty" description:"Default Email Subject" orm:"subject"`
 	AddType    int    `json:"add_type"    description:"Type"           orm:"add_type"`
 	Content    string `json:"html_content"     description:"Email Content"   orm:"content"`
 	Render     string `json:"drag_data"      description:"Render Data"     orm:"render"`
@@ -22,6 +23,7 @@ type CreateTemplateReq struct {
 	g.Meta        `path:"/email_template/create" method:"post" tags:"EmailTemplate" summary:"Create email template"`
 	Authorization string `json:"authorization" dc:"Authorization" in:"header"`
 	TempName      string `json:"temp_name" v:"required" dc:"Template Name"`
+	Subject       string `json:"subject" dc:"Default Email Subject"`
 	AddType       int    `json:"add_type" v:"required|in:0,1,2" dc:"Add Type(0:HTML 1:Drag 2:AI)"`
 	Content       string `json:"html_content" dc:"HTML Content(Required when add_type=0,1)"`
 	Render        string `json:"drag_data" dc:"Drag and Drop Render Data(Required when add_type=1)"`
@@ -49,11 +51,12 @@ type DeleteTemplateRes struct {
 // UpdateTemplateReq Update template request
 type UpdateTemplateReq struct {
 	g.Meta        `path:"/email_template/update" method:"post" tags:"EmailTemplate" summary:"Update email template"`
-	Authorization string `json:"authorization" dc:"Authorization" in:"header"`
-	Id            int    `json:"id" v:"required" dc:"Template ID"`
-	TempName      string `json:"temp_name" dc:"Template Name"`
-	Content       string `json:"html_content" dc:"HTML Content"`
-	Render        string `json:"drag_data" dc:"Render Data"`
+	Authorization string  `json:"authorization" dc:"Authorization" in:"header"`
+	Id            int     `json:"id" v:"required" dc:"Template ID"`
+	TempName      string  `json:"temp_name" dc:"Template Name"`
+	Subject       *string `json:"subject" dc:"Default Email Subject; omit to retain"`
+	Content       string  `json:"html_content" dc:"HTML Content"`
+	Render        string  `json:"drag_data" dc:"Render Data"`
 }
 
 type UpdateTemplateRes struct {

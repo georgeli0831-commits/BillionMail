@@ -30,7 +30,10 @@
 									:maxlength="254" />
 							</n-form-item>
 							<n-form-item label="邮件主题">
-								<n-input v-model:value="subject" :maxlength="200" />
+								<n-input
+									v-model:value="subject"
+									:maxlength="200"
+									placeholder="已有模板会带入主题，可修改" />
 							</n-form-item>
 							<n-form-item label="正文方式">
 								<n-radio-group v-model:value="bodyMode">
@@ -120,6 +123,7 @@ import { getTaskDetails, sendTestEmail } from '@/api/modules/market/task'
 import { addTemplate, getTemplateAll } from '@/api/modules/market/template'
 import { useGlobalStore } from '@/store'
 import type { Template } from '../../template/interface'
+import { selectSender, senderChoices, templateSubject } from '../compose-defaults'
 import BulkComposer from './BulkComposer.vue'
 
 const emit = defineEmits<{ legacy: [] }>()
@@ -177,6 +181,15 @@ const canPreview = computed(
 )
 
 watch(
+	currentTemplate,
+	(next, previous) => {
+		if (!subject.value.trim() || subject.value === templateSubject(previous))
+			subject.value = templateSubject(next)
+	},
+	{ flush: 'sync' }
+)
+
+watch(
 	[sender, recipient, subject, templateId, bodyMode, draftBody],
 	() => {
 		prepared.value = null
@@ -199,9 +212,7 @@ async function load() {
 		}
 		senderOptions.value =
 			settings.ready && (settings.https_permitted || settings.delivery_enabled)
-				? (settings.sender_identities ?? [])
-						.filter(item => item.reply_confirmed)
-						.map(item => ({ label: `${item.display_name} <${item.email}>`, value: item.email }))
+				? senderChoices(settings)
 				: []
 		const result = await getTemplateAll()
 		templates.value = Array.isArray(result) ? result : []
@@ -217,9 +228,10 @@ async function load() {
 				sender.value = source.addresser
 		}
 		if (aiTemplate) {
+			if (!aiTemplate.subject?.trim()) subject.value ||= globalStore.temp_subject
 			templateId.value = aiTemplate.id
-			subject.value ||= globalStore.temp_subject
 		}
+		sender.value = selectSender(senderOptions.value, sender.value, settings.default_sender_email)
 	} catch {
 		loadError.value = '无法读取发件设置或模板，请稍后重试。'
 	} finally {
@@ -247,8 +259,10 @@ async function saveBody() {
 	busy.value = true
 	message.value = ''
 	try {
+		const defaultSubject = subject.value.trim()
 		const result = await addTemplate({
 			temp_name: name,
+			subject: defaultSubject,
 			html_content: html,
 			add_type: 0,
 			drag_data: '',
@@ -257,6 +271,7 @@ async function saveBody() {
 		templates.value.push({
 			id: result.id,
 			temp_name: name,
+			subject: defaultSubject,
 			html_content: html,
 			add_type: 0,
 			drag_data: '',

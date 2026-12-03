@@ -15,8 +15,15 @@
 				>清空选择</n-button
 			>
 		</n-flex>
+		<div v-if="source === 'customer' && selectedCustomers.length" class="mt-8px">
+			<ul class="selected-customers" aria-label="已选客户">
+				<li v-for="customer in selectedCustomers" :key="customer.id">
+					<n-tag :bordered="false" size="small" :title="customer.name">{{ customer.name }}</n-tag>
+				</li>
+			</ul>
+		</div>
 		<n-input
-			v-else
+			v-if="source === 'manual'"
 			v-model:value="addresses"
 			class="mt-12px"
 			type="textarea"
@@ -73,6 +80,12 @@ const review = ref<BulkMailReview | null>(null)
 const emptyIds: number[] = []
 const emptyCompanies: BatchCompany[] = []
 const locked = computed(() => previewBusy.value || campaignBusy.value || campaignLocked.value)
+const selectedCustomers = computed(() => {
+	const current = selection.value
+	if (!current) return []
+	const names = new Map(current.companies?.map(company => [company.id, company.name]))
+	return current.companyIds.map(id => ({ id, name: names.get(id) || `公司 #${id}` }))
+})
 const readyReview = computed(() =>
 	review.value?.snapshot.rows.some(row => row.status === 'eligible') ? review.value : null
 )
@@ -97,3 +110,22 @@ function saveReceipt(receipt: BulkMailCampaignReceipt) {
 	if (review.value) review.value.campaign = receipt
 }
 </script>
+
+<style scoped>
+.selected-customers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	max-height: 104px;
+	overflow: auto;
+}
+
+.selected-customers :deep(.n-tag) {
+	max-width: min(440px, 65vw);
+}
+
+.selected-customers :deep(.n-tag__content) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+</style>

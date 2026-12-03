@@ -18,6 +18,7 @@ export function getTemplateDetails(params: { id: string }) {
 
 interface TemplateForm {
 	temp_name: string
+	subject?: string
 	add_type: number
 	html_content: string
 	drag_data: string
@@ -32,7 +33,7 @@ export function addTemplate(params: TemplateForm) {
 	})
 }
 
-export function updateTemplate(params: TemplateForm & { id: number }) {
+export function updateTemplate(params: Partial<TemplateForm> & { id: number }) {
 	return instance.post('/email_template/update', params, {
 		fetchOptions: {
 			loading: t('market.template.loading.updating'),

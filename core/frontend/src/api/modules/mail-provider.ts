@@ -16,6 +16,8 @@ export interface MailProviderSettings {
 	has_api_key: boolean
 	domains: string[]
 	sender_identities?: MailSenderIdentity[]
+	default_sender_email?: string
+	postal_address?: string
 	ready: boolean
 	broker_ready: boolean
 	delivery_enabled: boolean
@@ -30,6 +32,8 @@ export interface MailProviderSave {
 	clear_api_key?: boolean
 	domains: string[]
 	sender_identities?: MailSenderIdentity[]
+	default_sender_email?: string
+	postal_address?: string
 	password: string
 }
 

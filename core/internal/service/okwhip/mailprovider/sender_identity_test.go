@@ -11,6 +11,54 @@ import (
 	"testing"
 )
 
+func TestCampaignDefaultsPreserveExistingSettings(t *testing.T) {
+	isolate(t)
+	sender := SenderIdentity{Email: "sales@example.com", DisplayName: "Synthetic", ReplyTo: "reply@example.com", ReplyConfirmed: true}
+	input := SettingsInput{
+		Enabled: true, APIKey: key, Domains: []string{"example.com"}, SenderIdentities: []SenderIdentity{sender},
+	}
+	view, err := SaveSettings(input)
+	if err != nil || view.DefaultSenderEmail != "" || view.PostalAddress != "" {
+		t.Fatalf("legacy settings unexpectedly populated defaults: %v", err)
+	}
+	defaultSender := "SALES@example.com"
+	postal := " 100 Synthetic Avenue\r\n\r\n Sample City, CA 90001 "
+	input.APIKey = ""
+	input.SenderIdentities = nil
+	input.DefaultSenderEmail, input.PostalAddress = &defaultSender, &postal
+	view, err = SaveSettings(input)
+	if err != nil || !view.Ready || !view.HasKey || view.DefaultSenderEmail != sender.Email ||
+		view.PostalAddress != "100 Synthetic Avenue, Sample City, CA 90001" {
+		t.Fatalf("campaign defaults not saved with normalized values: %+v, %v", view, err)
+	}
+	input.DefaultSenderEmail, input.PostalAddress = nil, nil
+	if view, err = SaveSettings(input); err != nil || view.DefaultSenderEmail != sender.Email || view.PostalAddress == "" {
+		t.Fatalf("legacy settings update removed defaults: %+v, %v", view, err)
+	}
+	missing := "missing@example.com"
+	invalid := "100 Synthetic Avenue\x00"
+	if _, err = SaveSettings(SettingsInput{Domains: input.Domains, DefaultSenderEmail: &missing}); !errors.Is(err, ErrSenderIdentity) {
+		t.Fatalf("accepted default outside verified sender list: %v", err)
+	}
+	if _, err = SaveSettings(SettingsInput{Domains: input.Domains, PostalAddress: &invalid}); !errors.Is(err, errPostalAddress) {
+		t.Fatalf("accepted invalid footer address: %v", err)
+	}
+	if view, err = GetSettings(); err != nil || view.DefaultSenderEmail != sender.Email || view.PostalAddress == "" {
+		t.Fatalf("invalid update replaced stored values: %+v, %v", view, err)
+	}
+	input.Domains = []string{"example.org"}
+	if view, err = SaveSettings(input); err != nil || len(view.SenderIdentities) != 0 || view.DefaultSenderEmail != "" || view.PostalAddress == "" {
+		t.Fatalf("removal of sender domain retained the default sender or removed the postal address: %+v, %v", view, err)
+	}
+	clear := ""
+	input.Domains = []string{"example.com"}
+	input.SenderIdentities = []SenderIdentity{sender}
+	input.DefaultSenderEmail, input.PostalAddress = &clear, &clear
+	if view, err = SaveSettings(input); err != nil || view.DefaultSenderEmail != "" || view.PostalAddress != "" || len(view.SenderIdentities) != 1 {
+		t.Fatalf("explicit clearing changed another setting: %+v, %v", view, err)
+	}
+}
+
 func TestSenderIdentityIsBoundToCurrentProviderSettings(t *testing.T) {
 	isolate(t)
 	input := SettingsInput{

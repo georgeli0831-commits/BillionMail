@@ -4,8 +4,10 @@
 			<n-button type="primary" :disabled="disabled || !canPreview" :loading="busy" @click="preview">
 				群发预检
 			</n-button>
-			<span v-if="!isManual && companyIds.length">已选 {{ companyIds.length }} 家公司</span>
-			<span v-else-if="!isManual">勾选要检查的公司</span>
+			<template v-if="!isManual && !separateCampaign">
+				<span v-if="companyIds.length">已选 {{ companyIds.length }} 家公司</span>
+				<span v-else>勾选要检查的公司</span>
+			</template>
 			<n-button
 				v-if="!isManual"
 				:disabled="disabled || busy"

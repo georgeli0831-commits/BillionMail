@@ -23,11 +23,13 @@ type providerBindingProbe struct {
 	controller ControllerV1
 	calls      atomic.Int32
 	senders    atomic.Pointer[[]mailprovider.SenderIdentity]
+	latest     atomic.Pointer[v1.SettingsSaveReq]
 }
 
 func (p *providerBindingProbe) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq) (*v1.SettingsRes, error) {
 	p.calls.Add(1)
 	p.senders.Store(&req.SenderIdentities)
+	p.latest.Store(req)
 	return p.controller.SettingsSave(ctx, req)
 }
 
@@ -62,6 +64,10 @@ func TestProviderHTTPBindsDomainArrayBeforeOwnerGuard(t *testing.T) {
 		if len(senders) > 0 {
 			payload["sender_identities"] = senders[0]
 		}
+		if len(senders) > 2 {
+			payload["default_sender_email"] = senders[1]
+			payload["postal_address"] = senders[2]
+		}
 		body, _ := json.Marshal(payload)
 		response, err := client.Post(fmt.Sprintf("http://127.0.0.1:%d/api/okwhip/mail/provider/settings/save", server.GetListenedPort()), "application/json", strings.NewReader(string(body)))
 		if err != nil {
@@ -95,16 +101,27 @@ func TestProviderHTTPBindsDomainArrayBeforeOwnerGuard(t *testing.T) {
 	if bound := probe.senders.Load(); bound == nil || *bound != nil {
 		t.Fatal("legacy payload with no sender field must preserve identities")
 	}
+	if bound := probe.latest.Load(); bound == nil || bound.DefaultSenderEmail != nil || bound.PostalAddress != nil {
+		t.Fatal("legacy payload with no defaults must preserve saved defaults")
+	}
 	message, success := post([]string{"example.invalid"}, "synthetic-current-password", []map[string]any{
 		{"email": "sales@example.invalid", "display_name": "Synthetic wholesale", "reply_to": "sales@example.invalid", "reply_confirmed": true},
-	})
+	}, "sales@example.invalid", "100 Synthetic Avenue")
 	if bound := probe.senders.Load(); success || message != errAdmin.Error() || bound == nil || len(*bound) != 1 ||
 		(*bound)[0] != (mailprovider.SenderIdentity{Email: "sales@example.invalid", DisplayName: "Synthetic wholesale", ReplyTo: "sales@example.invalid", ReplyConfirmed: true}) {
 		t.Fatal("sender JSON fields did not bind before the owner guard")
 	}
-	message, success = post([]string{"example.invalid"}, "synthetic-current-password", []map[string]any{})
+	if bound := probe.latest.Load(); bound == nil || bound.DefaultSenderEmail == nil || *bound.DefaultSenderEmail != "sales@example.invalid" ||
+		bound.PostalAddress == nil || *bound.PostalAddress != "100 Synthetic Avenue" {
+		t.Fatal("default and postal JSON fields did not bind before the owner guard")
+	}
+	message, success = post([]string{"example.invalid"}, "synthetic-current-password", []map[string]any{}, "", "")
 	if bound := probe.senders.Load(); success || message != errAdmin.Error() || bound == nil || *bound == nil || len(*bound) != 0 {
 		t.Fatal("explicit empty sender list must clear identities")
+	}
+	if bound := probe.latest.Load(); bound == nil || bound.DefaultSenderEmail == nil || *bound.DefaultSenderEmail != "" ||
+		bound.PostalAddress == nil || *bound.PostalAddress != "" {
+		t.Fatal("explicit blank string defaults must bind distinctly from omission")
 	}
 	message, success = post([]string{"example.invalid"}, "synthetic-current-password", make([]mailprovider.SenderIdentity, 6))
 	if success || message != "HTTPS 发件身份最多 5 个" {

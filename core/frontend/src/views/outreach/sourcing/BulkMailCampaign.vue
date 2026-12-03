@@ -10,11 +10,26 @@
 			<p v-if="!reviewId" class="text-secondary mb-12px">
 				提交合格的收件名单后，可核对最终发送内容。
 			</p>
-			<n-alert v-if="!loading && !senders.length" type="info" class="mb-12px">
-				请在「设置 → HTTPS 邮件服务」配置群发发件邮箱并确认回复地址。
-				<n-button text type="primary" :disabled="busy || uncertain" @click="loadOptions"
-					>刷新配置</n-button
-				>
+			<n-alert v-if="!loading && (!senders.length || !postal)" type="info" class="mb-12px">
+				请先保存{{ missingSettings }}。
+				<n-button
+					tag="a"
+					href="/settings/mail-provider"
+					target="_blank"
+					rel="noopener"
+					text
+					type="primary"
+					class="ml-8px">
+					打开 HTTPS 邮件服务设置
+				</n-button>
+				<n-button
+					text
+					type="primary"
+					class="ml-8px"
+					:disabled="busy || uncertain"
+					@click="loadOptions">
+					刷新配置
+				</n-button>
 			</n-alert>
 			<n-form label-placement="top" :disabled="disabled || loading || busy || uncertain">
 				<n-form-item label="发件身份">
@@ -28,16 +43,22 @@
 						placeholder="选择模板" />
 				</n-form-item>
 				<n-form-item label="邮件主题">
-					<n-input v-model:value="subject" :maxlength="220" />
-				</n-form-item>
-				<n-form-item label="企业邮寄地址">
 					<n-input
-						v-model:value="postal"
-						type="textarea"
-						:maxlength="600"
-						placeholder="填写邮件页脚使用的企业邮寄地址" />
+						v-model:value="subject"
+						:maxlength="220"
+						placeholder="选择模板后自动带入，可修改" />
+					<template v-if="selectedTemplate && !selectedTemplate.subject?.trim()" #feedback>
+						此模板未设主题，暂用模板名称，可修改。
+					</template>
 				</n-form-item>
 			</n-form>
+			<div class="mb-12px">
+				<div>邮件页脚邮寄地址</div>
+				<div v-if="postal" aria-label="已配置的邮件页脚邮寄地址">{{ postal }}</div>
+				<div v-else class="text-secondary">
+					用于接收纸质信件的地址，保存后会自动加在每封营销邮件的页脚。
+				</div>
+			</div>
 			<n-button
 				v-if="!uncertain"
 				:disabled="disabled || loading || busy || !complete"
@@ -77,6 +98,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getMailProviderSettings } from '@/api/modules/mail-provider'
 import { getTemplateAll } from '@/api/modules/market/template'
+import type { Template } from '@/views/market/template/interface'
+import { selectSender, senderChoices, templateSubject } from '@/views/market/task/compose-defaults'
 import {
 	previewBulkMailCampaign,
 	queueBulkMailCampaign,
@@ -100,7 +123,16 @@ const template = ref<number | null>(null)
 const subject = ref('')
 const postal = ref('')
 const senders = ref<{ label: string; value: string }[]>([])
-const templates = ref<{ label: string; value: number }[]>([])
+const templateList = ref<Template[]>([])
+const templates = computed(() =>
+	templateList.value.map(item => ({ label: item.temp_name, value: item.id }))
+)
+const selectedTemplate = computed(() => templateList.value.find(item => item.id === template.value))
+const missingSettings = computed(() =>
+	[!senders.value.length && '已确认回复地址的发件身份', !postal.value && '邮件页脚邮寄地址']
+		.filter(Boolean)
+		.join('和')
+)
 const loading = ref(false)
 const busy = ref(false)
 const uncertain = ref(false)
@@ -123,6 +155,15 @@ function setBusy(value: boolean) {
 	busy.value = value
 	emit('busy', value)
 }
+
+watch(
+	selectedTemplate,
+	(next, previous) => {
+		if (!subject.value.trim() || subject.value === templateSubject(previous))
+			subject.value = templateSubject(next)
+	},
+	{ flush: 'sync' }
+)
 
 watch(
 	[sender, template, subject, postal, () => props.reviewId],
@@ -148,23 +189,16 @@ async function loadOptions() {
 	loading.value = true
 	error.value = ''
 	try {
-		const [settings, templateList] = await Promise.all([
-			getMailProviderSettings(),
-			getTemplateAll(),
-		])
+		const [settings, items] = await Promise.all([getMailProviderSettings(), getTemplateAll()])
 		if (ticket !== generation) return
-		senders.value = settings.ready
-			? (settings.sender_identities ?? [])
-					.filter(item => item.reply_confirmed)
-					.map(item => ({ label: `${item.display_name} <${item.email}>`, value: item.email }))
-			: []
-		templates.value = Array.isArray(templateList)
-			? templateList
-					.filter(
-						item =>
-							Number.isSafeInteger(item?.id) && item.id > 0 && typeof item?.temp_name === 'string'
-					)
-					.map(item => ({ label: item.temp_name, value: item.id }))
+		senders.value = settings.ready ? senderChoices(settings) : []
+		sender.value = selectSender(senders.value, sender.value, settings.default_sender_email)
+		postal.value = settings.postal_address?.trim() ?? ''
+		templateList.value = Array.isArray(items)
+			? items.filter(
+					item =>
+						Number.isSafeInteger(item?.id) && item.id > 0 && typeof item?.temp_name === 'string'
+				)
 			: []
 	} catch {
 		if (ticket === generation) error.value = '无法读取发件设置或邮件模板，请刷新配置重试。'

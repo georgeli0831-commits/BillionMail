@@ -1,7 +1,7 @@
 <template>
-	<modal :title="title" :width="1200">
+	<modal :title="title" :width="subjectOnly ? 500 : 1200">
 		<bt-form class="pt-8px" :model="form">
-			<n-grid :cols="24" :x-gap="24">
+			<n-grid v-if="!subjectOnly" :cols="24" :x-gap="24">
 				<n-form-item-gi :span="18" :label="t('market.template.form.name')" path="temp_name">
 					<n-input
 						v-model:value="form.temp_name"
@@ -13,7 +13,13 @@
 					</n-select>
 				</n-form-item-gi>
 			</n-grid>
-			<n-form-item :label="typeLabel" :show-feedback="false">
+			<n-form-item :label="t('market.template.form.subject')" path="subject">
+				<n-input
+					v-model:value="form.subject"
+					:maxlength="220"
+					:placeholder="t('market.template.form.subjectPlaceholder')" />
+			</n-form-item>
+			<n-form-item v-if="!subjectOnly" :label="typeLabel" :show-feedback="false">
 				<div class="flex flex-col flex-1 h-580px">
 					<div class="flex justify-end gap-12px mb-8px">
 						<div>
@@ -56,8 +62,10 @@ const { t } = useI18n()
 const EmailEditor = defineAsyncComponent(() => import('@/features/EmailEditor/index.vue'))
 
 const isEdit = ref(false)
+const subjectOnly = ref(false)
 
 const title = computed(() => {
+	if (subjectOnly.value) return t('market.template.form.subject')
 	return isEdit.value ? t('market.template.edit.title') : t('market.template.add.title')
 })
 
@@ -65,6 +73,7 @@ const id = ref(0)
 
 const form = reactive({
 	temp_name: '',
+	subject: '',
 	add_type: 0,
 	html_content: '',
 	drag_data: '',
@@ -100,15 +109,22 @@ const handlePreview = () => {
 const [Modal, modalApi] = useModal({
 	onChangeState: isOpen => {
 		if (isOpen) {
-			const state = modalApi.getState<{ isEdit: boolean; type: number; row: Template }>()
+			const state = modalApi.getState<{
+				isEdit: boolean
+				type: number
+				row?: Template
+				subjectOnly?: boolean
+			}>()
 			const { row } = state
 			isEdit.value = state.isEdit
-			if (state.type)  {
+			subjectOnly.value = state.subjectOnly === true
+			if (state.type) {
 				form.add_type = state.type
 			}
 			if (row) {
 				id.value = row.id
 				form.temp_name = row.temp_name
+				form.subject = row.subject ?? ''
 				form.add_type = row.add_type
 				form.html_content = row.html_content
 				form.drag_data = row.drag_data
@@ -116,13 +132,16 @@ const [Modal, modalApi] = useModal({
 		} else {
 			id.value = 0
 			form.temp_name = ''
+			form.subject = ''
 			form.add_type = 0
 			form.html_content = ''
 			form.drag_data = ''
 		}
 	},
 	onConfirm: async () => {
-		if (isEdit.value) {
+		if (subjectOnly.value) {
+			await updateTemplate({ id: id.value, subject: form.subject })
+		} else if (isEdit.value) {
 			await updateTemplate({ id: id.value, ...toRaw(form) })
 		} else {
 			await addTemplate(toRaw(form))

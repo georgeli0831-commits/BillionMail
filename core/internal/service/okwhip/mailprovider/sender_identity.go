@@ -60,6 +60,22 @@ func ResolveSender(email string) (SenderIdentity, error) {
 	return SenderIdentity{}, ErrSenderIdentity
 }
 
+func confirmedSenderEmail(identities []SenderIdentity, email string, domains []string) string {
+	if email == "" {
+		return ""
+	}
+	confirmed, err := normalizeSenderIdentities(identities, domains)
+	if err != nil {
+		return ""
+	}
+	for _, sender := range confirmed {
+		if strings.EqualFold(sender.Email, email) {
+			return sender.Email
+		}
+	}
+	return ""
+}
+
 func normalizeSenderIdentities(input []SenderIdentity, domains []string) ([]SenderIdentity, error) {
 	if len(input) > MaxSenderIdentities {
 		return nil, errSenderLimit

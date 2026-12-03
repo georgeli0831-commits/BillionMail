@@ -78,6 +78,28 @@
 					@click="form.senders.push(emptySender())"
 					>添加发件身份</n-button
 				>
+				<n-form-item label="默认发件人">
+					<n-select
+						v-model:value="form.defaultSender"
+						:options="senderOptions"
+						:disabled="!view || busy || !senderOptions.length"
+						clearable
+						placeholder="选择已确认的发件身份"
+						aria-label="默认发件人" />
+					<template #feedback>只有一个已确认的发件身份时，新建邮件会自动使用它。</template>
+				</n-form-item>
+				<n-form-item label="企业邮寄地址">
+					<n-input
+						v-model:value="form.postalAddress"
+						type="textarea"
+						:maxlength="600"
+						:autosize="{ minRows: 2, maxRows: 4 }"
+						:input-props="{ 'aria-label': '企业邮寄地址' }"
+						placeholder="街道或邮政信箱、城市、州／省、邮编、国家／地区" />
+					<template #feedback
+						>填写能接收纸质邮件的企业地址。保存后，群发邮件页脚会使用这个地址。</template
+					>
+				</n-form-item>
 				<n-space vertical class="mb-16px">
 					<n-checkbox v-if="view?.has_api_key" v-model:checked="form.clearAPIKey"
 						>删除已保存的 API Key</n-checkbox
@@ -124,6 +146,7 @@ import {
 	type MailProviderSettings,
 } from '@/api/modules/mail-provider'
 import {
+	confirmedSenderOptions,
 	emptyProviderForm,
 	emptySender,
 	formFromProvider,
@@ -134,11 +157,17 @@ import {
 
 const view = ref<MailProviderSettings | null>(null)
 const form = reactive(emptyProviderForm())
+const senderOptions = computed(() => confirmedSenderOptions(form.senders))
 const loading = ref(true),
 	loadError = ref(''),
 	busy = ref(false),
 	confirmVisible = ref(false),
 	password = ref('')
+
+watch(senderOptions, options => {
+	if (form.defaultSender && !options.some(option => option.value === form.defaultSender))
+		form.defaultSender = null
+})
 
 async function load() {
 	loading.value = true

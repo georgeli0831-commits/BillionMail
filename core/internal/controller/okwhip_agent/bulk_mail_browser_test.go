@@ -96,9 +96,13 @@ func seedBrowserBulkMail(t *testing.T, f *ownerFixture) {
 	t.Setenv("BILLIONMAIL_MAIL_HTTPS_PERMITTED", "true")
 	t.Setenv("BILLIONMAIL_OKWHIP_U2_ENABLED", "true")
 	t.Setenv("BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN", "https://preview.example.invalid")
+	defaultSender := "sales@preview.example.invalid"
+	postalAddress := "100 Synthetic Avenue, Preview City, CA 90001, USA"
 	if _, err := mailprovider.SaveSettings(mailprovider.SettingsInput{
 		Enabled: true, APIKey: "re_SyntheticFixtureNoNetwork0001", Domains: []string{"preview.example.invalid"},
+		DefaultSenderEmail: &defaultSender, PostalAddress: &postalAddress,
 		SenderIdentities: []mailprovider.SenderIdentity{
+			{Email: "second@preview.example.invalid", DisplayName: "备用合成发件人", ReplyTo: "sales@preview.example.invalid", ReplyConfirmed: true},
 			{Email: "sales@preview.example.invalid", DisplayName: "合成发件人", ReplyTo: "sales@preview.example.invalid", ReplyConfirmed: true},
 		},
 	}); err != nil {

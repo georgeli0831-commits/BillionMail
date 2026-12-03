@@ -96,6 +96,7 @@ func (c *ControllerV1) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq
 	view, err := saveProviderSettings(mailprovider.SettingsInput{
 		Enabled: req.Enabled, APIKey: req.APIKey, ClearAPIKey: req.ClearAPIKey,
 		Domains: req.Domains, SenderIdentities: req.SenderIdentities,
+		DefaultSenderEmail: req.DefaultSenderEmail, PostalAddress: req.PostalAddress,
 	})
 	if err != nil {
 		if errors.Is(err, mailprovider.ErrStorage) {

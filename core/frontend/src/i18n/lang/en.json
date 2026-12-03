@@ -413,6 +413,8 @@
 			},
 			"form": {
 				"name": "Template Name",
+				"subject": "Default Email Subject",
+				"subjectPlaceholder": "Prefilled when this template is selected (optional)",
 				"type": "Template Type",
 				"content": "Template Content"
 			},

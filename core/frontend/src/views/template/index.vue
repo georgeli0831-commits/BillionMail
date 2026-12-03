@@ -156,6 +156,11 @@ const columns = ref<DataTableColumns<Template>>([
 		width: 330,
 		render: row => (
 			<NFlex inline={true}>
+				{row.add_type === 2 && row.chat_id && (
+					<NButton type="primary" text={true} onClick={() => handleEditSubject(row)}>
+						{t('market.template.form.subject')}
+					</NButton>
+				)}
 				<NButton type="primary" text={true} onClick={() => languageVersionsRef.value?.open(row.id)}>
 					语言版本 / 翻译
 				</NButton>
@@ -216,17 +221,18 @@ const handleAdd = () => {
 // Confirm choose template type
 const handleConfirmTemplateType = (type: string) => {
 	if (type == "Drag") {
-		formModalApi.setState({ isEdit: false, type: 1, row: null })
+		formModalApi.setState({ isEdit: false, type: 1, row: null, subjectOnly: false })
 	} else if (type == "HTML") {
-		formModalApi.setState({ isEdit: false, type: 0, row: null })
+		formModalApi.setState({ isEdit: false, type: 0, row: null, subjectOnly: false })
 	}
 	formModalApi.open()
 }
 
 // Confirm update template's name
 const confirmUpdateTemplateName = async (row:Template)=>{
-	row.temp_name = row.edit_name as string
-	await updateTemplate(row)
+	const name = row.edit_name as string
+	await updateTemplate({ id: row.id, temp_name: name })
+	row.temp_name = name
 	row.isEdit = false
 }
 // Handle edit
@@ -234,9 +240,14 @@ const handleEdit = (row: Template) => {
 	if (row.add_type == 2 && row.chat_id) {
 		router.push({ name: "ai-template", params: { chatId: row.chat_id } })
 	} else {
-		formModalApi.setState({ isEdit: true, row })
+		formModalApi.setState({ isEdit: true, row, subjectOnly: false })
 		formModalApi.open()
 	}
+}
+
+function handleEditSubject(row: Template) {
+	formModalApi.setState({ isEdit: true, row, subjectOnly: true })
+	formModalApi.open()
 }
 
 const [PreviewModal, previewModalApi] = useModal({

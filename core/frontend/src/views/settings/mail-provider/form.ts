@@ -11,6 +11,8 @@ export interface ProviderForm {
 	clearAPIKey: boolean
 	domains: string
 	senders: MailSenderIdentity[]
+	defaultSender: string | null
+	postalAddress: string
 }
 
 export const MAX_SENDER_IDENTITIES = 5
@@ -28,6 +30,8 @@ export const emptyProviderForm = (): ProviderForm => ({
 	clearAPIKey: false,
 	domains: '',
 	senders: [],
+	defaultSender: null,
+	postalAddress: '',
 })
 
 /** The API key always starts empty: the server never returns it. */
@@ -36,7 +40,22 @@ export const formFromProvider = (view: MailProviderSettings): ProviderForm => ({
 	enabled: view.enabled,
 	domains: (view.domains || []).join('\n'),
 	senders: (view.sender_identities || []).map(sender => ({ ...sender })),
+	defaultSender: view.default_sender_email || null,
+	postalAddress: view.postal_address || '',
 })
+
+export const confirmedSenderOptions = (senders: MailSenderIdentity[]) =>
+	senders.flatMap(sender => {
+		const email = sender.email.trim()
+		return sender.reply_confirmed && email
+			? [
+					{
+						value: email,
+						label: sender.display_name.trim() ? `${sender.display_name.trim()} <${email}>` : email,
+					},
+				]
+			: []
+	})
 
 export const splitDomains = (text: string) =>
 	text
@@ -49,6 +68,10 @@ export function providerPayload(form: ProviderForm, password: string): MailProvi
 		enabled: form.enabled,
 		domains: splitDomains(form.domains),
 		sender_identities: form.senders.map(sender => ({ ...sender })),
+		default_sender_email:
+			confirmedSenderOptions(form.senders).find(option => option.value === form.defaultSender)
+				?.value ?? '',
+		postal_address: form.postalAddress.trim(),
 		password,
 	}
 	const key = form.apiKey.trim()

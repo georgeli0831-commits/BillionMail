@@ -1,11 +1,29 @@
 package email_template
 
 import (
-	"billionmail-core/api/email_template/v1"
 	"context"
-	"github.com/gogf/gf/v2/frame/g"
+	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"billionmail-core/api/email_template/v1"
+	"github.com/gogf/gf/v2/frame/g"
 )
+
+var ErrInvalidSubject = errors.New("email template subject must be single-line and no longer than 220 characters")
+
+func normalizeSubject(value string) (string, error) {
+	if !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return "", ErrInvalidSubject
+	}
+	value = strings.TrimSpace(value)
+	if utf8.RuneCountInString(value) > 220 {
+		return "", ErrInvalidSubject
+	}
+	return value, nil
+}
 
 // CheckTemplateNameExists
 func CheckTemplateNameExists(ctx context.Context, name string) (bool, error) {
@@ -17,19 +35,27 @@ func CheckTemplateNameExists(ctx context.Context, name string) (bool, error) {
 }
 
 // CreateTemplate
-func CreateTemplate(ctx context.Context, name string, addType int, content, render, chat_id string) (int, error) {
+func CreateTemplate(ctx context.Context, name string, addType int, content, render, chat_id, subject string) (int, error) {
+	subject, err := normalizeSubject(subject)
+	if err != nil {
+		return 0, err
+	}
 	now := time.Now().Unix()
+	data := g.Map{
+		"temp_name":   name,
+		"add_type":    addType,
+		"content":     content,
+		"render":      render,
+		"create_time": now,
+		"update_time": now,
+		"chat_id":     chat_id,
+	}
+	if subject != "" {
+		data["subject"] = subject
+	}
 	result, err := g.DB().Model("email_templates").
 		Ctx(ctx).
-		Insert(g.Map{
-			"temp_name":   name,
-			"add_type":    addType,
-			"content":     content,
-			"render":      render,
-			"create_time": now,
-			"update_time": now,
-			"chat_id":     chat_id,
-		})
+		Insert(data)
 	if err != nil {
 		return 0, err
 	}
@@ -57,7 +83,7 @@ func GetTemplate(ctx context.Context, id int) (*v1.EmailTemplate, error) {
 }
 
 // UpdateTemplate
-func UpdateTemplate(ctx context.Context, id int, name, content, render string) error {
+func UpdateTemplate(ctx context.Context, id int, name, content, render string, subject *string) error {
 	data := g.Map{
 		"update_time": time.Now().Unix(),
 	}
@@ -69,6 +95,13 @@ func UpdateTemplate(ctx context.Context, id int, name, content, render string) e
 	}
 	if render != "" {
 		data["render"] = render
+	}
+	if subject != nil {
+		value, err := normalizeSubject(*subject)
+		if err != nil {
+			return err
+		}
+		data["subject"] = value
 	}
 
 	_, err := g.DB().Model("email_templates").

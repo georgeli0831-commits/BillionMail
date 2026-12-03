@@ -49,10 +49,20 @@ test('form never prefills the key, splits domains and explains that nothing is s
 	assert.match(lines, /未部署/)
 	assert.match(lines, /不会真实发出/)
 	assert.doesNotMatch(lines, /会真实发出邮件$/m)
-	const live = form.providerStatus({ ...view, broker_ready: true, https_permitted: true }).join('\n')
+	const live = form
+		.providerStatus({ ...view, broker_ready: true, https_permitted: true })
+		.join('\n')
 	assert.match(live, /旧 SMTP 出口仍关闭/)
 	assert.match(live, /当前状态：会真实发出邮件/)
-	const off = form.providerStatus({ ...view, enabled: false, ready: false, broker_ready: true, https_permitted: true }).join('\n')
+	const off = form
+		.providerStatus({
+			...view,
+			enabled: false,
+			ready: false,
+			broker_ready: true,
+			https_permitted: true,
+		})
+		.join('\n')
 	assert.doesNotMatch(off, /当前状态：会真实发出邮件/)
 })
 
@@ -60,5 +70,45 @@ test('HTTPS provider settings page compiles', async () => {
 	const url = new URL('../src/views/settings/mail-provider/index.vue', import.meta.url)
 	const parsed = parse(await fs.readFile(url, 'utf8'), { filename: fileURLToPath(url) })
 	assert.deepEqual(parsed.errors, [])
-	assert.ok(compileScript(parsed.descriptor, { id: 'mail-provider', inlineTemplate: true }).content.length > 100)
+	assert.ok(
+		compileScript(parsed.descriptor, { id: 'mail-provider', inlineTemplate: true }).content.length >
+			100
+	)
+})
+
+test('campaign defaults round-trip separately from the secret and require a confirmed sender', async () => {
+	const form = await moduleAt('settings/mail-provider/form.ts', {})
+	const state = form.formFromProvider({
+		enabled: true,
+		domains: ['example.com'],
+		sender_identities: [
+			{
+				email: 'sales@example.com',
+				display_name: 'Sales',
+				reply_to: 'reply@example.com',
+				reply_confirmed: true,
+			},
+			{
+				email: 'other@example.com',
+				display_name: 'Other',
+				reply_to: 'other@example.com',
+				reply_confirmed: false,
+			},
+		],
+		default_sender_email: 'sales@example.com',
+		postal_address: '100 Synthetic Avenue, Sample City, CA 90001',
+	})
+	assert.deepEqual(
+		form.confirmedSenderOptions(state.senders).map(option => option.value),
+		['sales@example.com']
+	)
+	let payload = form.providerPayload(state, 'pw')
+	assert.equal(payload.default_sender_email, 'sales@example.com')
+	assert.equal(payload.postal_address, '100 Synthetic Avenue, Sample City, CA 90001')
+	assert.equal('api_key' in payload, false)
+	state.senders = [state.senders[1]]
+	state.postalAddress = ''
+	payload = form.providerPayload(state, 'pw')
+	assert.equal(payload.default_sender_email, '')
+	assert.equal(payload.postal_address, '')
 })

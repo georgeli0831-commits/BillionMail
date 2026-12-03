@@ -17,11 +17,13 @@ type SettingsRes struct {
 }
 
 type SettingsSaveReq struct {
-	g.Meta           `path:"/okwhip/mail/provider/settings/save" method:"post" tags:"HTTPS邮件服务" summary:"Save HTTPS email provider settings"`
-	Enabled          bool                          `json:"enabled"`
-	APIKey           string                        `json:"api_key" v:"max-length:256"`
-	ClearAPIKey      bool                          `json:"clear_api_key"`
-	Domains          []string                      `json:"domains" v:"array"`
-	SenderIdentities []mailprovider.SenderIdentity `json:"sender_identities" v:"array"`
-	Password         string                        `json:"password" v:"required|max-length:256"`
+	g.Meta             `path:"/okwhip/mail/provider/settings/save" method:"post" tags:"HTTPS邮件服务" summary:"Save HTTPS email provider settings"`
+	Enabled            bool                          `json:"enabled"`
+	APIKey             string                        `json:"api_key" v:"max-length:256"`
+	ClearAPIKey        bool                          `json:"clear_api_key"`
+	Domains            []string                      `json:"domains" v:"array"`
+	SenderIdentities   []mailprovider.SenderIdentity `json:"sender_identities" v:"array"`
+	DefaultSenderEmail *string                       `json:"default_sender_email"`
+	PostalAddress      *string                       `json:"postal_address"`
+	Password           string                        `json:"password" v:"required|max-length:256"`
 }
