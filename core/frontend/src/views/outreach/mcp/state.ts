@@ -113,11 +113,13 @@ export const auditClient = (client: string) =>
 	(AUDIT_CLIENT_IDS as readonly string[]).includes(client)
 export const REMOTE_AGENT_ADDRESS = 'unix:/run/okwhip-mcp/agent.sock' as const
 export const REMOTE_VALID_DAYS = 7
+export const MAIL_HEALTH_SCOPE = 'get_mail_health_summary' as const
 export const REMOTE_READ_SCOPES = [
 	'suppression_check',
 	'get_task_overview',
 	'get_api_overview_stats',
 	'get_task_send_count_summary',
+	MAIL_HEALTH_SCOPE,
 	'sourcing_strategies_list',
 	'sourcing_strategies_get',
 	'sourcing_companies_list',
@@ -146,6 +148,7 @@ export const MCP_SCOPES = [
 	'get_task_overview',
 	'get_api_overview_stats',
 	'get_task_send_count_summary',
+	MAIL_HEALTH_SCOPE,
 	'sourcing_strategies_list',
 	'sourcing_strategies_get',
 	'sourcing_strategies_create',

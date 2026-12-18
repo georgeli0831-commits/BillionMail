@@ -5,6 +5,9 @@ import "billionmail-core/internal/service/okwhip/authz"
 // Search clients cannot acquire legacy tools; legacy clients cannot acquire the
 // new capability. Existing tokens and their saved scopes remain unchanged.
 func validClientScope(client, scope string) bool {
+	if authz.Action(scope) == authz.MailHealthSummary && !authz.MailHealthAvailable() {
+		return false
+	}
 	if authz.IsDraftClient(client) || authz.IsDraftAction(authz.Action(scope)) {
 		return authz.DraftAuthoringAvailable() && authz.IsDraftClient(client) && authz.IsDraftAction(authz.Action(scope))
 	}

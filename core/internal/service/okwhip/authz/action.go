@@ -18,6 +18,7 @@ const (
 	TaskOverview         Action = "get_task_overview"
 	APIOverviewStats     Action = "get_api_overview_stats"
 	TaskSendCountSummary Action = "get_task_send_count_summary"
+	MailHealthSummary    Action = "get_mail_health_summary"
 	SuppressionList      Action = "suppression_list"
 	SuppressionRemove    Action = "suppression_remove"
 	SuppressionImport    Action = "suppression_import"
@@ -40,7 +41,7 @@ type Principal struct {
 var ErrActionDenied = errors.New("action is not permitted")
 
 func AgentActions() []Action {
-	actions := append(append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary}, SourcingAgentActions()...), WhatsAppAgentActions()...)
+	actions := append(append([]Action{SuppressionCheck, SuppressionAdd, TaskOverview, APIOverviewStats, TaskSendCountSummary, MailHealthSummary}, SourcingAgentActions()...), WhatsAppAgentActions()...)
 	return append(append(append(actions, WhatsAppAcquisitionAgentActions()...), DraftAgentActions()...), CustomerAuditAgentActions()...)
 }
 
@@ -76,6 +77,9 @@ func hasScope(scopes []string, action Action) bool {
 // Authorize retains legacy UI policy with BM4 off, but never gives MCP a
 // legacy bypass. MCP scope, token and active roles are read on every action.
 func Authorize(ctx context.Context, db gdb.DB, principal Principal, action Action) error {
+	if action == MailHealthSummary && !MailHealthAvailable() {
+		return ErrActionDenied
+	}
 	if (IsTaxonomyAction(action) || IsSourcingMailAction(action)) && principal.Channel != "ui" {
 		return ErrActionDenied
 	}

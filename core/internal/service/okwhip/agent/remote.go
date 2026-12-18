@@ -58,7 +58,7 @@ func IsRemoteClient(client string) bool { return client == "claude-remote" || cl
 // contact reads stay out of v1.
 func RemoteReadOnlyActions() []authz.Action {
 	return []authz.Action{
-		authz.SuppressionCheck, authz.TaskOverview, authz.APIOverviewStats, authz.TaskSendCountSummary,
+		authz.SuppressionCheck, authz.TaskOverview, authz.APIOverviewStats, authz.TaskSendCountSummary, authz.MailHealthSummary,
 		authz.SourcingStrategiesList, authz.SourcingStrategiesGet, authz.SourcingCompaniesList, authz.SourcingCompaniesGet,
 		authz.SourcingSearchGet, authz.SourcingSearchResults, authz.SourcingSearchProviderStatus, authz.SourcingSearchDiscoveryGet,
 		authz.SourcingAIGet, authz.SourcingAIResult, authz.SourcingAIMetadata,
