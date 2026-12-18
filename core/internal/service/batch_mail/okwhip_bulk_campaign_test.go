@@ -8,6 +8,7 @@ import (
 
 	"billionmail-core/internal/model/entity"
 	"billionmail-core/internal/service/okwhip/bulkmail"
+	"billionmail-core/internal/service/okwhip/mailhealth"
 	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/outboundpolicy"
@@ -27,6 +28,9 @@ func TestManagedBulkCampaignDispatchPostgres(t *testing.T) {
 		dispatchExec(t, db, statement)
 	}
 	for _, statement := range bulkmail.ConsentSchemaStatements() {
+		dispatchExec(t, db, statement)
+	}
+	for _, statement := range mailhealth.SchemaStatements() {
 		dispatchExec(t, db, statement)
 	}
 	dispatchExec(t, db, "ALTER TABLE email_tasks ADD COLUMN pause INT DEFAULT 0, ADD COLUMN remark TEXT")
@@ -72,6 +76,31 @@ func TestManagedBulkCampaignDispatchPostgres(t *testing.T) {
 		Subject: "Frozen subject", HTML: `<a href="` + oneClickBodyPlaceholder + `">Unsubscribe</a>`}}
 	task := &entity.EmailTask{Id: 1, TaskName: "okwhip_bulk_review_1", Subject: "Changed after approval"}
 	recipient := &entity.RecipientInfo{Id: 99, Recipient: recipientAddress}
+	// A complaint on another message pauses the entire channel. Polling the
+	// waiting task must not keep minting unsubscribe URLs before recovery.
+	dispatchExec(t, db, `INSERT INTO okwhip_bulk_campaigns VALUES(2,2,1,1,'prior','prior',1,'{"sender":{"email":"prior@fixture.invalid"}}')`)
+	dispatchExec(t, db, `INSERT INTO okwhip_bulk_campaign_recipients VALUES('other@fixture.invalid',2,98)`)
+	dispatchExec(t, db, `INSERT INTO okwhip_mail_https_dispatch(dispatch_key,message_id,state,provider_id,created_at,updated_at)
+ VALUES('campaign:2:98','prior','accepted','prior-receipt',1,1)`)
+	if _, err := mailhealth.Record(ctx, db, 1, mailhealth.Event{Line: "resend", Kind: "complaint", Reference: "prior-receipt"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if res := e.sendEmail(ctx, task, recipient, "changed"); !mailprovider.IsLimit(res.Error) || calls != 0 {
+			t.Fatal("paused campaign reached the provider")
+		}
+	}
+	n, err := db.GetValue(ctx, "SELECT COUNT(*) FROM okwhip_unsubscribe_tokens")
+	if err != nil || n.Int() != 0 {
+		t.Fatal("paused campaign signed a link", err)
+	}
+	report, err := mailhealth.Summary(ctx, db)
+	if err != nil || len(report.Rows) == 0 {
+		t.Fatal("no summary", err)
+	}
+	if _, err = mailhealth.Resume(ctx, db, 1, mailhealth.ResumeInput{Line: "resend", Reason: report.Rows[0].Paused}); err != nil {
+		t.Fatal(err)
+	}
 	result := make(chan *SendResult, 1)
 	go func() { result <- e.sendEmail(ctx, task, recipient, "changed") }()
 	select {
