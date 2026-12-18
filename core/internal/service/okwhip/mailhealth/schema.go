@@ -1,0 +1,37 @@
+// Package mailhealth reads accepted receipts, not queued recipient counts.
+// Only administrative operations and authenticated feedback can change state.
+package mailhealth
+
+func SchemaStatements() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS okwhip_outreach_mailboxes (
+ email TEXT PRIMARY KEY, name TEXT NOT NULL, credential TEXT NOT NULL, limits JSONB NOT NULL,
+ active BOOLEAN NOT NULL, activated BIGINT NOT NULL, updated_by BIGINT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_outreach_deliveries (
+ id BIGSERIAL PRIMARY KEY, reference TEXT UNIQUE NOT NULL, email TEXT NOT NULL, company_domain TEXT NOT NULL,
+ mailbox TEXT NOT NULL REFERENCES okwhip_outreach_mailboxes(email), scheduled_at BIGINT NOT NULL, next_at BIGINT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('sending','accepted','rejected','unknown')), sent_at BIGINT NOT NULL DEFAULT 0,
+ evidence JSONB NOT NULL, actor BIGINT NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS okwhip_outreach_domain_time ON okwhip_outreach_deliveries(company_domain,scheduled_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_mail_feedback (
+ id BIGSERIAL PRIMARY KEY,line TEXT NOT NULL, reference TEXT NOT NULL,kind TEXT NOT NULL,
+ mailbox TEXT NOT NULL, stamp BIGINT NOT NULL, actor BIGINT NOT NULL, UNIQUE(line,reference,kind))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_mail_resumes (
+ line TEXT NOT NULL, mailbox TEXT NOT NULL, reason TEXT NOT NULL, actor BIGINT NOT NULL, stamp BIGINT NOT NULL,
+ feedback_id BIGINT NOT NULL, audit_id BIGINT NOT NULL, PRIMARY KEY(line,mailbox,reason))`,
+	}
+}
+
+// Use only frozen campaign identities and accepted deliveries. Historical
+// test batches, transactional inquiries and unrecognized receipts are excluded.
+// Workspace U2 links use their own provenance, not a fake campaign recipient.
+const receipts = `WITH managed AS (
+ SELECT r.task_id,r.recipient_id,r.email,c.frozen FROM okwhip_bulk_campaign_recipients r JOIN okwhip_bulk_campaigns c USING(task_id)
+ UNION ALL SELECT r.task_id,r.recipient_id,r.email_norm,c.frozen FROM okwhip_bulk_ab_recipients r JOIN okwhip_bulk_ab_tasks c USING(task_id)
+), sent AS (
+ SELECT 'resend'::text AS line,d.provider_id AS reference,m.frozen->'sender'->>'email' AS mailbox,m.email,
+ d.updated_at AS sent_at, m.task_id,m.recipient_id AS item_id FROM managed m
+ JOIN okwhip_mail_https_dispatch d ON d.dispatch_key='campaign:'||m.task_id::text||':'||m.recipient_id::text
+ WHERE d.state='accepted' AND d.provider_id<>''
+ UNION ALL SELECT 'outreach',reference,mailbox,email,sent_at,id,id FROM okwhip_outreach_deliveries WHERE state='accepted'
+) `

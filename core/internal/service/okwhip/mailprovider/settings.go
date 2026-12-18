@@ -4,7 +4,7 @@
 // never falls back to SMTP. Real delivery additionally needs the deployment
 // ceiling BILLIONMAIL_MAIL_HTTPS_PERMITTED=true (or the legacy delivery flag)
 // and the HTTPS broker. The legacy SMTP flag stays false in production.
-// Bounce/complaint webhooks are not implemented. Okwhip modification, 2026-12-01.
+// Signed campaign feedback is handled separately by mailhealth.
 package mailprovider
 
 import (

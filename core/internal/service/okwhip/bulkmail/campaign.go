@@ -382,6 +382,16 @@ func campaignBudget(ctx context.Context, tx gdb.TX, requested int, now time.Time
 // that records the attempt. The provider quota lock serializes the local
 // count with other workers even when Resend returns no usage headers.
 func CheckCampaignDispatchLimit(ctx context.Context, tx gdb.TX, dispatch string) error {
+	return dispatchLimit(ctx, tx, dispatch, true)
+}
+
+// PreflightDispatchLimit avoids signing unused links while a local quota
+// is full. Only the final durable dispatch may reserve a cross-day replay.
+func PreflightDispatchLimit(ctx context.Context, tx gdb.TX, dispatch string) error {
+	return dispatchLimit(ctx, tx, dispatch, false)
+}
+
+func dispatchLimit(ctx context.Context, tx gdb.TX, dispatch string, reserve bool) error {
 	if err := mailprovider.CheckCampaignLimitTx(ctx, tx); err != nil {
 		return err
 	}
@@ -396,6 +406,9 @@ func CheckCampaignDispatchLimit(ctx context.Context, tx gdb.TX, dispatch string)
 	}
 	if usage["daily"].Int() >= mailprovider.ManagedCampaignDailyLimit {
 		return &mailprovider.LimitError{Kind: "daily_quota_reserved", RetryAt: day.AddDate(0, 0, 1)}
+	}
+	if !reserve {
+		return nil
 	}
 	// begin() preserves the original attempt and idempotency key on replay.
 	// Reserve a slot when replaying an unresolved attempt across midnight.
