@@ -72,6 +72,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(405, 'TUNNELS_DISABLED')
 
     def do_POST(self):
+        if self.path == '/v1/outreach-smtp' and getattr(self.server, 'workspace', None) is not None:
+            return self.server.workspace.handle(self)
         if self.path != '/v1/request' or self.peer() not in self.server.core_ips:
             return self.reply(403, 'OPERATION_REFUSED')
         if not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + self.server.token):
@@ -165,6 +167,9 @@ def main():
     with BrokerServer(('::', 8088), Handler) as server, make_server() as ui:
         server.daemon_threads = True
         server.token, server.catalog, server.core_ips = token, catalog, core_ips
+        if os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED') == 'true':
+            from outreach_smtp import configured
+            server.workspace = configured(secret, token)
         threading.Thread(target=ui.serve_forever, daemon=True).start()
         server.serve_forever()
 

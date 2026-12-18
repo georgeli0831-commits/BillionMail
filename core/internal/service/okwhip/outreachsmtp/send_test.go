@@ -110,8 +110,18 @@ func runSink(conn net.Conn, cert tls.Certificate, mode string) (r receipt) {
 			if line != "RCPT TO:<buyer@kitchen.example>" {
 				return
 			}
-			if mode == "rcpt-fail" {
+			switch mode {
+			case "rcpt-fail":
 				_ = c.PrintfLine("550 unknown test user")
+				continue
+			case "invalid-address":
+				_ = c.PrintfLine("550 5.1.1 unknown test user")
+				continue
+			case "policy":
+				_ = c.PrintfLine("550 5.7.1 policy block")
+				continue
+			case "temporary":
+				_ = c.PrintfLine("451 4.1.1 try later")
 				continue
 			}
 			_ = c.PrintfLine("250 Ok")
@@ -120,6 +130,10 @@ func runSink(conn net.Conn, cert tls.Certificate, mode string) (r receipt) {
 			r.body, err = c.ReadDotBytes()
 			if err != nil || mode == "no-receipt" {
 				return
+			}
+			if mode == "data-refused" {
+				_ = c.PrintfLine("550 5.1.1 rejected after data")
+				continue
 			}
 			_ = c.PrintfLine("250 Accepted")
 		case line == "QUIT":
@@ -145,6 +159,10 @@ func TestAuthenticatedDeliveryOnly(t *testing.T) {
 		{"no-plain", ErrAuth, false, false, false},
 		{"auth-fail", ErrAuth, true, false, false},
 		{"rcpt-fail", ErrRejected, true, true, false},
+		{"invalid-address", ErrHardBounce, true, true, false},
+		{"policy", ErrRejected, true, true, false},
+		{"temporary", ErrRejected, true, true, false},
+		{"data-refused", ErrRejected, true, true, true},
 		{"no-receipt", ErrUnknown, true, true, true},
 		{"success", nil, true, true, true},
 	} {

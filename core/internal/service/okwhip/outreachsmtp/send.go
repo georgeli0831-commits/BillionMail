@@ -21,11 +21,12 @@ const (
 )
 
 var (
-	ErrDisabled  = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
-	ErrTransport = errors.New("开发邮箱安全连接或投递失败")
-	ErrAuth      = errors.New("开发邮箱认证失败，已停止本次投递")
-	ErrRejected  = errors.New("开发邮件未获服务器受理")
-	ErrUnknown   = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
+	ErrDisabled   = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
+	ErrTransport  = errors.New("开发邮箱安全连接或投递失败")
+	ErrAuth       = errors.New("开发邮箱认证失败，已停止本次投递")
+	ErrRejected   = errors.New("开发邮件未获服务器受理")
+	ErrHardBounce = errors.New("收件地址已被服务器明确判定为无效，已加入全局禁发")
+	ErrUnknown    = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
 )
 
 func enabled() bool {
@@ -105,6 +106,9 @@ func send(ctx context.Context, dial func(context.Context, string, string) (net.C
 		return ErrTransport
 	}
 	if err = client.Rcpt(msg.To); err != nil {
+		if invalidDestination(err) {
+			return ErrHardBounce
+		}
 		return rejection(err, ErrTransport)
 	}
 	w, err := client.Data()
@@ -121,6 +125,24 @@ func send(ctx context.Context, dial func(context.Context, string, string) (net.C
 	// DATA is accepted. A later disconnect must not cause a duplicate.
 	_ = client.Quit()
 	return nil
+}
+
+// Only explicit permanent destination failures at RCPT are address evidence.
+// A bare 550, a policy block, a sender failure or a DATA rejection is not.
+func invalidDestination(err error) bool {
+	var reply *textproto.Error
+	if !errors.As(err, &reply) || reply.Code < 500 || reply.Code >= 600 {
+		return false
+	}
+	fields := strings.Fields(reply.Msg)
+	if len(fields) == 0 {
+		return false
+	}
+	switch fields[0] {
+	case "5.1.1", "5.1.2", "5.1.6":
+		return true
+	}
+	return false
 }
 
 func rejection(err, fallback error) error {
