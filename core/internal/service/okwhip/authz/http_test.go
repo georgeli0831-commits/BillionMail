@@ -3,6 +3,7 @@ package authz_test
 import (
 	"billionmail-core/internal/model"
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/outboundpolicy"
 	"billionmail-core/internal/service/public"
 	"bytes"
 	"context"
@@ -141,20 +142,26 @@ func TestLiveMiddlewareAndPostgresRoles(t *testing.T) {
 	})
 	t.Run("public-key-auth-and-exact-method", func(t *testing.T) {
 		before := f.hits.Load()
+		// Disabled consoles reject before API-key validation. Never enable delivery here.
+		enabled := outboundpolicy.MessagesEnabled()
+		want := float64(503)
+		if enabled {
+			want = 1001
+		}
 		status, result := f.request(t, "POST", "/api/batch_mail/api/send", "", map[string]string{"recipient": "synthetic@example.invalid"})
-		if status != 200 || result["code"] != float64(1001) {
-			t.Fatal("send did not keep API-key validation", status, result)
+		if status != 200 || result["code"] != want {
+			t.Fatal("send admission", status, result)
 		}
 		status, result = f.request(t, "POST", "/api/batch_mail/api/batch_send", "", map[string]interface{}{"recipients": []string{"synthetic@example.invalid"}})
-		if status != 200 || result["code"] != float64(1001) {
-			t.Fatal("batch key validation", status, result)
+		if status != 200 || result["code"] != want {
+			t.Fatal("batch admission", status, result)
 		}
 		status, result = f.request(t, "POST", "/api/okwhip/v1/send_many", "", map[string]interface{}{"items": []map[string]string{{"recipient": "synthetic@example.invalid", "external_id": "fixture-one"}}})
-		if status != 200 {
-			t.Fatal("BM1 key validation", status, result)
+		if status != 200 || (!enabled && result["code"] != want) {
+			t.Fatal("BM1 admission", status, result)
 		}
 		items, ok := result["data"].([]interface{})
-		if !ok || len(items) != 1 || items[0].(map[string]interface{})["code"] != float64(1001) {
+		if enabled && (!ok || len(items) != 1 || items[0].(map[string]interface{})["code"] != want) {
 			t.Fatal("BM1 bypassed per-item API key", result)
 		}
 		status, _ = f.request(t, "GET", "/api/login", "", nil)

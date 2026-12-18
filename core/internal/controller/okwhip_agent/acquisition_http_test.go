@@ -53,12 +53,12 @@ func TestW2ActualJWTAndScopedMCPSharedAcquisition(t *testing.T) {
 	args := acquisitionconsole.StartArgs{Input: whatsappacquire.StartInput{StrategyID: strategy.ID, StrategyVersion: 1, Filters: strategy.Config.Filters, ChannelFilters: whatsappacquire.ChannelFilters{Availability: "whatsapp_link", Provenance: "sourced", Identity: "unlinked", Followup: "none"}}, Limit: 50, IdempotencyKey: "w2-jwt-snapshot"}
 	path := f.origin + "/api/okwhip/v1/whatsapp/acquisition/"
 	for _, role := range []string{"readonly", "agent"} {
-		status, _ := whatsappWire(t, path+"start", f.jwt[role], args)
+		status, _ := whatsappWire(t, path+"start", f.apiJWT(t, role), args)
 		if status != 403 {
 			t.Fatalf("%s status %d", role, status)
 		}
 	}
-	status, reply := whatsappWire(t, path+"start", f.jwt["admin"], args)
+	status, reply := whatsappWire(t, path+"start", f.apiJWT(t, "admin"), args)
 	if status != 200 || reply["success"] != true {
 		t.Fatal("owner snapshot failed", status, reply)
 	}
@@ -97,7 +97,7 @@ func TestW2ActualJWTAndScopedMCPSharedAcquisition(t *testing.T) {
 		t.Fatal("MCP snapshot failed", status, reply)
 	}
 	mcpRun := reply["result"].(map[string]any)["run"].(map[string]any)["id"].(string)
-	status, reply = whatsappWire(t, path+"results", f.jwt["admin"], acquisitionconsole.ResultsArgs{RunID: mcpRun, Limit: 50})
+	status, reply = whatsappWire(t, path+"results", f.apiJWT(t, "admin"), acquisitionconsole.ResultsArgs{RunID: mcpRun, Limit: 50})
 	if status != 200 || reply["success"] != true {
 		t.Fatal("owner cannot read MCP result")
 	}
@@ -106,7 +106,7 @@ func TestW2ActualJWTAndScopedMCPSharedAcquisition(t *testing.T) {
 	if status != 403 {
 		t.Fatal("MCP created identity")
 	}
-	status, reply = whatsappWire(t, path+"transfer", f.jwt["admin"], transfer)
+	status, reply = whatsappWire(t, path+"transfer", f.apiJWT(t, "admin"), transfer)
 	if status != 200 || reply["success"] != true {
 		t.Fatal("owner transfer failed", status, reply)
 	}
@@ -115,7 +115,7 @@ func TestW2ActualJWTAndScopedMCPSharedAcquisition(t *testing.T) {
 	if result["review_status"] != "pending_confirmation" || identity["consent_status"] != "unknown" || identity["official_window_status"] != "unknown" || identity["phone"] != "+12025550100" {
 		t.Fatal("transfer elevated identity or consent")
 	}
-	status, again := whatsappWire(t, path+"transfer", f.jwt["admin"], transfer)
+	status, again := whatsappWire(t, path+"transfer", f.apiJWT(t, "admin"), transfer)
 	if status != 200 || again["success"] != true || f.count(t, `SELECT COUNT(*) FROM okwhip_whatsapp_identities`) != 1 {
 		t.Fatal("transfer not idempotent")
 	}
@@ -128,7 +128,7 @@ func TestW2ActualJWTAndScopedMCPSharedAcquisition(t *testing.T) {
 		t.Fatal("live revocation failed")
 	}
 	t.Setenv("BILLIONMAIL_OKWHIP_W2_ENABLED", "false")
-	status, _ = whatsappWire(t, path+"get", f.jwt["admin"], acquisitionconsole.GetArgs{RunID: runID})
+	status, _ = whatsappWire(t, path+"get", f.apiJWT(t, "admin"), acquisitionconsole.GetArgs{RunID: runID})
 	if status != 404 {
 		t.Fatal("live W2 off failed")
 	}

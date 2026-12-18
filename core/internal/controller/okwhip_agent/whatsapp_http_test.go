@@ -125,7 +125,7 @@ func whatsappWire(t *testing.T, url, token string, body any) (int, map[string]an
 }
 
 func (f whatsappHTTPFixture) ui(t *testing.T, action, role string, body any) (int, map[string]any) {
-	return whatsappWire(t, f.owner.origin+"/api/okwhip/v1/whatsapp/"+action, f.owner.jwt[role], body)
+	return whatsappWire(t, f.owner.origin+"/api/okwhip/v1/whatsapp/"+action, f.owner.apiJWT(t, role), body)
 }
 func (f whatsappHTTPFixture) mcpCall(t *testing.T, action authz.Action, body any) map[string]any {
 	t.Helper()
