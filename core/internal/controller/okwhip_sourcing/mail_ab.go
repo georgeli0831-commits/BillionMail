@@ -110,7 +110,7 @@ func abBrowser[I, O any](ctx context.Context, operation func(context.Context, gd
 	case errors.Is(err, bulkmail.ErrABHeld):
 		return fail(1006, "发送顺序条件尚未满足，请刷新回执")
 	case errors.Is(err, bulkmail.ErrABProof):
-		return fail(1003, "原始邮件头与首封回执不符，或 DKIM 未覆盖两个退订邮件头")
+		return fail(1003, "请核对首封回执、SPF、DKIM、DMARC 均通过，且 DKIM 覆盖两个退订邮件头")
 	case errors.Is(err, bulkmail.ErrABRun):
 		return fail(1003, "找不到可操作的 A/B 测试")
 	case errors.Is(err, bulkmail.ErrABInput), errors.Is(err, bulkmail.ErrCampaignTemplate):
