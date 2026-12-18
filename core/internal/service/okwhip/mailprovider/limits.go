@@ -101,8 +101,10 @@ const campaignQuotaSchema = `CREATE TABLE IF NOT EXISTS okwhip_mail_campaign_quo
  window_start BIGINT NOT NULL, used INTEGER NOT NULL CHECK(used>=0))`
 
 const (
-	dailyReserveThreshold   = 80
-	monthlyReserveThreshold = 2800
+	// Managed campaigns use the same ceiling for local reservations and
+	// observed team usage. Generic HTTPS mail still only honors 429s.
+	ManagedCampaignDailyLimit   = 50
+	ManagedCampaignMonthlyLimit = 2800
 )
 
 const campaignLimitQuery = `SELECT kind,retry_at FROM (
@@ -148,7 +150,8 @@ func CheckCampaignLimitTx(ctx context.Context, tx gdb.TX) error {
 	return campaignLimitFromRow(row, err)
 }
 
-func utcQuotaWindows(now time.Time) (day, month time.Time) {
+// UTCQuotaWindows returns the reset boundaries shared by local and provider usage.
+func UTCQuotaWindows(now time.Time) (day, month time.Time) {
 	now = now.UTC()
 	day = now.Truncate(24 * time.Hour)
 	month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -156,9 +159,9 @@ func utcQuotaWindows(now time.Time) (day, month time.Time) {
 }
 
 func campaignLimitArgs(now time.Time) []any {
-	day, month := utcQuotaWindows(now)
-	return []any{now.Unix(), day.AddDate(0, 0, 1).Unix(), day.Unix(), dailyReserveThreshold,
-		month.AddDate(0, 1, 0).Unix(), month.Unix(), monthlyReserveThreshold}
+	day, month := UTCQuotaWindows(now)
+	return []any{now.Unix(), day.AddDate(0, 0, 1).Unix(), day.Unix(), ManagedCampaignDailyLimit,
+		month.AddDate(0, 1, 0).Unix(), month.Unix(), ManagedCampaignMonthlyLimit}
 }
 
 // ObserveCampaignQuota records provider-reported usage, if the authenticated
@@ -174,7 +177,7 @@ func ObserveCampaignQuota(ctx context.Context, db gdb.DB, headers http.Header) e
 	if db == nil {
 		return ErrStorage
 	}
-	day, month := utcQuotaWindows(ledgerNow())
+	day, month := UTCQuotaWindows(ledgerNow())
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
