@@ -1,0 +1,377 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
+
+const health = await moduleAt('overview/mail-health.ts', {})
+const sender = {
+	email: 'synthetic@okwhiptrade.com',
+	name: 'Synthetic Sender',
+	limits: [5, 10, 15, 25, 40],
+	active: false,
+}
+const row = {
+	line: 'resend',
+	mailbox: '',
+	paused: 'complaint',
+	sent_today: 10,
+	daily_limit: 50,
+	sent_7d: 32,
+	replies_7d: 3,
+	unsubscribe_7d: 0,
+	bounce_7d: 0,
+}
+const status = { rows: [row], mailboxes: [sender], key_ready: true, feedback_ready: false }
+
+async function mount(requestHealth, secure = true) {
+	return componentAt(
+		'overview/components/MailHealth.vue',
+		{},
+		{
+			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'synthetic' } }) },
+			'naive-ui': { useThemeVars: () => ({}) },
+			'./OutreachReview.vue': { default: {} },
+			'../mail-health': { ...health, requestHealth },
+		},
+		{
+			window: {
+				location: { protocol: secure ? 'https:' : 'http:' },
+				isSecureContext: secure,
+				setTimeout,
+				clearTimeout,
+			},
+			AbortController,
+		}
+	)
+}
+
+test('mail health uses authenticated same-origin POST without logging or following redirects', async () => {
+	const source = await readFile(
+		new URL('../src/views/overview/mail-health.ts', import.meta.url),
+		'utf8'
+	)
+	const js = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText
+	const calls = []
+	const api = {}
+	runInNewContext(js, {
+		exports: api,
+		fetch: async (url, options) => {
+			calls.push({ url, options })
+			return { ok: true, status: 200, json: async () => ({ success: true, code: 0, data: {} }) }
+		},
+	})
+	const signal = new AbortController().signal
+	await assert.rejects(api.requestHealth('status', {}, '', signal), api.NoAccess)
+	assert.equal(calls.length, 0)
+	for (const action of [
+		'status',
+		'mailbox',
+		'event',
+		'resume',
+		'outreach_preview',
+		'outreach_dispatch',
+	]) {
+		await api.requestHealth(action, {}, 'synthetic', signal)
+		const { url, options } = calls.at(-1)
+		assert.equal(
+			url,
+			'/api/okwhip/v1/sourcing/batches/mail_' +
+				(action.startsWith('outreach_') ? action : 'health_' + action)
+		)
+		assert.equal(options.method, 'POST')
+		assert.equal(options.headers['X-Okwhip-Login'], '1')
+		assert.equal(options.headers.Authorization, 'Bearer synthetic')
+		assert.equal(options.credentials, 'same-origin')
+		assert.equal(options.mode, 'same-origin')
+		assert.equal(options.redirect, 'error')
+		assert.equal(options.cache, 'no-store')
+	}
+})
+
+test('unknown responses and missing denominators never become successful delivery statistics', () => {
+	assert.throws(() => health.readHealth({ ...status, rows: [{ ...row, sent_today: undefined }] }))
+	assert.throws(() => health.readHealth({ ...status, rows: [{ ...row, line: 'other' }] }))
+	assert.equal(health.percent(1, 0), '—')
+	assert.equal(health.percent(0, 50), '0%')
+	assert.equal(health.percent(2, 50), '4%')
+	assert.equal(health.percent(1, 32), '3.13%')
+})
+
+test('mailbox credentials are write-only, activation is explicit and only two dedicated identities are allowed', () => {
+	const malicious = { ...sender, password: 'must-not-hydrate', credential: 'no' }
+	assert.equal(health.newMailbox(malicious).password, '')
+	assert.equal(
+		'password' in health.readHealth({ ...status, mailboxes: [malicious] }).mailboxes[0],
+		false
+	)
+	const form = health.newMailbox()
+	assert.equal(form.active, false)
+	assert.deepEqual([...form.limits], sender.limits)
+	const input = { ...sender, password: 'abcd efgh ijkl mnop', admin_password: 'synthetic' }
+	assert.ok(health.mailboxError({ ...input, admin_password: '' }, [], ''))
+	assert.equal(health.mailboxError(input, [], ''), '')
+	assert.ok(health.mailboxError({ ...input, password: '' }, [], ''))
+	assert.equal(health.mailboxError({ ...input, password: '' }, [sender], sender.email), '')
+	assert.ok(health.mailboxError(input, [sender], ''))
+	assert.ok(health.mailboxError(input, [{ email: 'one' }, { email: 'two' }], ''))
+	for (const value of [null, -1, 1.5, 51]) {
+		assert.ok(health.mailboxError({ ...input, limits: [5, 10, 15, 25, value] }, [], ''))
+	}
+	for (const email of [
+		'one@okwhipwholesale.com',
+		'admin@okwhiptrade.com',
+		'user@okwhiptrade.com.evil',
+	]) {
+		assert.ok(health.mailboxError({ ...input, email }, [], ''))
+	}
+})
+
+test('a denied status hides controls and a missing key or insecure context disables credential entry', async () => {
+	const denied = await mount(async () => {
+		throw new health.NoAccess()
+	})
+	await denied.refresh()
+	denied.openBoxes()
+	assert.equal(denied.hidden.value, true)
+	assert.equal(denied.dialog.value, null)
+	for (const secure of [true, false]) {
+		const gated = await mount(async () => ({ ...status, key_ready: !secure }), secure)
+		await gated.refresh()
+		gated.openBoxes()
+		gated.openBox()
+		assert.equal(gated.dialog.value, 'boxes')
+		assert.equal(gated.canEdit.value, false)
+	}
+})
+
+test('saving clears password before awaiting the response and never echoes a provider error', async () => {
+	const page = await mount(async action => {
+		if (action === 'status') return status
+		throw new Error('sensitive response')
+	})
+	await page.refresh()
+	page.openBox(sender)
+	page.boxForm.value.password = 'abcd efgh ijkl mnop'
+	page.boxForm.value.admin_password = 'synthetic'
+	const pending = page.saveBox()
+	assert.equal(page.boxForm.value.admin_password, '')
+	assert.equal(page.boxForm.value.password, '')
+	await pending
+	assert.ok(page.formError.value)
+	assert.doesNotMatch(page.formError.value, /sensitive response/)
+	page.boxForm.value.password = 'draft'
+	page.close()
+	assert.equal(page.boxForm.value.password, '')
+})
+
+test('resume requires an explicit confirmation for the displayed hold; events send only the specified receipt', async () => {
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return status
+		calls.push([action, JSON.parse(JSON.stringify(payload))])
+	})
+	await page.refresh()
+	page.openResume(row)
+	assert.equal(calls.length, 0)
+	await page.resume()
+	assert.deepEqual(calls[0], ['resume', { line: 'resend', mailbox: '', reason: 'complaint' }])
+	page.openEvent()
+	await page.recordEvent()
+	assert.equal(calls.length, 1)
+	page.feedback.value = {
+		line: 'outreach',
+		reference: 'fixture-1',
+		kind: 'unsubscribe',
+		note: 'discard',
+	}
+	await page.recordEvent()
+	assert.deepEqual(calls[1], [
+		'event',
+		{ line: 'outreach', reference: 'fixture-1', kind: 'unsubscribe', note: '' },
+	])
+	assert.equal(page.dialog.value, null)
+})
+const preview = {
+	state: 'preview',
+	reference: '',
+	mailbox: sender.email,
+	name: sender.name,
+	company: 'Fixture Only',
+	postal_address: 'Synthetic Only 100',
+	fingerprint: 'fixture',
+	step: 1,
+	daily_limit: 5,
+	expires_at: Math.floor(Date.now() / 1000) + 300,
+}
+async function review(requestHealth) {
+	const page = await componentAt(
+		'overview/components/OutreachReview.vue',
+		{ status: { ...status, mailboxes: [{ ...sender, active: true }] }, disabled: false },
+		{
+			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'synthetic' } }) },
+			'../mail-health': { ...health, requestHealth },
+		},
+		{
+			window: { location: { protocol: 'https:' }, isSecureContext: true, setTimeout, clearTimeout },
+			AbortController,
+		}
+	)
+	page.visible.value = true
+	Object.assign(page.draft.value.candidate, {
+		email: 'buyer@fixture.invalid',
+		state: 'CA',
+		category: 'Kitchen',
+		source_url: 'https://fixture.invalid/',
+	})
+	page.draft.value.candidate.verified = true
+	page.draft.value.subject = 'Approved draft'
+	page.draft.value.body = 'Synthetic body'
+	return page
+}
+
+test('review requires an exact verified source, current preview and separate confirmation', async () => {
+	const calls = []
+	const page = await review(async (action, payload) => {
+		calls.push([action, JSON.parse(JSON.stringify(payload))])
+		return action === 'outreach_preview' ? preview : { state: 'accepted', reference: 'synthetic-1' }
+	})
+	await page.submit(true)
+	assert.equal(calls.length, 0)
+	await page.submit(false)
+	assert.equal(calls[0][1].candidate.basis, 'public_business_contact')
+	assert.equal(calls[0][1].confirmed, false)
+	assert.equal(calls[0][1].fingerprint, '')
+	await page.submit(true)
+	assert.equal(calls.length, 1)
+	page.confirmed.value = true
+	page.draft.value.body = 'Updated draft'
+	assert.equal(page.preview.value, null)
+	assert.equal(page.confirmed.value, false)
+	await page.submit(false)
+	page.draft.value.candidate.source_url = 'https://fixture.invalid/test'
+	assert.equal(page.draft.value.candidate.verified, false)
+	await page.submit(false)
+	assert.equal(calls.length, 2)
+	page.draft.value.candidate.verified = true
+	await page.submit(false)
+	page.confirmed.value = true
+	await Promise.all([page.submit(true), page.submit(true)])
+	assert.equal(calls.length, 4)
+	assert.deepEqual(calls[3], [
+		'outreach_dispatch',
+		{ ...calls[2][1], fingerprint: preview.fingerprint, confirmed: true },
+	])
+	assert.equal(page.receipt.value.state, 'accepted')
+})
+
+test('expired, refused and uncertain dispatches never retry', async () => {
+	const expired = await review(async () => ({ ...preview, expires_at: 1 }))
+	await expired.submit(false)
+	assert.equal(expired.preview.value, null)
+	for (const [error, state] of [
+		[new Error('network'), 'unknown'],
+		[new health.ReviewRefused('storage', { state: 'unknown', reference: 'pending-1' }), 'unknown'],
+		[
+			new health.ReviewRefused('declined', { state: 'rejected', reference: 'rejected-1' }),
+			'rejected',
+		],
+	]) {
+		let dispatches = 0
+		const page = await review(async action => {
+			if (action === 'outreach_preview') return preview
+			dispatches++
+			throw error
+		})
+		await page.submit(false)
+		page.confirmed.value = true
+		await page.submit(true)
+		assert.equal(page.receipt.value.state, state)
+		await page.submit(true)
+		assert.equal(dispatches, 1)
+	}
+})
+
+test('recent receipts remain admin-local, unresolved attempts cannot be selected or submitted', async () => {
+	const receipt = {
+		line: 'outreach',
+		reference: 'fixture-1',
+		mailbox: sender.email,
+		recipient: 'buyer@example.invalid',
+		state: 'accepted',
+		sent_at: 123456,
+	}
+	const unknown = { ...receipt, reference: 'fixture-2', state: 'unknown', sent_at: 0 }
+	const recent = [{ ...receipt, credential: 'not part of receipt' }, unknown]
+	assert.equal(health.readHealth(status).recent.length, 0)
+	assert.equal(health.readHealth({ ...status, recent: Array(21).fill(receipt) }).recent.length, 20)
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return { ...status, recent }
+		calls.push(JSON.parse(JSON.stringify(payload)))
+	})
+	await page.refresh()
+	assert.equal('credential' in page.status.value.recent[0], false)
+	page.openEvent()
+	page.pickReceipt(unknown)
+	assert.equal(page.feedback.value.reference, '')
+	page.feedback.value = {
+		line: 'outreach',
+		reference: unknown.reference,
+		note: 'old',
+		kind: 'complaint',
+	}
+	await page.recordEvent()
+	assert.equal(calls.length, 0)
+	page.pickReceipt(receipt)
+	assert.equal(page.feedback.value.reference, receipt.reference)
+	assert.equal(page.feedback.value.note, '')
+	await page.recordEvent()
+	assert.deepEqual(calls, [{ line: 'outreach', reference: 'fixture-1', kind: 'reply', note: '' }])
+	page.clearSession()
+	assert.equal(page.status.value, null)
+})
+
+test('a lost dispatch response preserves the reference from the reviewed preview', async () => {
+	const page = await review(async action => {
+		if (action === 'outreach_preview') return { ...preview, reference: 'test-preflight-reference' }
+		throw new Error('connection interrupted')
+	})
+	await page.submit(false)
+	page.confirmed.value = true
+	await page.submit(true)
+	assert.equal(page.receipt.value.state, 'unknown')
+	assert.equal(page.receipt.value.reference, 'test-preflight-reference')
+})
+
+test('SMTP authentication holds require fresh credentials and explicit reactivation instead of a generic resume', async () => {
+	const failed = {
+		...row,
+		line: 'outreach',
+		mailbox: sender.email,
+		paused: 'SMTP 认证失败，请更新凭据并重新启用',
+	}
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return { ...status, rows: [failed] }
+		calls.push(action)
+		assert.equal(payload.active, true)
+		assert.ok(payload.admin_password)
+		assert.ok(payload.password)
+	})
+	await page.refresh()
+	page.openResume(failed)
+	assert.equal(page.dialog.value, 'mailbox')
+	await page.resume()
+	page.boxForm.value.admin_password = 'synthetic'
+	await page.saveBox()
+	page.boxForm.value.active = true
+	await page.saveBox()
+	assert.equal(calls.length, 0)
+	page.boxForm.value.password = 'abcd efgh ijkl mnop'
+	await page.saveBox()
+	assert.deepEqual(calls, ['mailbox'])
+})
