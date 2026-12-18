@@ -151,6 +151,10 @@ func TestMailPausesAndRecovery(t *testing.T) {
 		t.Fatal("row not found")
 		return Row{}
 	}
+	resumeInput := func(line, box, reason string) ResumeInput {
+		t.Helper()
+		return ResumeInput{line, box, reason, find(line, box).PauseVersion}
+	}
 	record := func(line, ref, kind, note string) {
 		t.Helper()
 		if _, e := Record(ctx, db, 1, Event{line, ref, kind, note}); e != nil {
@@ -182,7 +186,7 @@ func TestMailPausesAndRecovery(t *testing.T) {
 	check(Resend, sender, true)
 	check(Resend, "other@example.invalid", false)
 	check(Outreach, ws, false)
-	if _, e := Resume(ctx, db, 1, ResumeInput{Resend, sender, bouncePause}); e != nil {
+	if _, e := Resume(ctx, db, 1, resumeInput(Resend, sender, bouncePause)); e != nil {
 		t.Fatal(e)
 	}
 	check(Resend, sender, false)
@@ -205,7 +209,7 @@ func TestMailPausesAndRecovery(t *testing.T) {
 	if r := find(Resend, ""); r.Paused != optOutPause || r.Unsubscribe7d != 2 {
 		t.Fatal(r)
 	}
-	if _, e := Resume(ctx, db, 1, ResumeInput{Resend, "", optOutPause}); e != nil {
+	if _, e := Resume(ctx, db, 1, resumeInput(Resend, "", optOutPause)); e != nil {
 		t.Fatal(e)
 	}
 	check(Resend, sender, false)
@@ -218,20 +222,29 @@ func TestMailPausesAndRecovery(t *testing.T) {
 	if !suppression.IsSuppressed(suppression.Check(ctx, db, "test@example.invalid")) {
 		t.Fatal("complaint did not suppress")
 	}
-	if _, e := Resume(ctx, db, 1, ResumeInput{Outreach, "", complaintPause}); e != nil {
+	if _, e := Resume(ctx, db, 1, resumeInput(Outreach, "", complaintPause)); e != nil {
 		t.Fatal(e)
 	}
 	record(Outreach, "w1", "complaint", "")
 	check(Outreach, ws, false)
 	record(Resend, "r5", "complaint", "")
 	check(Resend, sender, true)
-	if _, e := Resume(ctx, db, 1, ResumeInput{Resend, "", complaintPause}); e != nil {
+	stale := resumeInput(Resend, "", complaintPause)
+	if _, e := Resume(ctx, db, 1, stale); e != nil {
 		t.Fatal(e)
 	}
 	record(Resend, "r6", "complaint", "")
+	if _, e := Resume(ctx, db, 1, stale); !errors.Is(e, ErrInvalid) {
+		t.Fatal("stale admin action resumed a later complaint")
+	}
+	public, e := Summary(ctx, db)
+	raw, _ := json.Marshal(public)
+	if e != nil || strings.Contains(string(raw), "pause_version") {
+		t.Fatal("MCP exposed acknowledgement version")
+	}
 	check(Resend, sender, true)
 	exec(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor) VALUES('outreach','auth','auth_failed',?,?,0)`, ws, now)
-	if _, e := Resume(ctx, db, 1, ResumeInput{Outreach, ws, authPause}); e == nil {
+	if _, e := Resume(ctx, db, 1, ResumeInput{Outreach, ws, authPause, "1.0"}); e == nil {
 		t.Fatal("auth failure bypass")
 	}
 	input.Email = ws
@@ -260,8 +273,66 @@ func TestMailPausesAndRecovery(t *testing.T) {
 	if _, e := Summary(ctx, db); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := Resume(ctx, db, 1, ResumeInput{Resend, "", complaintPause}); e != nil {
+	if _, e := Resume(ctx, db, 1, resumeInput(Resend, "", complaintPause)); e != nil {
 		t.Fatal(e)
+	}
+	// A verified callback for unrelated team mail is acknowledged once,
+	// with no guessed address. A user cannot manufacture pending events.
+	foreign := Event{Line: Resend, Reference: "transactional", Kind: "complaint"}
+	for i := 0; i < 2; i++ {
+		if _, e := Record(ctx, db, 0, foreign); e != nil {
+			t.Fatal(e)
+		}
+	}
+	exec(`INSERT INTO okwhip_outreach_deliveries(reference,email,company_domain,mailbox,scheduled_at,next_at,state,evidence,actor)
+ VALUES('stuck','stale@example.invalid','example.invalid',?,?,?,'sending','{}',1),
+ ('current','fresh@example.invalid','example.invalid',?,?,?,'sending','{}',1)`, ws, now-601, now, ws, now, now)
+	pending := func(want int) {
+		t.Helper()
+		status, e := Inspect(ctx, db, 1, struct{}{})
+		if e != nil || len(status.Pending) != want || status.Pending[0].Reference != "stuck" {
+			t.Fatalf("pending reviews: %v %v", status.Pending, e)
+		}
+		if want > 1 && (status.Pending[1].Mailbox != "" || status.Pending[1].Recipient != "") {
+			t.Fatal("unmatched event exposed unverified identities")
+		}
+	}
+	pending(2)
+	check(Resend, sender, false)
+	record(Resend, "transactional", "reviewed_complaint", "")
+	if _, e := Record(ctx, db, 0, foreign); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := Record(ctx, db, 1, Event{Line: Resend, Reference: "transactional", Kind: "reviewed_complaint"}); !errors.Is(e, ErrInvalid) {
+		t.Fatal("repeated review accepted")
+	}
+	pending(1)
+	// A callback arriving ahead of a provider acknowledgement must not
+	// disappear. Defer admission until the suppression has committed.
+	if _, e := Record(ctx, db, 0, Event{Line: Resend, Reference: "early", Kind: "complaint"}); e != nil {
+		t.Fatal(e)
+	}
+	exec(`UPDATE okwhip_mail_https_dispatch SET provider_id='early' WHERE provider_id='r40'`)
+	check(Resend, sender, true)
+	check(Outreach, "second@okwhiptrade.com", true)
+	for i := 0; i < 2; i++ {
+		if e := MatchPending(ctx, db, "early"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	pending(1)
+	check(Resend, sender, true)
+	check(Outreach, "second@okwhiptrade.com", false)
+	if !suppression.IsSuppressed(suppression.Check(ctx, db, "buyer40@example.invalid")) {
+		t.Fatal("early complaint did not reach global suppressions")
+	}
+	// Even a manual dismissal as unrelated must not hide a late match.
+	exec(`UPDATE okwhip_mail_https_dispatch SET provider_id='transactional' WHERE provider_id='r41'`)
+	pending(2)
+	record(Resend, "transactional", "reviewed_complaint", "")
+	pending(1)
+	if !suppression.IsSuppressed(suppression.Check(ctx, db, "buyer41@example.invalid")) {
+		t.Fatal("review did not apply newly matched complaint")
 	}
 	t.Setenv("BILLIONMAIL_OKWHIP_U2_ENABLED", "true")
 	if _, e := Summary(ctx, db); e == nil {

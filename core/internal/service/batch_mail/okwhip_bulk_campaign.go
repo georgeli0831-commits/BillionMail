@@ -110,7 +110,7 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	_, err = frozenDeliver(sendCtx, mailprovider.Mail{
+	providerReceipt, err := frozenDeliver(sendCtx, mailprovider.Mail{
 		From: identity.From(), ReplyTo: identity.ReplyTo, To: []string{recipient.Recipient},
 		Subject: frozen.Subject, HTML: body,
 		Headers:     map[string]string{"List-Unsubscribe": "<" + link + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
@@ -137,6 +137,13 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 			return &suppression.LookupError{Err: err}
 		},
 	})
+	if err == nil && providerReceipt.ID != "" {
+		// A webhook may have arrived before the acceptance committed. Never
+		// retry an accepted delivery on a feedback processing failure.
+		if matchErr := mailhealth.MatchPending(ctx, g.DB(), providerReceipt.ID); matchErr != nil {
+			g.Log().Warning(ctx, "Resend feedback reconciliation pending. Check mail health before continuing.")
+		}
+	}
 	switch {
 	case errors.Is(err, mailhealth.ErrHeld):
 		// An untouched recipient remains pending. The next check re-reads

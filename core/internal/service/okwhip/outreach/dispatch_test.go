@@ -64,6 +64,14 @@ func TestPreviewBindsAllReviewedFields(t *testing.T) {
 			t.Fatal("preview authorized different inputs")
 		}
 	}
+	t.Setenv(outreachsmtp.KeyEnv, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32)))
+	if next := fingerprint(1, in, r, box, grant); next == "" || next == token {
+		t.Fatal("preview survived key rotation")
+	}
+	t.Setenv(outreachsmtp.KeyEnv, "")
+	if fingerprint(1, in, r, box, grant) != "" {
+		t.Fatal("unsigned preview accepted with missing key")
+	}
 }
 
 func TestErrorsStayPrivateAndConfirmationRequired(t *testing.T) {

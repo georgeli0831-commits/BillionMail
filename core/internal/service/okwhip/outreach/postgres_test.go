@@ -29,7 +29,14 @@ func TestOutreachPostgres(t *testing.T) {
 	}
 	ctx := context.Background()
 	schema := "outreach_test_" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	db, err := gdb.New(gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: "25637", User: "outreach_fixture",
+	port := os.Getenv("OKWHIP_OUTREACH_TEST_PORT")
+	if port == "" {
+		port = "25637"
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n < 1024 {
+		t.Fatal("invalid fixture port")
+	}
+	db, err := gdb.New(gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: port, User: "outreach_fixture",
 		Pass: "synthetic-outreach-fixture-only", Name: "outreach_fixture", Namespace: schema})
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +177,20 @@ func TestOutreachPostgres(t *testing.T) {
 	if r.Mailbox != "sam@okwhiptrade.com" {
 		t.Fatal("sender rotation failed")
 	}
-	second, e := s.run(ctx, db, 7, confirm(next, r), true)
+	// Once reserved, a closed browser must not interrupt SMTP.
+	browser, disconnect := context.WithCancel(ctx)
+	defer disconnect()
+	sink := s.send
+	s.send = func(delivery context.Context, msg outreachsmtp.Message) error {
+		disconnect()
+		deadline, ok := delivery.Deadline()
+		if !ok || delivery.Err() != nil || time.Until(deadline) > 40*time.Second || time.Until(deadline) < 35*time.Second {
+			t.Error("committed attempt did not own a bounded independent deadline")
+		}
+		return sink(delivery, msg)
+	}
+	second, e := s.run(browser, db, 7, confirm(next, r), true)
+	s.send = sink
 	if e != nil || second.State != "accepted" {
 		t.Fatalf("second submission failed %v", e)
 	}
@@ -225,4 +245,11 @@ func TestOutreachPostgres(t *testing.T) {
 		t.Fatal("permanent bounce missing global suppression")
 	}
 	preview(another, outreachpolicy.ErrSuppressed)
+	t.Run("Reconcile", func(t *testing.T) {
+		before := calls.Load()
+		testReconcile(t, db)
+		if calls.Load() != before {
+			t.Fatal("reconciliation triggered SMTP")
+		}
+	})
 }

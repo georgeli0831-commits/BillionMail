@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"github.com/gogf/gf/v2/database/gdb"
+	"golang.org/x/crypto/hkdf"
 )
 
 type Input struct {
@@ -153,7 +156,18 @@ func fingerprint(actor int64, in Input, r Receipt, box mailbox, grant bulkmail.C
 	r.Reference = ""
 	r.Fingerprint = ""
 	raw, _ := json.Marshal([]any{actor, in, r, box.credential, box.activated, box.limits, grant})
-	mac := hmac.New(sha256.New, []byte(os.Getenv(outreachsmtp.KeyEnv)))
+	// Domain separation from the key used by the existing AES-GCM vault.
+	root, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(outreachsmtp.KeyEnv))
+	defer clear(root)
+	if err != nil || len(root) != 32 || [32]byte(root) == [32]byte{} {
+		return ""
+	}
+	var key [sha256.Size]byte
+	defer clear(key[:])
+	if _, err := io.ReadFull(hkdf.New(sha256.New, root, nil, []byte("okwhip:workspace:preview-hmac:v1")), key[:]); err != nil {
+		return ""
+	}
+	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte("okwhip:workspace:preview:v1\x00"))
 	mac.Write(raw)
 	return strconv.FormatInt(r.ExpiresAt, 10) + "." + hex.EncodeToString(mac.Sum(nil))
@@ -236,6 +250,9 @@ func (s service) run(ctx context.Context, db gdb.DB, actor int64, in Input, comm
 		r = Receipt{State: "preview", Mailbox: box.email, Name: box.name, Company: company, PostalAddress: settings.PostalAddress,
 			Step: step, DailyLimit: box.limit, ExpiresAt: expiry}
 		r.Fingerprint = fingerprint(actor, in, r, box, grant)
+		if r.Fingerprint == "" {
+			return outreachsmtp.ErrCredential
+		}
 		id := sha256.Sum256([]byte(r.Fingerprint))
 		r.Reference = "ws-" + hex.EncodeToString(id[:16])
 		if !commit {
@@ -271,7 +288,11 @@ func (s service) run(ctx context.Context, db gdb.DB, actor int64, in Input, comm
 	// The sending row and U2 token are committed before any external I/O.
 	// A process crash leaves a durable hold, never a retryable queue item.
 	r.Fingerprint = ""
-	err = s.send(ctx, msg)
+	// A tab disconnect cannot interrupt an already committed submission.
+	// Cancellation before the transaction commits is still respected.
+	sendCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 40*time.Second)
+	err = s.send(sendCtx, msg)
+	stop()
 	r.State = "accepted"
 	if err != nil {
 		r.State = "rejected"

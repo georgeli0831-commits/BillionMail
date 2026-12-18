@@ -16,6 +16,10 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_mail_feedback (
  id BIGSERIAL PRIMARY KEY,line TEXT NOT NULL, reference TEXT NOT NULL,kind TEXT NOT NULL,
  mailbox TEXT NOT NULL, stamp BIGINT NOT NULL, actor BIGINT NOT NULL, UNIQUE(line,reference,kind))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_unmatched_resend_events (
+ reference TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('complaint','hard_bounce','soft_bounce')),
+ received_at BIGINT NOT NULL, reviewed_at BIGINT NOT NULL DEFAULT 0, reviewed_by BIGINT NOT NULL DEFAULT 0,
+ matched BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY(reference,kind))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_mail_resumes (
  line TEXT NOT NULL, mailbox TEXT NOT NULL, reason TEXT NOT NULL, actor BIGINT NOT NULL, stamp BIGINT NOT NULL,
  feedback_id BIGINT NOT NULL, audit_id BIGINT NOT NULL, PRIMARY KEY(line,mailbox,reason))`,

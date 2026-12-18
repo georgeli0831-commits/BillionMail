@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -35,7 +36,20 @@ type Row struct {
 	Unsubscribe7d int    `json:"unsubscribe_7d"`
 	Replies7d     int    `json:"replies_7d"`
 	Paused        string `json:"paused"`
+	// Only administrator status responses include the acknowledgement
+	// version. The read-only summary never exposes event identifiers.
+	PauseVersion string `json:"pause_version,omitempty"`
+	feedbackID   int64
+	auditID      int64
 }
+
+func (r Row) version() string {
+	if r.feedbackID == 0 && r.auditID == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d", r.feedbackID, r.auditID)
+}
+
 type Report struct {
 	Rows          []Row `json:"rows"`
 	FeedbackReady bool  `json:"feedback_ready"`
@@ -193,10 +207,13 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 		switch {
 		case row.Mailbox == "" && pending(complaintPause, s["complaint"].Int64(), 0):
 			row.Paused = complaintPause
+			row.feedbackID = s["complaint"].Int64()
 		case row.Mailbox == "" && 100*s["opted"].Int() > 3*row.SentToday && pending(optOutPause, s["opt"].Int64(), s["audit"].Int64()):
 			row.Paused = optOutPause
+			row.feedbackID, row.auditID = s["opt"].Int64(), s["audit"].Int64()
 		case row.Mailbox != "" && 100*s["failures"].Int() > 2*s["sample"].Int() && pending(bouncePause, s["latest_hard"].Int64(), 0):
 			row.Paused = bouncePause
+			row.feedbackID = s["latest_hard"].Int64()
 		}
 	}
 	failed, err := tx.Ctx(ctx).GetAll(`SELECT DISTINCT f.mailbox FROM okwhip_mail_feedback f
@@ -206,7 +223,8 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 		return Report{}, err
 	}
 	for _, r := range failed {
-		get(Outreach, r["mailbox"].String()).Paused = authPause
+		row := get(Outreach, r["mailbox"].String())
+		row.Paused, row.feedbackID, row.auditID = authPause, 0, 0
 	}
 	for _, r := range rows {
 		report.Rows = append(report.Rows, *r)
@@ -244,6 +262,9 @@ func (report Report) allowed(line, box string) bool {
 
 // The caller holds the U1 shared gate until the durable attempt commits.
 func CheckResend(ctx context.Context, tx gdb.TX, mailbox string) error {
+	if err := checkPending(ctx, tx); err != nil {
+		return err
+	}
 	report, err := summaryTx(ctx, tx, time.Now())
 	if err != nil {
 		return err

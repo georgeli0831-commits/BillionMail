@@ -27,7 +27,12 @@ func (c *ControllerV1) MailHealthMailbox(ctx context.Context, _ *v1.MailHealthMa
 }
 
 func (c *ControllerV1) MailHealthEvent(ctx context.Context, _ *v1.MailHealthEventReq) (*v1.Response, error) {
-	return healthAdmin(ctx, mailhealth.Record)
+	return healthAdmin(ctx, func(ctx context.Context, db gdb.DB, actor int64, in mailhealth.Event) (bool, error) {
+		if in.Kind == "verified_sent" || in.Kind == "verified_unsent" {
+			return outreach.Reconcile(ctx, db, actor, in)
+		}
+		return mailhealth.Record(ctx, db, actor, in)
+	})
 }
 
 func (c *ControllerV1) MailHealthResume(ctx context.Context, _ *v1.MailHealthResumeReq) (*v1.Response, error) {

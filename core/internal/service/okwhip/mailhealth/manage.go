@@ -15,6 +15,7 @@ import (
 type Status struct {
 	Report
 	Recent    []Receipt `json:"recent"`
+	Pending   []Receipt `json:"pending"`
 	KeyReady  bool      `json:"key_ready"`
 	Mailboxes []Box     `json:"mailboxes"`
 }
@@ -51,7 +52,14 @@ func Inspect(ctx context.Context, db gdb.DB, actor int64, _ struct{}) (out Statu
 		for _, r := range list {
 			out.Recent = append(out.Recent, Receipt{r["line"].String(), r["reference"].String(), r["mailbox"].String(), r["email"].String(), r["state"].String(), r["sent_at"].Int64()})
 		}
+		out.Pending, e = pendingReviews(ctx, tx, time.Now())
+		if e != nil {
+			return e
+		}
 		out.Report, e = summaryTx(ctx, tx, time.Now())
+		for i := range out.Rows {
+			out.Rows[i].PauseVersion = out.Rows[i].version()
+		}
 		return e
 	})
 	return
@@ -148,6 +156,13 @@ func Record(ctx context.Context, db gdb.DB, actor int64, in Event) (bool, error)
 	if !validLine(in.Line) || db == nil || actor < 0 || len(in.Note) > 4096 || len(in.Reference) > 200 || strings.TrimSpace(in.Reference) == "" {
 		return false, ErrInvalid
 	}
+	review := strings.HasPrefix(in.Kind, "reviewed_")
+	if review {
+		if actor <= 0 || in.Line != Resend || in.Note != "" {
+			return false, ErrInvalid
+		}
+		in.Kind = strings.TrimPrefix(in.Kind, "reviewed_")
+	}
 	switch in.Kind {
 	case "reply", "hard_bounce", "soft_bounce", "complaint", "unsubscribe":
 	default:
@@ -167,58 +182,22 @@ func Record(ctx context.Context, db gdb.DB, actor int64, in Event) (bool, error)
 		if err := suppression.AcquirePublicOptOutTx(ctx, tx); err != nil {
 			return err
 		}
-		rows, err := tx.Ctx(ctx).GetAll(receipts+`SELECT mailbox,email FROM sent WHERE line=? AND reference=? LIMIT 2`, in.Line, in.Reference)
-		if err != nil {
-			return err
-		}
-		if len(rows) != 1 {
-			return ErrInvalid
-		}
-		mailbox, email := rows[0]["mailbox"].String(), rows[0]["email"].String()
-		if mailbox == "" {
-			return ErrInvalid
-		}
-		for _, kind := range kinds {
-			row, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor)
-    VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`, in.Line, in.Reference, kind, mailbox, time.Now().Unix(), actor)
-			if err != nil {
-				return err
-			}
-			if row.IsEmpty() {
-				continue
-			}
-			if kind == "unsubscribe" || kind == "complaint" {
-				// Removing a later suppression must never revive prior consent,
-				// even when the address had already been suppressed.
-				stamp := time.Now().Unix()
-				if _, err = tx.Ctx(ctx).Exec(`INSERT INTO okwhip_bulk_mail_consent_events
- (email,state,source,reference,occurred_at,recorded_at,recorded_by)
- VALUES (?,'revoked','system_unsubscribe',?,?,?,0) ON CONFLICT DO NOTHING`,
-					email, "feedback:"+row["id"].String(), stamp, stamp); err != nil {
-					return err
-				}
-			}
-			if kind == "complaint" || kind == "hard_bounce" || kind == "unsubscribe" {
-				if _, _, err = suppression.ApplyPublicOptOutTx(ctx, tx, email, "mail_"+kind, "system"); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return recordLocked(ctx, tx, actor, in, kinds, review)
 	})
 	return err == nil, err
 }
 
 type ResumeInput struct {
-	Line    string `json:"line"`
-	Mailbox string `json:"mailbox"`
-	Reason  string `json:"reason"`
+	Line         string `json:"line"`
+	Mailbox      string `json:"mailbox"`
+	Reason       string `json:"reason"`
+	PauseVersion string `json:"pause_version"`
 }
 
 // Acknowledge only the displayed condition. Other causes remain blocked.
 // Neither recipient suppressions nor event history can be cleared here.
 func Resume(ctx context.Context, db gdb.DB, actor int64, in ResumeInput) (bool, error) {
-	if db == nil || actor <= 0 || !validLine(in.Line) || in.Reason == "" || in.Reason == authPause {
+	if db == nil || actor <= 0 || !validLine(in.Line) || in.Reason == "" || in.Reason == authPause || in.PauseVersion == "" {
 		return false, ErrInvalid
 	}
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
@@ -234,22 +213,13 @@ func Resume(ctx context.Context, db gdb.DB, actor int64, in ResumeInput) (bool, 
 			if r.Line != in.Line || r.Mailbox != in.Mailbox || r.Paused != in.Reason {
 				continue
 			}
-			hasU2, err := u2Installed(ctx, tx)
-			if err != nil {
-				return err
-			}
-			var auditID int64
-			if hasU2 {
-				last, e := tx.Ctx(ctx).GetValue("SELECT COALESCE(MAX(id),0) FROM okwhip_unsubscribe_audit")
-				if e != nil {
-					return e
-				}
-				auditID = last.Int64()
+			if r.version() != in.PauseVersion {
+				return ErrInvalid
 			}
 			_, err = tx.Ctx(ctx).Exec(`INSERT INTO okwhip_mail_resumes(line,mailbox,reason,actor,stamp,feedback_id,audit_id)
-    VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(id),0) FROM okwhip_mail_feedback),?)
+    VALUES(?,?,?,?,?,?,?)
     ON CONFLICT(line,mailbox,reason) DO UPDATE SET actor=excluded.actor,stamp=excluded.stamp,feedback_id=excluded.feedback_id,audit_id=excluded.audit_id`,
-				in.Line, in.Mailbox, in.Reason, actor, now.Unix(), auditID)
+				in.Line, in.Mailbox, in.Reason, actor, now.Unix(), r.feedbackID, r.auditID)
 			return err
 		}
 		return ErrInvalid
@@ -258,12 +228,82 @@ func Resume(ctx context.Context, db gdb.DB, actor int64, in ResumeInput) (bool, 
 }
 
 func CheckOutreach(ctx context.Context, tx gdb.TX, email string) error {
+	if err := checkPending(ctx, tx); err != nil {
+		return err
+	}
 	report, err := summaryTx(ctx, tx, time.Now())
 	if err != nil {
 		return err
 	}
 	if !report.allowed(Outreach, email) {
 		return ErrHeld
+	}
+	return nil
+}
+
+func recordLocked(ctx context.Context, tx gdb.TX, actor int64, in Event, kinds []string, review bool) error {
+	if review {
+		row, e := tx.Ctx(ctx).GetOne(receipts+`UPDATE okwhip_unmatched_resend_events p SET reviewed_at=?,reviewed_by=?
+ WHERE reference=? AND kind=? AND NOT matched AND (reviewed_at=0 OR `+lateReceipt+`) RETURNING reference`, time.Now().Unix(), actor, in.Reference, in.Kind)
+		if e != nil {
+			return e
+		}
+		if row.IsEmpty() {
+			return ErrInvalid
+		}
+	}
+	rows, err := tx.Ctx(ctx).GetAll(receipts+`SELECT mailbox,email FROM sent WHERE line=? AND reference=? LIMIT 2`, in.Line, in.Reference)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 && review {
+		return nil
+	}
+	if len(rows) == 0 && actor == 0 && in.Line == Resend {
+		// Signed team-wide events can refer to transactional mail. Store
+		// only the provider ID and kind, never the posted address or body.
+		_, err := tx.Ctx(ctx).Exec(`INSERT INTO okwhip_unmatched_resend_events(reference,kind,received_at)
+ VALUES(?,?,?) ON CONFLICT DO NOTHING`, in.Reference, in.Kind, time.Now().Unix())
+		return err
+	}
+	if len(rows) != 1 {
+		return ErrInvalid
+	}
+	mailbox, email := rows[0]["mailbox"].String(), rows[0]["email"].String()
+	if mailbox == "" {
+		return ErrInvalid
+	}
+	if in.Line == Resend && (actor == 0 || review) {
+		_, err = tx.Ctx(ctx).Exec("UPDATE okwhip_unmatched_resend_events SET matched=true WHERE reference=? AND kind=?", in.Reference, in.Kind)
+		if err != nil {
+			return err
+		}
+	}
+	for _, kind := range kinds {
+		row, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor)
+    VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`, in.Line, in.Reference, kind, mailbox, time.Now().Unix(), actor)
+		if err != nil {
+			return err
+		}
+		if row.IsEmpty() {
+			continue
+		}
+		if kind == "unsubscribe" || kind == "complaint" {
+			// Removing a later suppression must never revive prior consent,
+			// even when the address had already been suppressed.
+			stamp := time.Now().Unix()
+			if _, err = tx.Ctx(ctx).Exec(`INSERT INTO okwhip_bulk_mail_consent_events
+ (email,state,source,reference,occurred_at,recorded_at,recorded_by)
+ VALUES (?,'revoked','system_unsubscribe',?,?,?,0) ON CONFLICT DO NOTHING`,
+				email, "feedback:"+row["id"].String(), stamp, stamp); err != nil {
+				return err
+			}
+		}
+		if kind == "complaint" || kind == "hard_bounce" || kind == "unsubscribe" {
+			if _, _, err = suppression.ApplyPublicOptOutTx(ctx, tx, email, "mail_"+kind, "system"); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
