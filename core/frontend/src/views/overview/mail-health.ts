@@ -10,6 +10,14 @@ export const feedbackKinds = {
 	unsubscribe: '退订',
 }
 export type FeedbackKind = keyof typeof feedbackKinds
+export const reviewKinds = {
+	verified_sent: '已发送',
+	verified_unsent: '未发送',
+	reviewed_complaint: '已处理投诉',
+	reviewed_hard_bounce: '已处理硬退信',
+	reviewed_soft_bounce: '已处理软退信',
+}
+export type ReviewKind = keyof typeof reviewKinds
 
 export interface Mailbox {
 	email: string
@@ -27,6 +35,7 @@ export interface HealthRow {
 	unsubscribe_7d: number
 	replies_7d: number
 	paused: string
+	pause_version?: string
 }
 export interface RecentReceipt {
 	line: Line
@@ -38,6 +47,7 @@ export interface RecentReceipt {
 }
 export interface Health {
 	recent: RecentReceipt[]
+	pending: RecentReceipt[]
 	key_ready: boolean
 	feedback_ready: boolean
 	mailboxes: Mailbox[]
@@ -45,8 +55,8 @@ export interface Health {
 }
 export interface HealthWrites {
 	mailbox: Mailbox & { password: string; admin_password: string }
-	event: { line: Line; reference: string; kind: FeedbackKind; note: string }
-	resume: { line: Line; mailbox: string; reason: string }
+	event: { line: Line; reference: string; kind: FeedbackKind | ReviewKind; note: string }
+	resume: { line: Line; mailbox: string; reason: string; pause_version: string }
 }
 
 export class NoAccess extends Error {}
@@ -135,11 +145,53 @@ export function mailboxError(input: HealthWrites['mailbox'], boxes: Mailbox[], e
 	return ''
 }
 
+// Preserve both database IDs as text, including IDs beyond JS safe integer range.
+export function validPauseVersion(value: unknown): value is string {
+	return (
+		typeof value === 'string' &&
+		value !== '0.0' &&
+		/^(?:0|[1-9]\d{0,18})\.(?:0|[1-9]\d{0,18})$/.test(value)
+	)
+}
+
+export function reviewActions(item: RecentReceipt): ReviewKind[] {
+	if (!item.reference.trim()) return []
+	if (item.line === 'outreach' && item.mailbox && item.recipient) {
+		if (item.state === 'sending' || item.state === 'unknown')
+			return ['verified_sent', 'verified_unsent']
+	}
+	if (item.line === 'resend' && !item.mailbox && !item.recipient) {
+		switch (item.state) {
+			case 'complaint':
+				return ['reviewed_complaint']
+			case 'hard_bounce':
+				return ['reviewed_hard_bounce']
+			case 'soft_bounce':
+				return ['reviewed_soft_bounce']
+		}
+	}
+	return []
+}
+
+// Only the console can show these identifiers. Never store them outside this view.
+function readReceipt({ line, reference, mailbox, recipient, state, sent_at }: RecentReceipt) {
+	if (
+		!Object.hasOwn(lineNames, line) ||
+		![reference, mailbox, recipient, state].every(field => typeof field === 'string') ||
+		!Number.isSafeInteger(sent_at) ||
+		sent_at < 0 ||
+		sent_at > 8640000000000
+	)
+		throw new Error()
+	return { line, reference, mailbox, recipient, state, sent_at }
+}
+
 export function readHealth(data: Health): Health {
 	if (
 		typeof data?.key_ready !== 'boolean' ||
 		typeof data.feedback_ready !== 'boolean' ||
 		!Array.isArray(data.rows) ||
+		!Array.isArray(data.pending ?? []) ||
 		!Array.isArray(data.recent ?? []) ||
 		!Array.isArray(data.mailboxes ?? [])
 	)
@@ -169,6 +221,7 @@ export function readHealth(data: Health): Health {
 			line,
 			mailbox,
 			paused,
+			pause_version: validPauseVersion(row.pause_version) ? row.pause_version : undefined,
 			sent_today,
 			daily_limit,
 			sent_7d,
@@ -187,21 +240,16 @@ export function readHealth(data: Health): Health {
 			throw new Error()
 		return { email, name, limits, active }
 	})
-	// Only the console can show these identifiers. Never store them outside this view.
-	const recent = (data.recent || [])
-		.slice(0, 20)
-		.map(({ line, reference, mailbox, recipient, state, sent_at }) => {
-			if (
-				!Object.hasOwn(lineNames, line) ||
-				![reference, mailbox, recipient, state].every(field => typeof field === 'string') ||
-				!Number.isSafeInteger(sent_at) ||
-				sent_at < 0 ||
-				sent_at > 8640000000000
-			)
-				throw new Error()
-			return { line, reference, mailbox, recipient, state, sent_at }
-		})
-	return { key_ready: data.key_ready, feedback_ready: data.feedback_ready, rows, mailboxes, recent }
+	const recent = (data.recent || []).slice(0, 20).map(readReceipt)
+	const pending = (data.pending || []).map(readReceipt)
+	return {
+		key_ready: data.key_ready,
+		feedback_ready: data.feedback_ready,
+		rows,
+		mailboxes,
+		recent,
+		pending,
+	}
 }
 
 export function percent(count: number, sent: number) {

@@ -16,6 +16,7 @@ const row = {
 	line: 'resend',
 	mailbox: '',
 	paused: 'complaint',
+	pause_version: '12.0',
 	sent_today: 10,
 	daily_limit: 50,
 	sent_7d: 32,
@@ -175,10 +176,13 @@ test('resume requires an explicit confirmation for the displayed hold; events se
 		calls.push([action, JSON.parse(JSON.stringify(payload))])
 	})
 	await page.refresh()
-	page.openResume(row)
+	page.openResume(page.status.value.rows[0])
 	assert.equal(calls.length, 0)
 	await page.resume()
-	assert.deepEqual(calls[0], ['resume', { line: 'resend', mailbox: '', reason: 'complaint' }])
+	assert.deepEqual(calls[0], [
+		'resume',
+		{ line: 'resend', mailbox: '', reason: 'complaint', pause_version: '12.0' },
+	])
 	page.openEvent()
 	await page.recordEvent()
 	assert.equal(calls.length, 1)
@@ -195,6 +199,55 @@ test('resume requires an explicit confirmation for the displayed hold; events se
 	])
 	assert.equal(page.dialog.value, null)
 })
+
+test('only complete pause versions can be acknowledged, without rounding either ID', async () => {
+	let version
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return { ...status, rows: [{ ...row, pause_version: version }] }
+		calls.push(payload.pause_version)
+	})
+	for (version of [undefined, null, 12.35, '', '0.0', '12', '12.', '0.-3', '1.2.3', '12.0 ']) {
+		await page.refresh()
+		assert.equal(page.status.value.rows[0].pause_version, undefined)
+		page.openResume(page.status.value.rows[0])
+		assert.equal(page.dialog.value, null)
+		assert.match(page.failure.value, /刷新/)
+		await page.resume()
+	}
+	assert.equal(calls.length, 0)
+	const versions = ['12.0', '0.35', '12.35', '9223372036854775807.9007199254740993']
+	for (version of versions) {
+		await page.refresh()
+		page.openResume(page.status.value.rows[0])
+		await page.resume()
+	}
+	assert.deepEqual(calls, versions)
+})
+
+test('a new complaint with the same reason invalidates the old confirmation and requires refresh', async () => {
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return status
+		calls.push(payload.pause_version)
+		throw new Error('stale confirmation')
+	})
+	await page.refresh()
+	page.openResume(page.status.value.rows[0])
+	page.status.value.rows[0].pause_version = '13.0'
+	await page.resume()
+	assert.equal(calls.length, 0)
+	assert.match(page.failure.value, /刷新/)
+	await page.refresh()
+	page.openResume(page.status.value.rows[0])
+	await page.resume()
+	assert.equal(page.dialog.value, null)
+	assert.equal(page.status.value, null)
+	assert.match(page.failure.value, /刷新/)
+	await page.resume()
+	assert.deepEqual(calls, ['12.0'])
+})
+
 const preview = {
 	state: 'preview',
 	reference: '',
@@ -347,12 +400,119 @@ test('a lost dispatch response preserves the reference from the reviewed preview
 	assert.equal(page.receipt.value.reference, 'test-preflight-reference')
 })
 
+const pendingWorkspace = {
+	line: 'outreach',
+	reference: 'ws-001',
+	mailbox: sender.email,
+	recipient: 'buyer@example.invalid',
+	state: 'unknown',
+	sent_at: 123456,
+}
+const pendingResend = {
+	line: 'resend',
+	reference: 'rs-001',
+	mailbox: '',
+	recipient: '',
+	state: 'complaint',
+	sent_at: 123456,
+}
+
+test('pending receipts have provider-specific actions and never accept a cross-provider decision', () => {
+	assert.equal(health.readHealth(status).pending.length, 0)
+	assert.throws(() => health.readHealth({ ...status, pending: 'invalid' }))
+	const pending = [{ ...pendingWorkspace, password: 'discard' }, pendingResend]
+	assert.equal('password' in health.readHealth({ ...status, pending }).pending[0], false)
+	for (const item of [
+		{ ...pendingWorkspace, state: 'accepted' },
+		{ ...pendingWorkspace, state: 'complaint' },
+		{ ...pendingWorkspace, mailbox: '' },
+		{ ...pendingResend, reference: '' },
+		{ ...pendingResend, recipient: pendingWorkspace.recipient },
+		{ ...pendingResend, state: 'sending' },
+	]) {
+		assert.equal(health.reviewActions(item).length, 0)
+	}
+})
+
+test('each pending decision requires a separate confirmation and only posts a receipt event once', async () => {
+	const calls = []
+	let item
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return { ...status, pending: [item] }
+		calls.push([action, JSON.parse(JSON.stringify(payload))])
+	})
+	for (const [receipt, kind] of [
+		[pendingWorkspace, 'verified_sent'],
+		[{ ...pendingWorkspace, state: 'sending' }, 'verified_unsent'],
+		[pendingResend, 'reviewed_complaint'],
+		[{ ...pendingResend, state: 'hard_bounce' }, 'reviewed_hard_bounce'],
+		[{ ...pendingResend, state: 'soft_bounce' }, 'reviewed_soft_bounce'],
+	]) {
+		item = receipt
+		await page.refresh()
+		page.openPending()
+		const displayed = page.status.value.pending[0]
+		page.prepareReview(displayed, kind)
+		assert.equal(page.confirmed.value, false)
+		assert.equal(page.checking.value.kind, kind)
+		await page.confirmReview()
+		page.close()
+		assert.equal(page.checking.value, null)
+		assert.equal(calls.length, 0)
+		page.openPending()
+		page.prepareReview(displayed, kind)
+		page.confirmed.value = true
+		await Promise.all([page.confirmReview(), page.confirmReview()])
+		assert.deepEqual(calls.splice(0), [
+			['event', { line: item.line, reference: item.reference, kind, note: '' }],
+		])
+		assert.equal(page.dialog.value, null)
+		assert.equal(page.confirmed.value, false)
+	}
+})
+
+test('pending decisions cannot use the ordinary feedback form, survive changed data or retry after disconnect', async () => {
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return { ...status, pending: [pendingWorkspace] }
+		calls.push(payload.kind)
+		throw new Error('network')
+	})
+	await page.refresh()
+	page.openEvent()
+	page.feedback.value = { line: 'outreach', reference: 'ws-001', kind: 'reply', note: '' }
+	await page.recordEvent()
+	page.feedback.value = { line: 'outreach', reference: 'ws-002', kind: 'verified_sent', note: '' }
+	await page.recordEvent()
+	page.close()
+	page.openPending()
+	const item = page.status.value.pending[0]
+	page.prepareReview(item, 'reviewed_complaint')
+	assert.equal(page.checking.value, null)
+	page.prepareReview(item, 'verified_sent')
+	page.confirmed.value = true
+	item.state = 'accepted'
+	await page.confirmReview()
+	assert.match(page.failure.value, /刷新/)
+	assert.equal(calls.length, 0)
+	await page.refresh()
+	page.openPending()
+	page.prepareReview(page.status.value.pending[0], 'verified_sent')
+	page.confirmed.value = true
+	await page.confirmReview()
+	await page.confirmReview()
+	assert.deepEqual(calls, ['verified_sent'])
+	assert.equal(page.status.value, null)
+	assert.match(page.failure.value, /刷新/)
+})
+
 test('SMTP authentication holds require fresh credentials and explicit reactivation instead of a generic resume', async () => {
 	const failed = {
 		...row,
 		line: 'outreach',
 		mailbox: sender.email,
 		paused: 'SMTP 认证失败，请更新凭据并重新启用',
+		pause_version: undefined,
 	}
 	const calls = []
 	const page = await mount(async (action, payload) => {

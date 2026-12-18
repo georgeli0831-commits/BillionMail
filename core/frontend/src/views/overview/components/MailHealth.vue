@@ -23,6 +23,12 @@
 		<n-alert v-if="failure" type="error" role="alert">{{ failure }}</n-alert>
 		<n-alert v-if="notice" type="success" role="status">{{ notice }}</n-alert>
 		<template v-if="status">
+			<div v-if="status.pending.length" class="actions">
+				<n-button size="small" type="warning" :disabled="busy" @click="openPending">
+					待核对回执（{{ status.pending.length }}）
+				</n-button>
+				<span class="warning">请先到邮件服务商核实，结果不明时请勿重发。</span>
+			</div>
 			<p v-if="!status.feedback_ready" class="warning" role="status">
 				Resend 自动反馈尚未配置。请人工登记回信、投诉、退订和退信。
 			</p>
@@ -55,7 +61,11 @@
 						<td data-label="暂停原因">
 							<div v-if="row.paused" class="actions" role="alert">
 								<span class="stopped">{{ row.paused }}</span>
+								<span v-if="!authHold(row) && !row.pause_version" class="hint">
+									请刷新后再恢复
+								</span>
 								<n-button
+									v-else
 									size="tiny"
 									:disabled="authHold(row) ? !canEdit : busy"
 									@click="openResume(row)"
@@ -163,6 +173,54 @@
 					<p class="hint">保存只更新配置，不会发信。实际投递还需通过全局发信开关和收件许可检查。</p>
 				</n-form>
 			</template>
+			<template v-else-if="dialog === 'pending'">
+				<p class="hint">
+					每个渠道最多显示 20 条。登记结果不会发信。如无法确定，请关闭窗口并保留待核对状态。
+				</p>
+				<div
+					v-for="(item, index) in checking ? [checking.item] : status.pending"
+					:key="index"
+					class="account pending-account">
+					<strong
+						>{{ item.line === 'resend' ? 'Resend · 未匹配回执' : lineNames[item.line] }} ·
+						{{ receiptTime(item) }}</strong
+					>
+					<p>回执 ID {{ item.reference }}</p>
+					<template v-if="item.line === 'outreach'">
+						<p>{{ item.mailbox }} → {{ item.recipient }}</p>
+						<n-alert type="warning" :show-icon="false">
+							{{ item.state === 'sending' ? '投递中' : '结果未知' }}，超过 10
+							分钟仍未确认。请核对该发件邮箱的 Gmail“已发送”记录，不要仅凭查不到记录判定未发送。
+						</n-alert>
+					</template>
+					<n-alert v-else type="warning" :show-icon="false">
+						请到 Resend 核实这条暂未匹配的{{
+							pendingLabel(item)
+						}}回执。如系统找到对应群发记录，将按该事件执行暂停或禁发。
+					</n-alert>
+					<template v-if="checking">
+						<p>本次将登记为“{{ reviewKinds[checking.kind] }}”。</p>
+						<n-checkbox v-model:checked="confirmed" :disabled="busy">
+							{{
+								item.line === 'outreach'
+									? '已核对 Gmail 发信记录，确认该邮件' + reviewKinds[checking.kind]
+									: '已在 Resend 核对该回执并处理相关退信或投诉'
+							}}
+						</n-checkbox>
+					</template>
+					<div v-else-if="reviewActions(item).length" class="actions">
+						<n-button
+							v-for="kind in reviewActions(item)"
+							:key="kind"
+							size="small"
+							:disabled="busy"
+							@click="prepareReview(item, kind)"
+							>{{ reviewKinds[kind] }}</n-button
+						>
+					</div>
+					<span v-else class="stopped">回执信息不完整，请刷新后再核对。</span>
+				</div>
+			</template>
 			<template v-else-if="dialog === 'event'">
 				<n-form label-placement="top" :disabled="busy" @submit.prevent>
 					<details ref="receiptList" class="recent">
@@ -175,12 +233,7 @@
 								<strong>{{ item.recipient }}</strong>
 								<p class="hint">
 									{{ lineNames[item.line] }} · {{ item.mailbox }}<br />
-									{{
-										item.sent_at
-											? new Date(item.sent_at * 1000).toISOString().slice(0, 19).replace('T', ' ') +
-												' UTC'
-											: '暂无时间'
-									}}
+									{{ receiptTime(item) }}
 									<br />{{ item.reference || '暂无回执 ID' }}
 								</p>
 								<div class="actions">
@@ -237,7 +290,7 @@
 			<template #footer>
 				<div class="actions end">
 					<n-button :disabled="busy" @click="close">{{
-						dialog === 'boxes' ? '关闭' : '取消'
+						dialog === 'boxes' || (dialog === 'pending' && !checking) ? '关闭' : '取消'
 					}}</n-button>
 					<n-button
 						v-if="dialog === 'mailbox'"
@@ -246,6 +299,14 @@
 						:disabled="!canEdit"
 						@click="saveBox"
 						>保存配置</n-button
+					>
+					<n-button
+						v-else-if="dialog === 'pending' && checking"
+						type="warning"
+						:loading="busy"
+						:disabled="!confirmed"
+						@click="confirmReview"
+						>确认核对结果</n-button
 					>
 					<n-button
 						v-else-if="dialog === 'event'"
@@ -276,6 +337,9 @@ import {
 	percent,
 	readHealth,
 	requestHealth,
+	reviewActions,
+	reviewKinds,
+	validPauseVersion,
 } from '../mail-health'
 import type {
 	Health,
@@ -285,6 +349,7 @@ import type {
 	Line,
 	FeedbackKind,
 	RecentReceipt,
+	ReviewKind,
 } from '../mail-health'
 
 const theme = useThemeVars()
@@ -294,6 +359,7 @@ const titles = {
 	boxes: 'Workspace 发件邮箱',
 	mailbox: '邮箱设置',
 	event: '登记邮件反馈',
+	pending: '待核对回执',
 	resume: '恢复发信',
 }
 const lines = Object.entries(lineNames).map(([value, label]) => ({ value, label }))
@@ -316,6 +382,54 @@ const feedback = ref({
 	note: '',
 })
 const receiptList = ref<HTMLDetailsElement | null>(null)
+const checking = ref<{ item: RecentReceipt; kind: ReviewKind } | null>(null)
+const confirmed = ref(false)
+function receiptTime(item: RecentReceipt) {
+	return item.sent_at
+		? new Date(item.sent_at * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
+		: '暂无时间'
+}
+function pendingLabel({ state }: RecentReceipt) {
+	return state === 'complaint' || state === 'hard_bounce' || state === 'soft_bounce'
+		? feedbackKinds[state]
+		: ''
+}
+function openPending() {
+	if (!busy.value && !dialog.value && status.value?.pending.length) dialog.value = 'pending'
+}
+function prepareReview(item: RecentReceipt, kind: ReviewKind) {
+	if (
+		busy.value ||
+		dialog.value !== 'pending' ||
+		checking.value ||
+		!reviewActions(item).includes(kind)
+	)
+		return
+	confirmed.value = false
+	checking.value = { item: { ...item }, kind }
+}
+function confirmReview() {
+	if (busy.value || dialog.value !== 'pending' || !checking.value || !confirmed.value) return
+	const { item, kind } = checking.value
+	if (
+		!status.value?.pending.some(
+			r =>
+				r.line === item.line &&
+				r.reference === item.reference &&
+				r.state === item.state &&
+				r.mailbox === item.mailbox &&
+				r.recipient === item.recipient &&
+				r.sent_at === item.sent_at &&
+				reviewActions(r).includes(kind)
+		)
+	) {
+		close()
+		failure.value = '回执信息已变化，请刷新后重新核对。'
+		return
+	}
+	confirmed.value = false
+	return run('event', { line: item.line, reference: item.reference, kind, note: '' })
+}
 function pickReceipt(item: RecentReceipt) {
 	if (busy.value || dialog.value !== 'event' || item.state !== 'accepted' || !item.reference) return
 	feedback.value = { line: item.line, reference: item.reference, kind: 'reply', note: '' }
@@ -334,6 +448,8 @@ const canEdit = computed(() => secure && status.value?.key_ready === true && !bu
 let controller: AbortController | null = null
 
 function close() {
+	checking.value = null
+	confirmed.value = false
 	boxForm.value = newMailbox()
 	editing.value = ''
 	feedback.value = { line: null, reference: '', kind: 'reply', note: '' }
@@ -368,7 +484,11 @@ function openResume(row: HealthRow) {
 		if (mailbox) openBox(mailbox)
 		return
 	}
-	paused.value = row
+	if (!validPauseVersion(row.pause_version)) {
+		failure.value = '暂停信息不完整，请刷新后再恢复。'
+		return
+	}
+	paused.value = { ...row }
 	dialog.value = 'resume'
 }
 
@@ -381,12 +501,13 @@ async function run(action: 'status' | keyof HealthWrites, payload: object) {
 	failure.value = formError.value = notice.value = ''
 	try {
 		if (action !== 'status') {
+			const reviewed = dialog.value === 'pending'
 			await requestHealth(action, payload, user.login.token, task.signal)
 			if (hidden.value) return
 			close()
 			notice.value = {
 				mailbox: '邮箱设置已保存。',
-				event: '已登记反馈。',
+				event: reviewed ? '已登记核对结果。' : '已登记反馈。',
 				resume: '已提交恢复，请核对当前暂停状态。',
 			}[action]
 		}
@@ -394,7 +515,14 @@ async function run(action: 'status' | keyof HealthWrites, payload: object) {
 		if (!hidden.value) status.value = readHealth(data)
 	} catch (error) {
 		if (error instanceof NoAccess) clearSession()
-		else if (dialog.value)
+		else if (dialog.value === 'resume' || dialog.value === 'pending') {
+			close()
+			status.value = null
+			failure.value =
+				action === 'resume'
+					? '未能确认恢复结果，请刷新并重新核对暂停原因。'
+					: '未能确认登记结果，请刷新并核对待处理回执。'
+		} else if (dialog.value)
 			formError.value = '未能确认操作结果。请关闭窗口并刷新状态，再检查填写内容。'
 		else {
 			status.value = null
@@ -427,11 +555,12 @@ function saveBox() {
 function recordEvent() {
 	const { line, reference, kind, note } = feedback.value
 	if (!status.value || dialog.value !== 'event' || busy.value) return
-	if (!line || !reference.trim()) {
-		formError.value = '请选择渠道并填写发件回执 ID。'
+	if (!line || !reference.trim() || !Object.hasOwn(feedbackKinds, kind)) {
+		formError.value = '请选择渠道、反馈类型并填写发件回执 ID。'
 		return
 	}
 	if (
+		status.value.pending.some(item => item.line === line && item.reference === reference.trim()) ||
 		status.value.recent.some(
 			item => item.line === line && item.reference === reference.trim() && item.state !== 'accepted'
 		)
@@ -451,7 +580,22 @@ function resume() {
 	const row = paused.value
 	if (!status.value || dialog.value !== 'resume' || !row?.paused || authHold(row) || busy.value)
 		return
-	return run('resume', { line: row.line, mailbox: row.mailbox, reason: row.paused })
+	const current = status.value.rows.find(r => r.line === row.line && r.mailbox === row.mailbox)
+	if (
+		!validPauseVersion(row.pause_version) ||
+		current?.paused !== row.paused ||
+		current.pause_version !== row.pause_version
+	) {
+		close()
+		failure.value = '暂停信息已变化，请刷新并重新核对暂停原因。'
+		return
+	}
+	return run('resume', {
+		line: row.line,
+		mailbox: row.mailbox,
+		reason: row.paused,
+		pause_version: row.pause_version,
+	})
 }
 
 onMounted(refresh)
@@ -513,6 +657,9 @@ p {
 	border-bottom: 1px solid var(--n-border-color);
 	padding-block: 8px;
 	overflow-wrap: anywhere;
+}
+.pending-account > .actions {
+	margin-top: 10px;
 }
 .stages {
 	display: grid;

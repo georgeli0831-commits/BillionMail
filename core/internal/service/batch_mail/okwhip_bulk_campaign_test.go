@@ -94,11 +94,16 @@ func TestManagedBulkCampaignDispatchPostgres(t *testing.T) {
 	if err != nil || n.Int() != 0 {
 		t.Fatal("paused campaign signed a link", err)
 	}
-	report, err := mailhealth.Summary(ctx, db)
-	if err != nil || len(report.Rows) == 0 {
-		t.Fatal("no summary", err)
+	report, err := mailhealth.Inspect(ctx, db, 1, struct{}{})
+	if err != nil || len(report.Rows) == 0 || report.Rows[0].PauseVersion == "" {
+		t.Fatal("no administrator hold version", err)
 	}
-	if _, err = mailhealth.Resume(ctx, db, 1, mailhealth.ResumeInput{Line: "resend", Reason: report.Rows[0].Paused}); err != nil {
+	ack := mailhealth.ResumeInput{Line: "resend", Reason: report.Rows[0].Paused}
+	if _, err = mailhealth.Resume(ctx, db, 1, ack); err == nil {
+		t.Fatal("unversioned resume succeeded")
+	}
+	ack.PauseVersion = report.Rows[0].PauseVersion
+	if _, err = mailhealth.Resume(ctx, db, 1, ack); err != nil {
 		t.Fatal(err)
 	}
 	result := make(chan *SendResult, 1)
