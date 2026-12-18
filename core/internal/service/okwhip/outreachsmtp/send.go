@@ -1,0 +1,132 @@
+package outreachsmtp
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net"
+	"net/smtp"
+	"net/textproto"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	EnabledEnv = "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED"
+	host       = "smtp.gmail.com"
+	Endpoint   = host + ":587"
+)
+
+var (
+	ErrDisabled  = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
+	ErrTransport = errors.New("开发邮箱安全连接或投递失败")
+	ErrAuth      = errors.New("开发邮箱认证失败，已停止本次投递")
+	ErrRejected  = errors.New("开发邮件未获服务器受理")
+	ErrUnknown   = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
+)
+
+func enabled() bool {
+	return os.Getenv(EnabledEnv) == "true" &&
+		os.Getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") == "true" &&
+		os.Getenv("BILLIONMAIL_OKWHIP_BM4_ENABLED") == "true" &&
+		os.Getenv("BILLIONMAIL_OKWHIP_U2_ENABLED") == "true" &&
+		strings.TrimSuffix(os.Getenv("BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN"), "/") == u2Origin &&
+		os.Getenv("OKWHIP_AB_TEST_RECIPIENTS") == ""
+}
+
+// Send requires the dedicated broker's authenticated dial function. There
+// is no default dialer, alternative provider, anonymous mode or auto-retry.
+// A nil result means the SMTP server accepted DATA, not inbox delivery.
+// Pause the identity on ErrAuth. Reconcile ErrUnknown before any retry.
+func Send(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), msg Message) error {
+	return send(ctx, dial, msg, nil)
+}
+
+// roots is supplied only by local protocol tests. Send uses system trust.
+func send(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), msg Message, roots *x509.CertPool) error {
+	if dial == nil || !enabled() {
+		return ErrDisabled
+	}
+	data, err := render(msg)
+	if err != nil {
+		return err
+	}
+	secret, err := openCredential(msg.Email, msg.Credential)
+	if err != nil {
+		return err
+	}
+	defer clear(secret)
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	if ctx.Err() != nil {
+		return ErrTransport
+	}
+	conn, err := dial(ctx, "tcp", Endpoint)
+	if err != nil || conn == nil {
+		return ErrTransport
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	if conn.SetDeadline(deadline) != nil {
+		return ErrTransport
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+
+	// Never surface peer-supplied diagnostics. Even a negative SMTP reply
+	// can contain the original AUTH payload, recipient or unsubscribe URL.
+	client, err := smtp.NewClient(conn, host)
+	if err != nil || client.Hello(Domain) != nil {
+		return ErrTransport
+	}
+	if ok, _ := client.Extension("STARTTLS"); !ok {
+		return ErrTransport
+	}
+	if client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots}) != nil {
+		return ErrTransport
+	}
+	state, ok := client.TLSConnectionState()
+	if !ok || !state.HandshakeComplete || len(state.VerifiedChains) == 0 {
+		return ErrTransport
+	}
+	// Check capabilities again after STARTTLS. Never trust pre-TLS AUTH.
+	supported, methods := client.Extension("AUTH")
+	if !supported || !slices.Contains(strings.Fields(methods), "PLAIN") {
+		return ErrAuth
+	}
+	if client.Auth(smtp.PlainAuth("", msg.Email, string(secret), host)) != nil {
+		return ErrAuth
+	}
+	clear(secret)
+	if ctx.Err() != nil || client.Mail(msg.Email) != nil {
+		return ErrTransport
+	}
+	if err = client.Rcpt(msg.To); err != nil {
+		return rejection(err, ErrTransport)
+	}
+	w, err := client.Data()
+	if err != nil {
+		return rejection(err, ErrTransport)
+	}
+	if n, err := w.Write(data); err != nil || n != len(data) {
+		// Do not close DATA on a partial write, as that could submit it.
+		return ErrUnknown
+	}
+	if err = w.Close(); err != nil {
+		return rejection(err, ErrUnknown)
+	}
+	// DATA is accepted. A later disconnect must not cause a duplicate.
+	_ = client.Quit()
+	return nil
+}
+
+func rejection(err, fallback error) error {
+	var reply *textproto.Error
+	if errors.As(err, &reply) && reply.Code >= 400 && reply.Code < 600 {
+		return ErrRejected
+	}
+	return fallback
+}
