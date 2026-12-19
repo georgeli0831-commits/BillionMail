@@ -65,9 +65,18 @@ func IsSourcingAction(action Action) bool {
 	return false
 }
 
+// The aggregate has its own read scope. Sourcing mail actions, including
+// consent, queue and resume operations, remain restricted to the admin UI.
+func MailHealthAvailable() bool {
+	return Enabled() && os.Getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") == "true" && os.Getenv("BILLIONMAIL_OKWHIP_U3_ENABLED") == "true"
+}
+
 func AvailableAgentActions() []Action {
 	actions := []Action{}
 	for _, action := range AgentActions() {
+		if action == MailHealthSummary && !MailHealthAvailable() {
+			continue
+		}
 		if IsDraftAction(action) && !DraftAuthoringAvailable() {
 			continue
 		}

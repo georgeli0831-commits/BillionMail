@@ -111,6 +111,15 @@ func run(ctx context.Context, db gdb.DB, principal authz.Principal, call agent.C
 	}
 	service := console.New(db)
 	switch authz.Action(tool) {
+	case authz.MailHealthSummary:
+		if err := strict(raw, &struct{}{}); err != nil {
+			return nil, false, err
+		}
+		report, err := service.MailHealthSummary(ctx, principal)
+		if err != nil {
+			return nil, false, err
+		}
+		return report, false, nil
 	case authz.SuppressionCheck:
 		var args checkArgs
 		if err := strict(raw, &args); err != nil {

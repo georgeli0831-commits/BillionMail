@@ -53,14 +53,13 @@
 				t('outreach.mcp.revokeFirst')
 			}}</n-alert>
 			<n-form-item :label="t('outreach.mcp.scopesLabel')">
-				<n-checkbox-group
-					v-model:value="form.scopes"
-					:disabled="saving || (remotePreset && !auditClient(form.client_id))">
+				<n-checkbox-group v-model:value="form.scopes" :disabled="saving">
 					<n-space vertical>
 						<n-checkbox
 							v-for="scope in selectableScopes"
 							:key="scope"
 							:value="scope"
+							:disabled="scopeLocked(scope)"
 							class="break-all"
 							:label="`${t(`outreach.mcp.scopes.${scope}`)} (${scope})`" />
 					</n-space>
@@ -118,6 +117,7 @@ import {
 	AUDIT_READ_SCOPES,
 	DRAFT_VALID_DAYS,
 	REMOTE_VALID_DAYS,
+	MAIL_HEALTH_SCOPE,
 	clientIdsForProfile,
 	remoteClient,
 	searchClient,
@@ -140,9 +140,11 @@ const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 const secret = reactive(new OneTimeIssue())
 const remotePreset = computed(() => isRemoteProfile(props.profile))
+const remoteDefaults = (client: string) =>
+	scopesForClient(client, props.availableScopes).filter(scope => scope !== MAIL_HEALTH_SCOPE)
 const preset = () => ({
 	client_id: (remotePreset.value ? 'codex-remote' : 'codex-desktop') as ClientId,
-	scopes: remotePreset.value ? scopesForClient('codex-remote', props.availableScopes) : [],
+	scopes: remotePreset.value ? remoteDefaults('codex-remote') : [],
 	valid_days: remotePreset.value ? REMOTE_VALID_DAYS : 30,
 })
 const form = reactive<{ client_id: ClientId; scopes: McpScope[]; valid_days: number | null }>({
@@ -154,6 +156,10 @@ const failed = ref(false)
 let intent: WriteIntent | null = null
 const blocked = computed(() => clientNeedsRevocation(props.clients, form.client_id))
 const selectableScopes = computed(() => scopesForClient(form.client_id, props.availableScopes))
+const scopeLocked = (scope: McpScope) =>
+	remotePreset.value &&
+	!auditClient(form.client_id) &&
+	!(remoteClient(form.client_id) && scope === MAIL_HEALTH_SCOPE)
 const clientOptions = computed(() =>
 	clientIdsForProfile(props.profile).map(client => ({
 		value: client,
@@ -172,11 +178,22 @@ watch(
 			? scopesForClient(client, props.availableScopes).filter(scope =>
 					(AUDIT_READ_SCOPES as readonly string[]).includes(scope)
 				)
-			: searchClient(client) || remoteClient(client) || oneDayClient(client)
-				? scopesForClient(client, props.availableScopes)
-				: []
+			: remoteClient(client)
+				? remoteDefaults(client)
+				: searchClient(client) || oneDayClient(client)
+					? scopesForClient(client, props.availableScopes)
+					: []
 		if (remoteClient(client)) form.valid_days = REMOTE_VALID_DAYS
 		if (oneDayClient(client)) form.valid_days = DRAFT_VALID_DAYS
+		confirmed.value = false
+		failed.value = false
+		intent = null
+	},
+	{ flush: 'sync' }
+)
+watch(
+	() => form.scopes.includes(MAIL_HEALTH_SCOPE),
+	() => {
 		confirmed.value = false
 		failed.value = false
 		intent = null

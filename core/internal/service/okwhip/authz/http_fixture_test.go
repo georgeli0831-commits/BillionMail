@@ -115,6 +115,9 @@ func (f *liveFixture) responseBytes(t *testing.T, method, path, role string, bod
 	}
 	request.Header.Set("Content-Type", "application/json")
 	if role != "" {
+		// API JWTs are checked against the active credential on each request.
+		execSQL(t, f.db, `INSERT INTO bm_options(name,value) VALUES ('API_TOKEN',?)
+ ON CONFLICT (name) DO UPDATE SET value=excluded.value`, f.tokens[role])
 		request.Header.Set("Authorization", "Bearer "+f.tokens[role])
 	}
 	response, err := f.client.Do(request)

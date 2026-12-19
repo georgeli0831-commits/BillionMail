@@ -46,6 +46,12 @@ func Tools() []Tool {
 		{Name: string(authz.APIOverviewStats), Description: "读取API发送汇总。默认近七天，单次最多31天；查询失败明确报错。", InputSchema: times(false), Annotations: read},
 		{Name: string(authz.TaskSendCountSummary), Description: "读取已知任务的发送总数、速率和禁发拦截数，不返回分钟明细或收件人。", InputSchema: times(true), Annotations: read},
 	}
+	if authz.MailHealthAvailable() {
+		tools = append(tools, Tool{
+			Name: string(authz.MailHealthSummary), Description: "按通道和发件邮箱读取今日用量、上限、近七天退信率、退订率、回复数及暂停原因。比率为百分数，无发送记录时为 null。不返回收件人。",
+			InputSchema: object(map[string]any{}), Annotations: read,
+		})
+	}
 	if authz.DraftAuthoringAvailable() {
 		tools = append(tools, draftTools()...)
 	}

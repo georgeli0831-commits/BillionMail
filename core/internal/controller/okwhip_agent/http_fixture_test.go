@@ -235,6 +235,19 @@ func bodyJSON(t *testing.T, value interface{}) string {
 	}
 	return string(raw)
 }
+
+// Tests switch between synthetic API credentials in a single isolated DB.
+// Never register a raw MCP bearer or a request-supplied header as an API JWT.
+func (f *ownerFixture) apiJWT(t *testing.T, role string) string {
+	t.Helper()
+	token := f.jwt[role]
+	if token != "" && role != "raw-mcp" {
+		f.exec(t, `INSERT INTO bm_options(name,value) VALUES ('API_TOKEN',?)
+ ON CONFLICT (name) DO UPDATE SET value=excluded.value`, token)
+	}
+	return token
+}
+
 func (f *ownerFixture) request(t *testing.T, method, action, role, body string, extra map[string]string) (int, ownerResponse, http.Header) {
 	t.Helper()
 	req, err := http.NewRequest(method, f.origin+ownerBase+action, strings.NewReader(body))
@@ -243,7 +256,7 @@ func (f *ownerFixture) request(t *testing.T, method, action, role, body string, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if role != "" {
-		req.Header.Set("Authorization", "Bearer "+f.jwt[role])
+		req.Header.Set("Authorization", "Bearer "+f.apiJWT(t, role))
 	}
 	for name, value := range extra {
 		req.Header.Set(name, value)

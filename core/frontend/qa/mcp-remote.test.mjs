@@ -35,6 +35,7 @@ test('production metadata accepts only the fixed profile, socket and read scopes
 	])
 		assert.equal(state.validClientList(bad), false)
 	const { profile, ...withoutProfile } = list
+	assert.equal(profile, state.REMOTE_PROFILE)
 	assert.equal(state.validClientList(withoutProfile), false)
 	assert.equal(state.validClientList({ ...withoutProfile, agent_address: '127.0.0.1:18951' }), true)
 })
@@ -95,7 +96,7 @@ async function issueComponent() {
 		{
 			canWrite: true,
 			clients: [],
-			availableScopes: ['suppression_check', 'get_task_overview'],
+			availableScopes: ['suppression_check', 'get_task_overview', state.MAIL_HEALTH_SCOPE],
 			profile: state.REMOTE_PROFILE,
 		},
 		{
@@ -142,6 +143,27 @@ test('production issuance starts with only two remote presets and needs owner co
 	await component.save()
 	assert.equal(calls(), 1)
 	assert.equal(component.secret.outcome, 'shown')
+})
+
+test('mail health is selectable only by explicit opt-in and never added to older credentials', async () => {
+	const { component } = await issueComponent()
+	const scope = 'get_mail_health_summary'
+	const old = { ...remote, scopes: ['get_task_overview'] }
+	assert.equal(state.validClientList({ ...list, clients: [old] }), true)
+	assert.equal(component.scopeLocked('get_task_overview'), true)
+	assert.equal(component.scopeLocked(scope), false)
+	assert.equal(component.form.scopes.includes(scope), false)
+	component.confirmed.value = true
+	component.form.scopes.push(scope)
+	assert.equal(component.confirmed.value, false)
+	component.confirmed.value = true
+	assert.equal(component.canSubmit.value, true)
+	assert.equal(state.validIssueInput(component.input.value, old.scopes, list.profile), false)
+	component.form.client_id = 'claude-remote'
+	assert.equal(component.form.scopes.includes(scope), false)
+	assert.equal(component.scopeLocked(scope), false)
+	assert.equal(component.confirmed.value, false)
+	assert.deepEqual(old.scopes, ['get_task_overview'])
 })
 
 test('closing and reopening clears the one-time credential and restores the production preset', async () => {

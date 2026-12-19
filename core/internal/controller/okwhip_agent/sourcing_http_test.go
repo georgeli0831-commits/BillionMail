@@ -116,7 +116,7 @@ func u3Request(t *testing.T, f *ownerFixture, action, role, body string) (int, s
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if role != "" {
-		req.Header.Set("Authorization", "Bearer "+f.jwt[role])
+		req.Header.Set("Authorization", "Bearer "+f.apiJWT(t, role))
 	}
 	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
@@ -128,6 +128,18 @@ func u3Request(t *testing.T, f *ownerFixture, action, role, body string) (int, s
 		t.Fatal("U3 test response failed")
 	}
 	return response.StatusCode, string(raw)
+}
+
+func TestMailHealthHTTPDeniesReadonlyAndRawMCP(t *testing.T) {
+	f := newSourcingOwnerFixture(t)
+	for _, action := range []string{"health_status", "health_mailbox", "health_event", "health_resume", "outreach_preview", "outreach_dispatch"} {
+		path := "batches/mail_" + action
+		for role, want := range map[string]int{"readonly": http.StatusForbidden, "raw-mcp": http.StatusUnauthorized} {
+			if status, _ := u3Request(t, f, path, role, `{}`); status != want {
+				t.Fatalf("%s: %s returned %d, expected %d", path, role, status, want)
+			}
+		}
+	}
 }
 
 func TestU3HTTPRealJWTAndExactContract(t *testing.T) {

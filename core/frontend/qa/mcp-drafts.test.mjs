@@ -79,7 +79,10 @@ test('switching to draft authoring resets consent, keeps three scopes and fixes 
 	assert.equal(component.form.valid_days, 1)
 	assert.equal(component.confirmed.value, false)
 	component.form.client_id = 'codex-remote'
-	assert.deepEqual([...component.form.scopes], [...state.REMOTE_READ_SCOPES])
+	assert.deepEqual(
+		[...component.form.scopes],
+		state.REMOTE_READ_SCOPES.filter(scope => scope !== state.MAIL_HEALTH_SCOPE)
+	)
 	assert.equal(component.form.valid_days, 7)
 })
 test('shared HTML preview grants same-origin access but never scripts, forms, popups or top navigation', async () => {

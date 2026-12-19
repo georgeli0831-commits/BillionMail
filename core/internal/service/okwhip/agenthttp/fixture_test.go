@@ -46,7 +46,11 @@ func newHTTPFixturePrefix(t *testing.T, prefix string) *httpFixture {
 		t.Setenv(flag, "true")
 	}
 	ctx := context.Background()
-	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: "25439", User: "bm1_fixture", Pass: "synthetic-bm1-local-only", Name: "bm1_fixture"}
+	port := os.Getenv("BILLIONMAIL_TEST_POSTGRES_PORT")
+	if port == "" {
+		port = "25439"
+	}
+	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: port, User: "bm1_fixture", Pass: "synthetic-bm1-local-only", Name: "bm1_fixture"}
 	admin, err := gdb.New(node)
 	if err != nil {
 		t.Fatal(err)
@@ -175,9 +179,9 @@ func (f *httpFixture) issue(t *testing.T, client string) agent.IssuedToken {
 	t.Helper()
 	scopes := []string{}
 	for _, action := range authz.AvailableAgentActions() {
-		// These fixtures intentionally model the pre-batch token contract. New
-		// batch scopes are issued explicitly in customer_batches_test.go.
-		if action == authz.SourcingBatchesList || action == authz.SourcingBatchCompanies {
+		// These fixtures intentionally model the pre-batch token contract.
+		// New batch and mail-health scopes require explicit issuance.
+		if action == authz.SourcingBatchesList || action == authz.SourcingBatchCompanies || action == authz.MailHealthSummary {
 			continue
 		}
 		scopes = append(scopes, string(action))

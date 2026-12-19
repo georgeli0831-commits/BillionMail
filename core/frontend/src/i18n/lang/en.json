@@ -1845,6 +1845,7 @@
 				"get_task_overview": "Read task overview",
 				"get_api_overview_stats": "Read API overview",
 				"get_task_send_count_summary": "Read task send summary",
+				"get_mail_health_summary": "Read mail health by channel and sender, excluding recipients (optional)",
 				"sourcing_batches_list": "Read date and source batches (no ephemeral results)",
 				"sourcing_batch_companies": "Read companies linked to a batch",
 				"sourcing_strategies_list": "读取开发策略列表",

@@ -1,0 +1,129 @@
+package outreachsmtp
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"mime"
+	"mime/quotedprintable"
+	"net/mail"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	Domain   = "okwhiptrade.com"
+	u2Origin = "https://console.okwhipwholesale.com"
+	u2Prefix = u2Origin + "/api/okwhip/unsubscribe?token="
+)
+
+var (
+	ErrIdentity = errors.New("请使用开发域名的个人邮箱和本人姓名")
+	ErrMessage  = errors.New("请检查单个收件地址、正文、运营主体、邮寄地址和退订链接")
+	senderLocal = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
+	personName  = regexp.MustCompile(`^[\p{L}][\p{L}\p{M} .’'·-]*$`)
+	dnsDomain   = regexp.MustCompile(`(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+)
+
+// Message is an internal, single-recipient delivery envelope. The sender,
+// company and address come from the approved server-side settings. The U2
+// issuer must have created the URL for this exact recipient and task.
+type Message struct {
+	Email, Name            string
+	Credential             string `json:"-"`
+	To, Subject, Body      string
+	Company, PostalAddress string
+	UnsubscribeURL         string `json:"-"`
+}
+
+// A diagnostic must not expose the envelope, ciphertext or one-click token.
+func (Message) String() string     { return "outreachsmtp.Message{redacted}" }
+func (m Message) GoString() string { return m.String() }
+
+func validSender(email string) bool {
+	local, domain, ok := strings.Cut(email, "@")
+	if !ok || domain != Domain || len(local) > 64 || !senderLocal.MatchString(local) {
+		return false
+	}
+	switch local {
+	case "contact", "noreply", "no-reply", "postmaster", "abuse", "info", "sales", "support", "admin", "marketing":
+		return false
+	}
+	return true
+}
+
+func ValidateIdentity(email, name string) error {
+	if !validSender(email) || strings.TrimSpace(name) != name || utf8.RuneCountInString(name) > 80 || !personName.MatchString(name) {
+		return ErrIdentity
+	}
+	return nil
+}
+
+func validRecipient(v string) bool {
+	local, domain, ok := strings.Cut(v, "@")
+	if !ok || len(v) > 254 || len(local) > 64 || !dnsDomain.MatchString(domain) ||
+		strings.IndexFunc(local, func(c rune) bool { return c < 33 || c > 126 }) >= 0 {
+		return false
+	}
+	a, err := mail.ParseAddress(v)
+	return err == nil && a.Name == "" && a.Address == v
+}
+
+func validLink(link string) bool {
+	token, ok := strings.CutPrefix(link, u2Prefix)
+	if !ok || len(token) != 43 {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	return err == nil && len(decoded) == 32
+}
+
+func validText(v string, min, max int, multiline bool) bool {
+	if len(v) > max*utf8.UTFMax || !utf8.ValidString(v) || utf8.RuneCountInString(strings.TrimSpace(v)) < min || utf8.RuneCountInString(v) > max {
+		return false
+	}
+	for _, r := range v {
+		if multiline && r == '\n' {
+			continue
+		}
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func render(m Message) ([]byte, error) {
+	if err := ValidateIdentity(m.Email, m.Name); err != nil {
+		return nil, err
+	}
+	body := strings.ReplaceAll(m.Body, "\r\n", "\n")
+	postal := strings.ReplaceAll(m.PostalAddress, "\r\n", "\n")
+	if !validRecipient(m.To) || !validLink(m.UnsubscribeURL) || !validText(m.Subject, 1, 160, false) ||
+		!validText(body, 1, 32000, true) || !validText(m.Company, 2, 200, false) || !validText(postal, 10, 600, true) {
+		return nil, ErrMessage
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return nil, ErrTransport
+	}
+	from := (&mail.Address{Name: m.Name, Address: m.Email}).String()
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, from, m.To)
+	fmt.Fprintf(&out, "Subject: %s\r\n", mime.BEncoding.Encode("utf-8", m.Subject))
+	fmt.Fprintf(&out, "Date: %s\r\nMessage-ID: <%x@%s>\r\n", time.Now().UTC().Format(time.RFC1123Z), id, Domain)
+	fmt.Fprintf(&out, "List-Unsubscribe: <%s>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", m.UnsubscribeURL)
+	out.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+	w := quotedprintable.NewWriter(&out)
+	_, err := fmt.Fprintf(w, "%s\n\n-- \n%s\n%s\nTo stop receiving these emails, reply \"unsubscribe\" or use this link:\n%s\n",
+		strings.TrimSpace(body), strings.TrimSpace(m.Company), strings.TrimSpace(postal), m.UnsubscribeURL)
+	if err != nil || w.Close() != nil {
+		return nil, ErrMessage
+	}
+	return out.Bytes(), nil
+}

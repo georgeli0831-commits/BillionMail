@@ -10,6 +10,7 @@ import (
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/okwhip/abtracking"
 	"billionmail-core/internal/service/okwhip/bulkmail"
+	"billionmail-core/internal/service/okwhip/mailhealth"
 	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/outboundpolicy"
@@ -56,6 +57,27 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 		result.Error = &suppression.LookupError{Err: err}
 		return result
 	}
+	dispatch := fmt.Sprintf("campaign:%d:%d", task.Id, recipient.Id)
+	// A paused task can be polled repeatedly. Check before issuing a new
+	// U2 token or tracking records. The durable attempt still rechecks both
+	// gates after the message is built, in the same transaction as dispatch.
+	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if e := suppression.AcquireTx(ctx, tx); e != nil {
+			return e
+		}
+		if e := mailhealth.CheckResend(ctx, tx, identity.Email); e != nil {
+			return e
+		}
+		return bulkmail.PreflightDispatchLimit(ctx, tx, dispatch)
+	})
+	if err != nil {
+		if mailprovider.IsLimit(err) {
+			result.Error = err
+		} else {
+			result.Error = &mailprovider.LimitError{Kind: "mail_health", RetryAt: time.Now().Add(time.Minute)}
+		}
+		return result
+	}
 	// Continue using U2's scope and receipt. Freeze group and all message
 	// fields so template edits or a recovery cannot change an approved draft.
 	groupTask := *task
@@ -65,7 +87,6 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 		result.Error = &suppression.LookupError{Err: errors.Join(err, bulkmail.ErrCampaignPolicy)}
 		return result
 	}
-	dispatch := fmt.Sprintf("campaign:%d:%d", task.Id, recipient.Id)
 	localSender := &mail_service.EmailSender{Email: identity.Email}
 	messageID, err := mailprovider.ReserveMessageID(ctx, g.DB(), dispatch, localSender.GenerateMessageID)
 	if err != nil {
@@ -89,7 +110,7 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	_, err = frozenDeliver(sendCtx, mailprovider.Mail{
+	providerReceipt, err := frozenDeliver(sendCtx, mailprovider.Mail{
 		From: identity.From(), ReplyTo: identity.ReplyTo, To: []string{recipient.Recipient},
 		Subject: frozen.Subject, HTML: body,
 		Headers:     map[string]string{"List-Unsubscribe": "<" + link + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
@@ -103,7 +124,12 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 			}
 			err := bulkmail.CheckCampaignRecipient(ctx, tx, int64(task.Id), int64(recipient.Id), recipient.Recipient)
 			if err == nil {
-				return bulkmail.CheckCampaignDispatchLimit(ctx, tx, dispatch)
+				if err = bulkmail.CheckCampaignDispatchLimit(ctx, tx, dispatch); err != nil {
+					return err
+				}
+				if err = mailhealth.CheckResend(ctx, tx, identity.Email); err == nil || errors.Is(err, mailhealth.ErrHeld) {
+					return err
+				}
 			}
 			if suppression.IsSuppressed(err) || errors.Is(err, bulkmail.ErrCampaignPolicy) || errors.Is(err, bulkmail.ErrABRejected) {
 				return err
@@ -111,7 +137,18 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 			return &suppression.LookupError{Err: err}
 		},
 	})
+	if err == nil && providerReceipt.ID != "" {
+		// A webhook may have arrived before the acceptance committed. Never
+		// retry an accepted delivery on a feedback processing failure.
+		if matchErr := mailhealth.MatchPending(ctx, g.DB(), providerReceipt.ID); matchErr != nil {
+			g.Log().Warning(ctx, "Resend feedback reconciliation pending. Check mail health before continuing.")
+		}
+	}
 	switch {
+	case errors.Is(err, mailhealth.ErrHeld):
+		// An untouched recipient remains pending. The next check re-reads
+		// line and mailbox state, including an administrator's recovery.
+		result.Error = &mailprovider.LimitError{Kind: "mail_health", RetryAt: time.Now().Add(time.Minute)}
 	case suppression.IsSuppressed(err):
 		result.Error = persistSuppressed(ctx, "campaign", int64(recipient.Id), recipient.Recipient, err)
 	case errors.Is(err, bulkmail.ErrCampaignPolicy), errors.Is(err, errFrozenSender), errors.Is(err, mailprovider.ErrSender),

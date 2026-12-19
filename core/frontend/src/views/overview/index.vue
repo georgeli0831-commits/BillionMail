@@ -1,6 +1,7 @@
 <template>
 	<div class="email-analytics-container">
 		<div class="bt-title">{{ t('layout.menu.overview') }}</div>
+		<mail-health />
 		<!-- Top Filter Area -->
 		<filter-bar
 			v-model:domain="domain"
@@ -50,6 +51,7 @@
 </template>
 
 <script lang="ts" setup>
+import { useGlobalStore } from '@/store'
 import { useDebounceFn } from '@vueuse/core'
 import { useThemeVars } from 'naive-ui'
 import { getDayTimeRange, isArray, isObject } from '@/utils'
@@ -57,6 +59,7 @@ import { useModal } from '@/hooks/modal/useModal'
 import { getOverviewInfo } from '@/api/modules/overview'
 import type { MailOverview, MailProvider, RateData } from './types'
 
+import MailHealth from './components/MailHealth.vue'
 import FilterBar from './components/FilterBar.vue'
 import MetricCard from './components/MetricCard.vue'
 import ProviderTable from './components/ProviderTable.vue'
@@ -161,12 +164,37 @@ async function fetchOverviewData() {
 	}
 }
 
+// The shared console layout defaults to a desktop-width sidebar. Keep this
+// adjustment local to the overview and leave an existing collapsed menu alone.
+const layout = useGlobalStore()
+const compact = window.matchMedia('(max-width: 800px)')
+let autoCollapsed = false
+function fitNavigation() {
+	if (compact.matches && !layout.isCollapse) {
+		layout.setCollapse()
+		autoCollapsed = true
+	} else if (!compact.matches) restoreNavigation()
+}
+function restoreNavigation() {
+	if (autoCollapsed && layout.isCollapse) layout.setCollapse()
+	autoCollapsed = false
+}
+
 onMounted(() => {
+	fitNavigation()
+	compact.addEventListener('change', fitNavigation)
 	fetchOverviewData()
+})
+onUnmounted(() => {
+	compact.removeEventListener('change', fitNavigation)
+	restoreNavigation()
 })
 </script>
 
 <style lang="scss" scoped>
+:global(body:has(.email-analytics-container)) {
+	min-width: 0;
+}
 .email-analytics-container {
 	padding: 20px;
 }
@@ -192,5 +220,49 @@ onMounted(() => {
 .rate-charts-card {
 	display: flex;
 	gap: 20px;
+}
+@media (max-width: 1080px) {
+	.metrics-cards {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+	}
+	.detail-row,
+	.rate-charts-card {
+		flex-direction: column;
+	}
+	:deep(.filter-bar),
+	:deep(.date-filters) {
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	:deep(.filter-bar > *),
+	:deep(.date-filters > *) {
+		max-width: 100%;
+	}
+}
+
+@media (max-width: 600px) {
+	.email-analytics-container {
+		padding: 12px;
+	}
+}
+@media (max-width: 530px) {
+	:global(body:has(.email-analytics-container) .n-layout-header) {
+		padding-inline: 6px;
+	}
+	:global(body:has(.email-analytics-container) .header-left) {
+		display: grid;
+		grid-template-columns: 32px auto;
+		gap: 2px;
+	}
+	:global(body:has(.email-analytics-container) .header-left > :first-child) {
+		grid-row: span 2;
+	}
+	:global(body:has(.email-analytics-container) .header-right) {
+		gap: 2px;
+	}
+	:global(body:has(.email-analytics-container) .n-layout-header .icon-btn) {
+		width: 32px;
+	}
 }
 </style>

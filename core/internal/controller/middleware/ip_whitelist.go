@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"billionmail-core/internal/service/okwhip/abtracking"
+	"billionmail-core/internal/service/okwhip/mailhealth"
 	"billionmail-core/internal/service/public"
 	"bytes"
 	"context"
@@ -106,7 +107,7 @@ func isIPWhitelistEnabled(envMap map[string]string) bool {
 }
 
 func IPWhitelist(r *ghttp.Request) {
-	if abtracking.PublicRequest(r.Method, r.URL.Path) {
+	if abtracking.PublicRequest(r.Method, r.URL.Path) || mailhealth.PublicRequest(r.Method, r.URL.Path) {
 		r.Middleware.Next()
 		return
 	}

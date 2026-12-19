@@ -16,6 +16,7 @@ async function preview(post, props = {}) {
 		},
 		{
 			AbortController,
+			crypto: globalThis.crypto,
 			URL,
 			onBeforeRouteLeave: callback => {
 				leave = callback
