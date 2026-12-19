@@ -29,6 +29,10 @@ type History struct {
 // matching campaign SMTP record accepted by the receiving mail server.
 // Campaign is_sent=1 is used for both success and failure.
 const historyMatchesSQL = `), matches AS (
+ SELECT t.recipient, 'outreach' AS source,
+   CASE WHEN d.state='accepted' AND d.sent_at>0 THEN d.sent_at ELSE 0 END AS accepted_at
+ FROM targets t JOIN okwhip_outreach_deliveries d ON d.email=t.recipient AND d.state<>'rejected'
+ UNION ALL
 	SELECT t.recipient, '` + historyCampaignHTTPS + `' AS source,
 		CASE
 			WHEN d.state='accepted' AND BTRIM(d.provider_id)<>'' AND d.updated_at>0 THEN d.updated_at
@@ -56,7 +60,7 @@ SELECT recipient, source, MAX(accepted_at) AS last_sent_at,
 	BOOL_OR(accepted_at=0) AS pending_or_unknown
 FROM matches WHERE accepted_at IS NOT NULL GROUP BY recipient, source`
 
-// LookupHistory reports evidence from retained campaign recipients and API logs.
+// LookupHistory reports evidence from outreach, retained campaign recipients and API logs.
 // Unlinked SMTP records and direct test sends are outside this lookup's scope.
 func LookupHistory(ctx context.Context, db gdb.DB, emails []string) (map[string]History, error) {
 	return queryHistory(ctx, emails, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {

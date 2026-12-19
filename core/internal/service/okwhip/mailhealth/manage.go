@@ -131,7 +131,7 @@ func Save(ctx context.Context, db gdb.DB, actor int64, in Mailbox) (bool, error)
 		if in.Active && activated == 0 {
 			activated = time.Now().Unix()
 		}
-		if found && in.Active {
+		if found && (in.Active || in.Provider == outreachsmtp.ProviderAliyun && in.Password != "") {
 			failed, err := tx.Ctx(ctx).GetValue(`SELECT MAX(f.id) FROM okwhip_mail_feedback f
  LEFT JOIN okwhip_mail_resumes r ON r.line=f.line AND r.mailbox=f.mailbox AND r.reason=?
  WHERE f.kind='auth_failed' AND f.line='outreach' AND f.mailbox=? AND f.id>COALESCE(r.feedback_id,0)`, authPause, in.Email)

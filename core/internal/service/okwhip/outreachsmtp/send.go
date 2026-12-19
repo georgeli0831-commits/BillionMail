@@ -30,8 +30,11 @@ var (
 )
 
 func enabled() bool {
-	return os.Getenv(EnabledEnv) == "true" &&
-		os.Getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") == "true" &&
+	return os.Getenv(EnabledEnv) == "true" && os.Getenv(AmandaEnabledEnv) != "true" && protected()
+}
+
+func protected() bool {
+	return os.Getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") == "true" &&
 		os.Getenv("BILLIONMAIL_OKWHIP_BM4_ENABLED") == "true" &&
 		os.Getenv("BILLIONMAIL_OKWHIP_U2_ENABLED") == "true" &&
 		strings.TrimSuffix(os.Getenv("BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN"), "/") == u2Origin &&
@@ -51,7 +54,11 @@ func send(ctx context.Context, dial func(context.Context, string, string) (net.C
 	if dial == nil || !enabled() {
 		return ErrDisabled
 	}
-	data, err := render(msg)
+	return sendEnvelope(ctx, dial, msg, roots, false)
+}
+
+func sendEnvelope(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), msg Message, roots *x509.CertPool, amanda bool) error {
+	data, err := renderEnvelope(msg, amanda)
 	if err != nil {
 		return err
 	}

@@ -121,7 +121,8 @@ def main():
     base, config = rendered(values, state_dir, env)
     preflight(config, values, subnets, env)
     mcp = "MCP remote read-only over SSH socket" if values.get("BILLIONMAIL_OKWHIP_MCP_ENABLED") == "true" else "MCP off"
-    print("Production profile validated: no host ports, tunnel-only origin, mail delivery disabled, " + mcp + ".")
+    amanda = "Amanda manual submission enabled" if values.get(profile.AMANDA) == "true" else "Amanda submission disabled"
+    print("Production profile validated: no host ports, tunnel-only origin, general SMTP disabled, " + amanda + ", " + mcp + ".")
     if action == "up":
         execute(base + ["up", "-d", "--force-recreate", "--wait", "--wait-timeout", "180"], env, timeout=240)
         print("Production services healthy. Check the remote tunnel ingress and Access applications with check_remote.py before announcing the URL.")

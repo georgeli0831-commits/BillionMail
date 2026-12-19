@@ -23,7 +23,7 @@ const (
 
 // All reservations share a short pacing lock. The U1 policy lock must always
 // precede it, so account changes, withdrawals and feedback cannot race admission.
-func lock(ctx context.Context, tx gdb.TX, domain string) error {
+func lockDelivery(ctx context.Context, tx gdb.TX) error {
 	if err := suppression.AcquireTx(ctx, tx); err != nil {
 		return err
 	}
@@ -31,6 +31,13 @@ func lock(ctx context.Context, tx gdb.TX, domain string) error {
 		return err
 	}
 	if _, err := tx.Ctx(ctx).Exec("SELECT pg_advisory_xact_lock(?)", pacingLock); err != nil {
+		return err
+	}
+	return nil
+}
+
+func lock(ctx context.Context, tx gdb.TX, domain string) error {
+	if err := lockDelivery(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.Ctx(ctx).Exec("SELECT pg_advisory_xact_lock(?,hashtext(?))", 0x4f555431, domain); err != nil {
@@ -128,7 +135,7 @@ func selectMailbox(ctx context.Context, tx gdb.TX, now time.Time) (mailbox, erro
 		if previous["mailbox"].String() == box.email {
 			last = i
 		}
-		// AliMail is enabled for authentication and read-only reply checks only.
+		// AliMail never participates in Workspace rotation.
 		if outreachsmtp.ProviderOf(box.credential) == outreachsmtp.ProviderAliyun {
 			continue
 		}
@@ -167,15 +174,19 @@ func reserve(ctx context.Context, db gdb.DB, tx gdb.TX, r Receipt, in Input, gra
 	if err != nil {
 		return "", err
 	}
+	evidence, err := json.Marshal(map[string]any{"candidate": in.Candidate, "consent_at": grant.OccurredAt, "step": r.Step})
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	return reserveAttempt(ctx, db, tx, r, email, domain, actor, now, interval, evidence)
+}
+
+func reserveAttempt(ctx context.Context, db gdb.DB, tx gdb.TX, r Receipt, email, domain string, actor int64, now time.Time, interval time.Duration, evidence []byte) (string, error) {
 	if _, err := tx.Ctx(ctx).Exec("INSERT INTO bm_contact_groups(name) VALUES (?) ON CONFLICT(name) DO NOTHING", outreachGroup); err != nil {
 		return "", err
 	}
 	group, err := tx.Ctx(ctx).GetOne("SELECT id FROM bm_contact_groups WHERE name=? FOR SHARE", outreachGroup)
 	if err != nil || group["id"].Int64() <= 0 {
-		return "", ErrUnavailable
-	}
-	evidence, err := json.Marshal(map[string]any{"candidate": in.Candidate, "consent_at": grant.OccurredAt, "step": r.Step})
-	if err != nil {
 		return "", ErrUnavailable
 	}
 	row, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_outreach_deliveries

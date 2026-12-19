@@ -1,0 +1,117 @@
+// A manual reply never shares a queue, transport, or receipt with a marketing campaign.
+export const mailbox = 'amanda@okwhiptrade.com'
+export const displayName = 'Amanda | OK Whip'
+export const dispositions = {
+	accepted: '阿里邮箱已受理',
+	rejected: '未受理',
+	sending: '正在核对',
+	unknown: '结果待核实',
+}
+export interface AmandaReceipt {
+	recipient: string
+	state: keyof typeof dispositions
+	reference: string
+}
+export interface AmandaStatus {
+	sender: string
+	display_name: string
+	reply_to: string
+	company: string
+	postal_address: string
+	daily_limit: number
+	remaining: number
+	enabled: boolean
+	block_reason: string
+	receipts: AmandaReceipt[]
+}
+export interface AmandaInput {
+	review_id: number
+	recipients: string[]
+	subject: string
+	body: string
+	requested: boolean
+}
+export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'requested'> {
+	footer: string
+	fingerprint: string
+	expires_at: number
+}
+
+export function matchesReceipt(row: AmandaReceipt, recipient: string) {
+	return (
+		!!row &&
+		row.recipient === recipient &&
+		typeof row.state === 'string' &&
+		Object.hasOwn(dispositions, row.state) &&
+		typeof row.reference === 'string' &&
+		/^ws-[a-f0-9]{32}$/.test(row.reference)
+	)
+}
+
+export function readStatus(value: AmandaStatus, eligible: string[]) {
+	if (
+		!value ||
+		value.sender !== mailbox ||
+		value.reply_to !== mailbox ||
+		value.display_name !== displayName ||
+		typeof value.company !== 'string' ||
+		typeof value.postal_address !== 'string' ||
+		typeof value.enabled !== 'boolean' ||
+		typeof value.block_reason !== 'string' ||
+		!Number.isSafeInteger(value.daily_limit) ||
+		value.daily_limit < 0 ||
+		value.daily_limit > 50 ||
+		!Number.isSafeInteger(value.remaining) ||
+		value.remaining < 0 ||
+		value.remaining > value.daily_limit ||
+		!Array.isArray(value.receipts) ||
+		value.receipts.some(
+			row => !row || !eligible.includes(row.recipient) || !matchesReceipt(row, row.recipient)
+		)
+	)
+		throw new Error('Invalid mailbox status')
+	return value
+}
+
+export function readPreview(
+	result: AmandaPreview,
+	input: AmandaInput,
+	eligible: string[],
+	current: AmandaStatus,
+	now: number
+) {
+	readStatus(result, eligible)
+	if (
+		!input.requested ||
+		result.review_id !== input.review_id ||
+		result.subject !== input.subject ||
+		result.body !== input.body ||
+		result.company !== current.company ||
+		result.postal_address !== current.postal_address ||
+		!Array.isArray(result.recipients) ||
+		!input.recipients.length ||
+		result.recipients.length !== input.recipients.length ||
+		result.recipients.some(
+			(address, i) => address !== input.recipients[i] || !eligible.includes(address)
+		) ||
+		result.receipts.some(row => input.recipients.includes(row.recipient)) ||
+		typeof result.footer !== 'string' ||
+		!result.footer.trim() ||
+		typeof result.fingerprint !== 'string' ||
+		!/^\d{10}\.[a-f0-9]{64}$/.test(result.fingerprint) ||
+		!Number.isSafeInteger(result.expires_at) ||
+		result.expires_at <= now ||
+		!result.fingerprint.startsWith(String(result.expires_at) + '.')
+	)
+		throw new Error('Invalid reply preview')
+	return result
+}
+
+export function hold(status: AmandaStatus, count: number) {
+	if (status.block_reason) return status.block_reason
+	if (!status.enabled) return '客户外发未开放。可以审核，不会发送。'
+	if (!status.company.trim() || !status.postal_address.trim()) return '运营主体或邮寄地址尚未确认。'
+	if (count > status.remaining || !status.remaining)
+		return '可用额度不足，请减少本次勾选数量或改日重新审核。'
+	return ''
+}

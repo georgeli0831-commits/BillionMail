@@ -23,10 +23,10 @@ broker（broker-guard 命名空间）→ 公网 TCP 443（协议白名单由 bro
 | 角色 | 入站 | 出站 |
 | --- | --- | --- |
 | core | 只接受 connector 到 443 的连接 | 只到 Redis 6379 和 broker 8088；没有 DNS、没有公网、没有 SMTP |
-| broker | 只接受 core 到 8088 的连接 | 只到非内网地址的 TCP 443，以及固定解析器的 53 端口 |
+| broker | 只接受 core 到 8088 的连接 | 只到非内网地址的 TCP 443 和固定解析器的 53 端口。启用阿里邮箱后另允许经核准的 IPv4 到对应的 465 或 993 |
 | connector | 只接受回包 | 只到 core:443、经审核的 Cloudflare 边缘地址的 TCP 7844，以及固定解析器的 53 端口 |
 
-三个 guard 各自只改自己容器命名空间的 nftables（`guard/rules.py`），不动宿主防火墙。任何角色都没有 25/465/587/2525 出站；core 带 `BILLIONMAIL_MAIL_DELIVERY_ENABLED=false`（SMTP 永久关闭）和 `BILLIONMAIL_MAIL_HTTPS_PERMITTED=true`（仅允许业主在后台自行开启 HTTPS 邮件服务，默认未开，见 [MAIL-HTTPS-PROVIDER](../../docs/okwhip/MAIL-HTTPS-PROVIDER.md)），也没有邮件容器、队列或 Docker socket。MCP 只允许远程只读模式（SSH 强制命令 + Unix socket，见 [MCP-REMOTE-SSH](../../docs/okwhip/MCP-REMOTE-SSH.md)），默认关闭。
+三个 guard 各自只改自己容器命名空间的 nftables（`guard/rules.py`），不动宿主防火墙。阿里邮箱出口限制见[宿主规则](host/README.md)，默认只供连接验证与手动同步。启用 [Amanda 直发](../../docs/okwhip/AMANDA-DEPLOY.md)需另行批准。core 带 `BILLIONMAIL_MAIL_DELIVERY_ENABLED=false`（通用 SMTP 关闭）和 `BILLIONMAIL_MAIL_HTTPS_PERMITTED=true`（仅允许业主在后台自行开启 HTTPS 邮件服务，默认未开，见 [MAIL-HTTPS-PROVIDER](../../docs/okwhip/MAIL-HTTPS-PROVIDER.md)），也没有邮件容器、队列或 Docker socket。MCP 只允许远程只读模式（SSH 强制命令 + Unix socket，见 [MCP-REMOTE-SSH](../../docs/okwhip/MCP-REMOTE-SSH.md)），默认关闭。
 
 ## 源站必须的修正：可信代理
 

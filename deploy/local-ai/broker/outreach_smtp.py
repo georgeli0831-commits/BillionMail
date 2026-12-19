@@ -64,19 +64,24 @@ def open_workspace(route=GMAIL, reviewed=None):
 
 
 class Workspace:
-    def __init__(self, key, *, alimail=False, verification_only=False):
+    def __init__(self, key, *, alimail=False, verification_only=False, pinned_submission=False):
         if not re.fullmatch('[0-9a-f]{64}', key) or key == '0' * 64:
             raise ValueError('invalid SMTP broker key')
+        if pinned_submission and (not alimail or verification_only):
+            raise ValueError('pinned submission requires the dedicated AliMail profile')
         self.key = key
-        routes = [] if verification_only else [GMAIL]
+        pinned = verification_only or pinned_submission
+        routes = [] if pinned else [GMAIL]
         if alimail:
             routes.extend((ALI_SMTP, ALI_IMAP))
             if not verification_only:
                 routes.append(ALI_SUBMIT)
         self.routes = {route.path: route for route in routes}
         self.pins = None
-        if verification_only:
+        if pinned:
             self.pins = {ALI_SMTP: reviewed_ipv4('ALIMAIL_SMTP_IPV4'), ALI_IMAP: reviewed_ipv4('ALIMAIL_IMAP_IPV4')}
+            if pinned_submission:
+                self.pins[ALI_SUBMIT] = self.pins[ALI_SMTP]
         self.lock = threading.Lock()
         self.used = {}
         self.slots = threading.BoundedSemaphore(2)
@@ -128,14 +133,17 @@ class Workspace:
             self.slots.release()
 
 
-def configured(secret, primary_token, *, verification_only=False):
+def configured(secret, primary_token, *, verification_only=False, pinned_submission=False):
     alimail = os.environ.get('BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED') == 'true'
-    if os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED') != 'true' or (verification_only and not alimail):
+    broker = os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED') == 'true'
+    if pinned_submission and (not alimail or not broker or os.environ.get('BILLIONMAIL_OKWHIP_AMANDA_ENABLED') != 'true'):
+        raise ValueError('explicit Amanda broker opt-in required')
+    if not broker or (verification_only and not alimail):
         return None
     key = secret(os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE'))
     if hmac.compare_digest(key, primary_token):
         raise ValueError('dedicated SMTP broker key required')
-    return Workspace(key, alimail=alimail, verification_only=verification_only)
+    return Workspace(key, alimail=alimail, verification_only=verification_only, pinned_submission=pinned_submission)
 
 
 def relay(core, upstream, *, starttls):

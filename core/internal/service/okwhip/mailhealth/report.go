@@ -66,19 +66,25 @@ type Box struct {
 }
 
 func (b Box) limit(now time.Time) int {
+	if b.Provider == outreachsmtp.ProviderAliyun && !b.Active && b.Name == "Amanda" && b.Email == outreachsmtp.AmandaEmail && outreachsmtp.AmandaEnabled() {
+		return outreachpolicy.AmandaLimit(b.activated, now, b.Limits)
+	}
 	if !b.Active || b.activated <= 0 {
 		return 0
 	}
 	return outreachpolicy.DailyLimit(time.Unix(b.activated, 0), now, b.Limits)
 }
 func boxes(ctx context.Context, tx gdb.TX) ([]Box, error) {
-	list, err := tx.Ctx(ctx).GetAll("SELECT email,name,limits,active,activated,credential FROM okwhip_outreach_mailboxes ORDER BY email")
+	list, err := tx.Ctx(ctx).GetAll(`SELECT email,name,limits,active,activated,credential, (SELECT MIN(scheduled_at) FROM okwhip_outreach_deliveries d WHERE d.mailbox=b.email) AS first_at FROM okwhip_outreach_mailboxes b ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Box, 0, len(list))
 	for _, r := range list {
 		b := Box{Provider: outreachsmtp.ProviderOf(r["credential"].String()), Email: r["email"].String(), Name: r["name"].String(), Active: r["active"].Bool(), activated: r["activated"].Int64()}
+		if b.Provider == outreachsmtp.ProviderAliyun {
+			b.activated = r["first_at"].Int64()
+		}
 		if json.Unmarshal(r["limits"].Bytes(), &b.Limits) != nil || outreachpolicy.ValidateLimits(b.Limits) != nil {
 			return nil, ErrInvalid
 		}

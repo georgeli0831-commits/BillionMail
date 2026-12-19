@@ -1,12 +1,15 @@
 <template>
-	<n-card size="small" title="群发收件人">
+	<n-card size="small" :title="amanda ? '1 · 选择收件人' : '群发收件人'">
+		<p v-if="amanda" class="text-secondary mb-12px">
+			仅限回复已明确提出的询价或资料请求。名单审核不会发信，最终确认后才由阿里企业邮箱逐封发送。
+		</p>
 		<n-radio-group
 			v-model:value="source"
 			:disabled="locked || queuedSheet"
 			aria-label="群发收件人来源">
 			<n-space>
 				<n-radio value="sheet">从表格选择</n-radio>
-				<n-radio value="customer">从客户开发选择</n-radio>
+				<n-radio v-if="!amanda" value="customer">从客户开发选择</n-radio>
 				<n-radio value="manual">手动输入邮箱</n-radio>
 				<n-radio value="saved">已提交名单</n-radio>
 			</n-space>
@@ -22,8 +25,9 @@
 			可重开你最近提交的 30 份表格或手动输入名单。客户批次的名单请在原批次中查看。
 		</p>
 		<p v-if="source === 'sheet' && reviewed.length" class="text-secondary mt-12px">
-			本页已提交审核 {{ reviewed.length }} 个不同邮箱，已加入队列
-			{{ processed.length }} 个。刷新后可在「已提交名单」查看记录。
+			本页已提交审核 {{ reviewed.length }} 个不同邮箱<span v-if="!amanda"
+				>，已加入队列 {{ processed.length }} 个</span
+			>。刷新后可在「已提交名单」查看记录。
 		</p>
 		<n-flex v-if="source === 'customer'" class="mt-12px" align="center">
 			<n-button type="primary" :disabled="locked" @click="pickerOpen = true">选择客户</n-button>
@@ -73,7 +77,15 @@
 			<span>已保留名单 #{{ review.id }}。换组不会发送邮件，下一组需重新勾选。</span>
 		</n-flex>
 	</n-card>
+	<amanda-compose
+		v-if="amanda"
+		:review-id="readyReview?.id"
+		:disabled="!!inactive || previewBusy || sheetBusy"
+		:expected-recipients="eligibleRecipients"
+		:other-campaign="!!review?.campaign"
+		@busy="campaignBusy = $event" />
 	<bulk-mail-campaign
+		v-else
 		:review-id="readyReview?.id"
 		:disabled="previewBusy || sheetBusy"
 		:expected-recipients="eligibleRecipients"
@@ -81,7 +93,11 @@
 		@busy="campaignBusy = $event"
 		@locked="campaignLocked = $event"
 		@queued="saveReceipt" />
-	<bulk-recipient-picker v-model:show="pickerOpen" :selection="selection" @confirm="choose" />
+	<bulk-recipient-picker
+		v-if="!amanda"
+		v-model:show="pickerOpen"
+		:selection="selection"
+		@confirm="choose" />
 </template>
 
 <script setup lang="ts">
@@ -90,6 +106,7 @@ import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk
 import type { BatchCompany } from '@/types/customer-batches'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
 import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
+import AmandaCompose from './AmandaCompose.vue'
 import BulkRecipientPicker from './BulkRecipientPicker.vue'
 import SheetRecipients from './SheetRecipients.vue'
 
@@ -99,6 +116,7 @@ type CustomerSelection = {
 	companyIds: number[]
 	companies?: BatchCompany[]
 }
+defineProps<{ amanda?: boolean; inactive?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const source = ref<'customer' | 'manual' | 'sheet' | 'saved'>('sheet')
 const sheetAddresses = ref('')

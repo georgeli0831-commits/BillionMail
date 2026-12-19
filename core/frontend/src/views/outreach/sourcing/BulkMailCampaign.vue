@@ -33,7 +33,8 @@
 			</n-alert>
 			<n-form label-placement="top" :disabled="disabled || loading || busy || uncertain">
 				<p class="text-secondary mb-12px">
-					群发使用已核验的 HTTPS 营销发件身份。阿里企业邮箱只用于连接验证和手动同步回复。
+					本页使用 Resend 投递营销邮件。如需由 Amanda
+					回复客户指定的业务资料，请在添加任务时选择「Amanda · 批量商务回复」。
 				</p>
 				<n-form-item label="发件身份">
 					<n-select v-model:value="sender" :options="senders" placeholder="选择已确认的发件身份" />

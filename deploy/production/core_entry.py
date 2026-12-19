@@ -4,13 +4,22 @@
 Okwhip modification, 2026-11-30.
 """
 import base64
+import mmap
 import os
+import re
 import sys
 from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, "/opt/billionmail/production")
 from attest import guard, private  # noqa: E402
+
+AMANDA = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
+AMANDA_REVISION = "BILLIONMAIL_OKWHIP_AMANDA_REVISION"
+AMANDA_OWNER = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
+AMANDA_HOST = "console.okwhipwholesale.com"
+CORE_BINARY = Path("/opt/billionmail/core/billionmail")
+AB_SCOPE = "OKWHIP_AB_TEST_RECIPIENTS"
 
 FIXED = {
     "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false",
@@ -35,20 +44,68 @@ def outreach_key(directory, ai_token, ai_master):
     return raw.decode("ascii")
 
 
+def amanda_mode(values):
+    """Check the same mail scope on the host and before releasing core secrets."""
+    enabled = values.get(AMANDA, "false")
+    if enabled == "false":
+        if AMANDA_OWNER in values or AMANDA_REVISION in values:
+            raise ValueError("remove Amanda owner and revision when disabling submission")
+        return False
+    required = {
+        "BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED": "true",
+        "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED": "true",
+        "BILLIONMAIL_OKWHIP_U1_ENABLED": "true",
+        "BILLIONMAIL_OKWHIP_U2_ENABLED": "true",
+        "BILLIONMAIL_OKWHIP_U3_ENABLED": "true",
+        "BILLIONMAIL_OKWHIP_BM4_ENABLED": "true",
+        "BILLIONMAIL_OKWHIP_DEPLOY_PROFILE": "production-v1",
+        "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false",
+        "CONSOLE_HOST": AMANDA_HOST,
+        "BILLIONMAIL_OKWHIP_PUBLIC_URL": "https://" + AMANDA_HOST,
+        "BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN": "https://" + AMANDA_HOST,
+    }
+    if (enabled != "true" or any(values.get(k) != v for k, v in required.items()) or
+            "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED" in values or values.get(AB_SCOPE)):
+        raise ValueError("Amanda submission requires the production AliMail and U2 profile without a test cohort")
+    owner = values.get(AMANDA_OWNER, "")
+    if not re.fullmatch("[1-9][0-9]{0,18}", owner) or int(owner) > (1 << 63) - 1:
+        raise ValueError("Amanda submission requires a positive owner account ID")
+    revision = values.get(AMANDA_REVISION, "")
+    if not re.fullmatch("[0-9a-f]{40}", revision) or revision == "0" * 40:
+        raise ValueError("Amanda submission requires the reviewed core revision")
+    return True
+
+
+def require_amanda_binary():
+    # Reject legacy binaries even if an operator copied their revision into
+    # runtime.env. The reviewed image digest remains the trust boundary.
+    if CORE_BINARY.is_symlink() or not CORE_BINARY.is_file():
+        raise ValueError("regular core binary required")
+    with CORE_BINARY.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as image:
+        for marker in (AMANDA.encode("ascii"), AMANDA_OWNER.encode("ascii"), b"mail_amanda_dispatch"):
+            if image.find(marker) < 0:
+                raise ValueError("core lacks Amanda submission support")
+
+
 def configure_alimail(directory, ai_token, ai_master):
-    # Neither runtime.env nor an image may supply credentials or turn on delivery.
+    # Neither runtime.env nor an image may supply credentials or turn on general delivery.
     if any(name in os.environ for name in ("BILLIONMAIL_OKWHIP_OUTREACH_KEY",
                                           "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE",
                                           "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED")):
         raise ValueError("unexpected outreach environment")
+    amanda = amanda_mode(os.environ)
     switches = (os.getenv("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "false"),
                 os.getenv("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"))
     # Only the broker and its egress filters consume these reviewed addresses.
     pins = [os.environ.pop(name, "") for name in ("ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4")]
     if switches == ("false", "false") and not any(pins):
         return
-    if switches != ("true", "true") or not all(pins) or len(os.getenv("OKWHIP_AB_TEST_RECIPIENTS", "").split(",")) != 5:
+    if switches != ("true", "true") or not all(pins):
         raise ValueError("incomplete AliMail opt-in")
+    if amanda:
+        require_amanda_binary()
+    elif len(os.getenv(AB_SCOPE, "").split(",")) != 5:
+        raise ValueError("existing private A/B test cohort required")
     os.environ["BILLIONMAIL_OKWHIP_OUTREACH_KEY"] = outreach_key(directory, ai_token, ai_master)
     os.environ["BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE"] = str(directory / "outreach-broker-token")
 
@@ -119,7 +176,7 @@ def main():
         target.mkdir(parents=True, exist_ok=True)
         target.chmod(0o700)
     os.chdir("/opt/billionmail/core")
-    os.execv("/opt/billionmail/core/billionmail", ["/opt/billionmail/core/billionmail"])
+    os.execv(str(CORE_BINARY), [str(CORE_BINARY)])
 
 
 if __name__ == "__main__":

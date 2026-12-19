@@ -47,7 +47,7 @@ export async function componentAt(
 	const exports = {}
 	vm.runInNewContext(js, {
 		exports,
-		require: id => (id === 'vue' ? vue : imports[id]),
+		require: id => (id === 'vue' ? (imports.vue ?? vue) : imports[id]),
 		...vue,
 		onMounted() {},
 		onUnmounted() {},

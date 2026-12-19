@@ -15,6 +15,7 @@ import rules
 REPO = Path(__file__).resolve().parents[2]
 ALI = "BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED"
 BROKER = "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED"
+AMANDA = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
 PINS = {"ALIMAIL_SMTP_IPV4": "8.8.8.8,8.8.4.4", "ALIMAIL_IMAP_IPV4": "9.9.9.9"}
 ON = {**VALUES, ALI: "true", BROKER: "true", **PINS}
 PAIRS = [(465, "{ 8.8.8.8, 8.8.4.4 }"), (993, "{ 9.9.9.9 }")]
@@ -56,6 +57,8 @@ class AliMailEgressTests(unittest.TestCase):
     def test_pinned_addresses_do_not_cross_ports_or_bridges(self):
         guard = render(ON)
         parts = host_rules.parts(host_rules.configuration(ON, BINDING))
+        self.assertEqual(guard, render({**ON, AMANDA: "true"}))
+        self.assertEqual(parts, host_rules.parts(host_rules.configuration({**ON, AMANDA: "true"}, BINDING)))
         forward = parts["forward"]
         self.assertIn("broker_alimail", parts["counters"])
         self.assertEqual(guard.count("counter name alimail_"), 4)
@@ -88,7 +91,7 @@ class AliMailEgressTests(unittest.TestCase):
             result = subprocess.run(["nft", "-c", "-f", "-"], input=text, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_production_entry_only_registers_auth_and_imap(self):
+    def test_production_entry_only_registers_submission_by_explicit_opt_in(self):
         # Never listen or touch any real state, credentials or namespaces.
         with patch.object(sys, "path", sys.path.copy()), patch.dict(sys.modules):
             sys.path.insert(0, str(REPO / "deploy/local-ai/broker"))
@@ -100,18 +103,36 @@ class AliMailEgressTests(unittest.TestCase):
             env = {**ON, "BILLIONMAIL_AI_BROKER_CORE_IPS": ON["CORE_IPV4"] + "," + ON["CORE_IPV6"],
                    "BILLIONMAIL_AI_PROVIDER_CATALOG": "fixture", "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "main",
                    "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE": "separate"}
-            for ali, broker in (("false", "false"), ("false", "true"), ("true", "false"), ("true", "true")):
+            for extra in ({ALI: "false", BROKER: "false"}, {ALI: "false"}, {BROKER: "false"}, {},
+                          {AMANDA: "false"}, {AMANDA: "true"}, {AMANDA: "1"},
+                          {AMANDA: "true", ALI: "false"}, {AMANDA: "true", BROKER: "false"},
+                          {AMANDA: "true", "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED": "true"}):
                 api = SimpleNamespace(serve_forever=Mock())
-                with patch.dict(os.environ, {**env, ALI: ali, BROKER: broker}, clear=True), \
+                enabled = extra.get(ALI, "true") == "true" and extra.get(BROKER, "true") == "true"
+                submit = extra.get(AMANDA) == "true"
+                with self.subTest(extra=extra), patch.dict(os.environ, {**env, **extra}, clear=True), \
                         patch.object(server, "BrokerServer") as make_server, \
                         patch.object(Path, "read_text", return_value="{}"), \
                         patch.object(server, "secret", side_effect={"main": "a" * 64, "separate": "b" * 64}.get):
                     make_server.return_value.__enter__.return_value = api
+                    if ((submit and not enabled) or extra.get(AMANDA) == "1" or
+                            "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED" in extra):
+                        with self.assertRaises(ValueError):
+                            main()
+                        api.serve_forever.assert_not_called()
+                        continue
                     main()
                     check.assert_called_with("broker")
                     api.serve_forever.assert_called_once_with()
-                    if (ali, broker) == ("true", "true"):
-                        self.assertEqual(set(api.workspace.routes), {"/v1/alimail-smtp", "/v1/alimail-imap"})
+                    if enabled:
+                        expected = {"/v1/alimail-smtp", "/v1/alimail-imap"}
+                        if submit:
+                            expected.add("/v1/alimail-submit")
+                            route = api.workspace.routes["/v1/alimail-submit"]
+                            self.assertEqual((route.upgrade, route.host, route.port),
+                                             ("okwhip-alimail-submit-v1", "smtp.qiye.aliyun.com", 465))
+                            self.assertIs(api.workspace.pins[route], api.workspace.pins[api.workspace.routes["/v1/alimail-smtp"]])
+                        self.assertEqual(set(api.workspace.routes), expected)
                         self.assertEqual({route.port: set(pins) for route, pins in api.workspace.pins.items()},
                                          {465: {"8.8.8.8", "8.8.4.4"}, 993: {"9.9.9.9"}})
                     else:

@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+func TestAmandaRequestBoundary(t *testing.T) {
+	const valid = `{"review_id":1,"recipients":["user@example.invalid"],"subject":"quote","body":"details","requested":true,"confirmed":true,"index":0,"fingerprint":"proof"}`
+	var in amandaConfirmRequest
+	if decodeHealth([]byte(valid), &in) != nil || in.Index == nil || *in.Index != 0 || !in.Confirmed || !in.Requested {
+		t.Fatal("invalid dispatch contract")
+	}
+	for _, extra := range []string{`"actor":1`, `"Requested":true`, `"index":1`, `"provider":"resend"`, `"reply_to":"other@example.invalid"`, `"footer":"other"`, `"sender":"other"`} {
+		if decodeHealth([]byte(valid[:len(valid)-1]+","+extra+"}"), &amandaConfirmRequest{}) == nil {
+			t.Fatal("unsafe dispatch field accepted")
+		}
+	}
+	if decodeHealth([]byte(valid), &outreach.AmandaDraft{}) == nil {
+		t.Fatal("preview accepted a confirmation")
+	}
+}
+
 func TestAdminOnlyHealthRequests(t *testing.T) {
 	for _, raw := range []string{`{"admin":true}`, `{"email":"one","email":"two"}`, `{"Password":"wrong"}`, `null`} {
 		if decodeHealth([]byte(raw), &mailboxRequest{}) == nil {

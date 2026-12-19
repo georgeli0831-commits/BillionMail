@@ -175,6 +175,7 @@ services:
     security_opt: [no-new-privileges:true]
     environment:
       <<: *alimail
+      BILLIONMAIL_OKWHIP_AMANDA_ENABLED: "${BILLIONMAIL_OKWHIP_AMANDA_ENABLED:-false}"
       BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE: "${OUTREACH_BROKER_TOKEN_FILE:-}"
       PYTHONDONTWRITEBYTECODE: "1"
       BILLIONMAIL_AI_BROKER_TOKEN_FILE: /run/secrets/ai-broker-token

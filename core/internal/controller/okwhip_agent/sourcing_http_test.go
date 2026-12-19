@@ -132,7 +132,7 @@ func u3Request(t *testing.T, f *ownerFixture, action, role, body string) (int, s
 
 func TestMailHealthHTTPDeniesReadonlyAndRawMCP(t *testing.T) {
 	f := newSourcingOwnerFixture(t)
-	for _, action := range []string{"health_status", "health_mailbox", "health_check", "health_sync", "health_event", "health_resume", "outreach_preview", "outreach_dispatch"} {
+	for _, action := range []string{"health_status", "health_mailbox", "health_check", "health_sync", "health_event", "health_resume", "outreach_preview", "outreach_dispatch", "amanda_status", "amanda_preview", "amanda_dispatch"} {
 		path := "batches/mail_" + action
 		for role, want := range map[string]int{"readonly": http.StatusForbidden, "raw-mcp": http.StatusUnauthorized} {
 			if status, _ := u3Request(t, f, path, role, `{}`); status != want {

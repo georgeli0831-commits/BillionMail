@@ -44,7 +44,7 @@ lean HOST_ONLY 宿主规则把 forward 整个丢弃，output 只允许 SSH 回�
 - `ALIMAIL_SMTP_IPV4` 对应 `smtp.qiye.aliyun.com`。只接受 1 至 16 个以逗号分隔的准确公网 IPv4 地址。
 - `ALIMAIL_IMAP_IPV4` 对应 `imap.qiye.aliyun.com`，格式同上。两份名单分别校验，不能互相代替。
 
-代理仅在实时解析结果与对应清单有交集时连接，地址变动时先重新核对。生产入口仅允许专用密钥签名的认证和同步路径，不注册 Gmail 或邮件投递路径。代理不解密流量，应用层在验证证书后限制允许的协议命令。
+代理仅在实时解析结果与对应清单有交集时连接，地址变动时先重新核对。生产入口默认仅允许专用密钥签名的认证和同步路径。另行批准的 [Amanda 直发](../../../docs/okwhip/AMANDA-DEPLOY.md)可增加独立签名的阿里投递路径，复用原 SMTP 清单。始终不注册 Gmail。代理不解密流量，应用层在验证证书后限制允许的协议命令。
 
 宿主 `parts(config)` 输出的 `broker_alimail` 计数器及两组精确规则必须一起集成。规则位于全局 SMTP 丢弃之前。ICMP 和 PMTU 沿用 `flows()` 对同一 IPv4 元组的校验。撤销时将两个开关都关闭，清空两个地址清单，并同步恢复宿主及代理两层策略。可在离线测试环境执行 `qa/production-profile/test_alimail_egress.py` 验证开关、地址和端口隔离及 nft 语法。
 
