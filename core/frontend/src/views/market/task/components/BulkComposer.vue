@@ -3,6 +3,15 @@
 		<p v-if="amanda" class="text-secondary mb-12px">
 			你选择收件人并审核整批邮件。系统排除已退订、禁止联系、已发送或结果不明的邮箱。最后由你确认发送。
 		</p>
+		<n-flex v-if="amanda" class="mb-12px" align="center">
+			<group-manager
+				:recipients="selectedContacts"
+				:disabled="locked || queuedSheet || !!inactive"
+				allow-pick
+				@pick="pickGroup"
+				@changed="groupsChanged" />
+			<span class="text-secondary">把勾选的客户加入分组，或从已有分组选择收件人。</span>
+		</n-flex>
 		<n-radio-group
 			v-model:value="source"
 			:disabled="locked || queuedSheet"
@@ -10,10 +19,32 @@
 			<n-space>
 				<n-radio value="sheet">从表格选择</n-radio>
 				<n-radio v-if="!amanda" value="customer">从客户开发选择</n-radio>
+				<n-radio v-if="amanda && (source === 'group' || groupAddresses.length)" value="group"
+					>分组所选（{{ groupAddresses.length }}）</n-radio
+				>
 				<n-radio value="manual">手动输入邮箱</n-radio>
 				<n-radio value="saved">已提交名单</n-radio>
 			</n-space>
 		</n-radio-group>
+		<div v-if="amanda && source === 'group'" class="mt-12px">
+			<n-flex align="center">
+				<strong>本次已选 {{ groupAddresses.length }} 个邮箱</strong>
+				<n-button size="small" :disabled="locked || !groupAddresses.length" @click="clearGroup"
+					>清空本次选择</n-button
+				>
+			</n-flex>
+			<p v-if="!groupAddresses.length" class="text-secondary">
+				本次名单已清空。请打开「客户分组」重新选择。
+			</p>
+			<p v-else class="text-secondary">移除只影响本次名单。要重新选人，请打开「客户分组」。</p>
+			<ul class="selected-customers" aria-label="本次分组收件人">
+				<li v-for="address in groupAddresses" :key="address">
+					<n-tag closable :disabled="locked" :title="address" @close="dropAddress(address)">
+						{{ address }}
+					</n-tag>
+				</li>
+			</ul>
+		</div>
 		<sheet-recipients
 			v-show="source === 'sheet'"
 			:amanda="amanda"
@@ -23,8 +54,8 @@
 			@busy="sheetBusy = $event"
 			@change="sheetChanged" />
 		<p v-if="source === 'saved'" class="mt-12px">
-			可重开你最近提交的 30 份表格或手动输入名单。<template v-if="amanda"
-				>超过 50 人的表格会分组保存，重新打开时每次查看一组。</template
+			可重开你最近提交的 30 份名单。<template v-if="amanda"
+				>超过 50 人的名单会分段保存，重新打开时每次查看一组。</template
 			><template v-else>客户批次的名单请在原批次中查看。</template>
 		</p>
 		<p v-if="source === 'sheet' && reviewed.length" class="text-secondary mt-12px">
@@ -65,10 +96,9 @@
 			:batch-id="source === 'customer' ? (selection?.batchId ?? 0) : 0"
 			:company-ids="source === 'customer' ? (selection?.companyIds ?? emptyIds) : emptyIds"
 			:companies="selection?.companies ?? emptyCompanies"
-			:manual-recipients="
-				source === 'manual' ? addresses : source === 'sheet' ? sheetAddresses : undefined
-			"
-			:from-sheet="source === 'sheet'"
+			:manual-recipients="reviewInput"
+			:from-sheet="source === 'sheet' || source === 'group'"
+			:from-group="source === 'group'"
 			:saved-direct="source === 'saved'"
 			:disabled="
 				sheetBusy || campaignBusy || campaignLocked || (source !== 'saved' && !!review?.campaign)
@@ -109,6 +139,9 @@
 import { computed, ref, watch } from 'vue'
 import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk-mail-preview'
 import type { BatchCompany } from '@/types/customer-batches'
+import GroupManager from '@/views/mail-groups/GroupManager.vue'
+import { uniqueAddresses } from '@/views/mail-groups/groups'
+import { recipientAddress } from '../sheet-recipients'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
 import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
 import AmandaCompose from './AmandaCompose.vue'
@@ -124,7 +157,15 @@ type CustomerSelection = {
 }
 const props = defineProps<{ amanda?: boolean; inactive?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-const source = ref<'customer' | 'manual' | 'sheet' | 'saved'>('sheet')
+const source = ref<'customer' | 'manual' | 'sheet' | 'saved' | 'group'>('sheet')
+const groupAddresses = ref<string[]>([])
+const pickedGroup = ref(0)
+const reviewInput = computed(() => {
+	if (source.value === 'manual') return addresses.value
+	if (source.value === 'group') return groupAddresses.value.join('\n')
+	if (source.value === 'sheet') return sheetAddresses.value
+	return undefined
+})
 const sheetAddresses = ref('')
 const sheetBusy = ref(false)
 const reviewed = ref<string[]>([])
@@ -155,10 +196,57 @@ const selectedCustomers = computed(() => {
 })
 const readyReview = computed(() => (eligibleRecipients.value.length ? review.value : null))
 
+const selectedContacts = computed(() => {
+	if (!props.amanda) return []
+	if (source.value === 'group') return groupAddresses.value
+	if (source.value === 'saved')
+		return (review.value?.snapshot.rows ?? []).map(row => row.delivery_address ?? row.email)
+	if (source.value === 'sheet') return sheetAddresses.value ? sheetAddresses.value.split('\n') : []
+	if (source.value === 'manual')
+		return addresses.value
+			.split(/[\r\n,;，；]+/)
+			.map(item => item.trim())
+			.filter(Boolean)
+			.map(recipientAddress)
+	return []
+})
+
+function pickGroup(input: string[], groupId: number) {
+	if (!Number.isSafeInteger(groupId) || groupId <= 0) return
+	if (!props.amanda || props.inactive || locked.value || queuedSheet.value) return
+	const selected = uniqueAddresses(input)
+	if (!selected?.length || selected.length !== input.length) return
+	pickedGroup.value = groupId
+	if (source.value === 'group' && selected.join('\n') === reviewInput.value) return
+	review.value = null
+	groupAddresses.value = selected
+	source.value = 'group'
+}
+
+function clearGroup() {
+	if (locked.value) return
+	if (source.value === 'group') review.value = null
+	groupAddresses.value = []
+}
+
+function dropAddress(address: string) {
+	if (locked.value || source.value !== 'group' || !groupAddresses.value.includes(address)) return
+	review.value = null
+	groupAddresses.value = groupAddresses.value.filter(item => item !== address)
+	if (!groupAddresses.value.length) clearGroup()
+}
+
+function groupsChanged(removedFrom: number) {
+	// Never silently substitute rows from another source after a removal.
+	if (removedFrom && pickedGroup.value === removedFrom) clearGroup()
+}
+
 watch(locked, value => emit('busy', value), { flush: 'sync' })
 watch(
 	() => props.amanda,
 	() => {
+		if (source.value === 'group') source.value = 'sheet'
+		groupAddresses.value = []
 		review.value = null
 	},
 	{ flush: 'sync' }

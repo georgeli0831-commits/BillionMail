@@ -154,6 +154,7 @@ const props = defineProps<{
 	manualRecipients?: string
 	separateCampaign?: boolean
 	fromSheet?: boolean
+	fromGroup?: boolean
 	savedDirect?: boolean
 	amanda?: boolean
 }>()
@@ -258,9 +259,13 @@ const columns: DataTableColumns<PreviewTableRow> = [
 		minWidth: props.fromSheet || props.savedDirect ? 100 : 160,
 		render: row =>
 			props.fromSheet
-				? '表格选择'
+				? props.fromGroup
+					? '客户分组'
+					: '表格选择'
 				: props.savedDirect
-					? '表格或手动'
+					? props.amanda
+						? '已存名单'
+						: '表格或手动'
 					: isManual.value
 						? '手动录入'
 						: row.company_ids.map(id => companyNames.value.get(id) || `公司 #${id}`).join('、'),

@@ -83,6 +83,7 @@ export async function requestHealth(
 		| 'outreach_preview'
 		| 'outreach_dispatch'
 		| 'amanda_status'
+		| 'amanda_groups'
 		| 'amanda_limit'
 		| 'amanda_preview'
 		| 'amanda_threads'

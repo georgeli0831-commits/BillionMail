@@ -11,6 +11,10 @@
 				<span v-if="list"
 					>今日剩余 <strong>{{ list.remaining }}</strong> / {{ list.daily_limit }} 封</span
 				>
+				<GroupManager
+					:recipients="groupRecipients"
+					:disabled="locked && stage !== 'updatingGroups'"
+					@changed="refreshGroups()" />
 				<n-button :loading="stage === 'loading'" :disabled="locked" @click="load(false)"
 					>刷新记录</n-button
 				>
@@ -28,11 +32,23 @@
 			已发邮件编号匹配的客户回复。
 		</p>
 		<p v-if="notice" role="status" class="notice">{{ notice }}</p>
+		<p v-if="groupProblem" role="alert">{{ groupProblem }}</p>
 		<n-alert v-if="problem" type="warning" role="alert" class="mb-12px">{{ problem }}</n-alert>
 		<div v-if="list?.threads.length" class="reply-grid">
 			<aside class="panel" aria-label="客户会话">
 				<div class="search">
 					<h2>客户会话 · {{ filtered.length }}</h2>
+					<select
+						class="group-filter"
+						aria-label="按客户分组筛选会话"
+						:value="groupId"
+						:disabled="locked"
+						@change="refreshGroups(Number(($event.target as HTMLSelectElement).value))">
+						<option :value="0">全部客户分组</option>
+						<option v-for="group in groups" :key="group.id" :value="group.id">
+							{{ group.name }}（{{ group.count }} 人）
+						</option>
+					</select>
 					<n-input
 						v-model:value="search"
 						:disabled="locked"
@@ -58,7 +74,9 @@
 						</button>
 					</li>
 				</ul>
-				<p v-if="!filtered.length" class="empty">未找到匹配的客户或主题。</p>
+				<p v-if="!filtered.length && !busy && !groupProblem" class="empty">
+					{{ groupId ? '最近 100 个会话中没有符合筛选条件的客户。' : '未找到匹配的客户或主题。' }}
+				</p>
 			</aside>
 			<section v-if="active" class="panel thread" aria-label="邮件往来">
 				<div class="thread-head">
@@ -144,6 +162,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useGlobalStore, useUserStore } from '@/store'
+import GroupManager from '@/views/mail-groups/GroupManager.vue'
+import { readGroups, type GroupInfo } from '@/views/mail-groups/groups'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import { displayName, dispositions, mailbox, matchesReceipt } from '../market/task/amanda'
 import { readThreads, replyHold, validPreview, type ThreadList, type ReplyPreview } from './thread'
@@ -151,10 +171,16 @@ import { readThreads, replyHold, validPreview, type ThreadList, type ReplyPrevie
 const user = useUserStore()
 const layout = useGlobalStore()
 const list = shallowRef<ThreadList>()
-const stage = ref<'idle' | 'loading' | 'syncing' | 'preview' | 'sending'>('idle')
+const stage = ref<
+	'idle' | 'loading' | 'syncing' | 'groups' | 'updatingGroups' | 'preview' | 'sending'
+>('idle')
 const busy = computed(() => stage.value !== 'idle')
 const locked = computed(() => busy.value || !!prepared.value)
 const search = ref('')
+const groups = shallowRef<GroupInfo[]>([])
+const groupId = ref(0)
+const members = shallowRef(new Set<string>())
+const groupProblem = ref('')
 const selectedId = ref('')
 const prepared = shallowRef<ReplyPreview>()
 const notice = ref('')
@@ -166,10 +192,14 @@ const filtered = computed(() => {
 	const query = search.value.trim().toLowerCase()
 	return (list.value?.threads ?? []).filter(
 		t =>
-			!query || t.recipient.toLowerCase().includes(query) || t.subject.toLowerCase().includes(query)
+			(!groupId.value || members.value.has(t.recipient.toLowerCase())) &&
+			(!query ||
+				t.recipient.toLowerCase().includes(query) ||
+				t.subject.toLowerCase().includes(query))
 	)
 })
 const active = computed(() => filtered.value.find(t => t.id === selectedId.value))
+const groupRecipients = computed(() => (active.value ? [active.value.recipient] : []))
 const draft = computed({
 	get: () => drafts.value.get(selectedId.value) || '',
 	set: (value: string) => {
@@ -212,7 +242,7 @@ watch(active, async () => {
 })
 let revision = 0
 let controller: AbortController | undefined
-type Action = 'amanda_threads' | 'amanda_reply_preview' | 'amanda_reply_dispatch'
+type Action = 'amanda_threads' | 'amanda_groups' | 'amanda_reply_preview' | 'amanda_reply_dispatch'
 async function request(action: Action, input: object) {
 	if (!user.isLogin || !user.login.token) throw new NoAccess()
 	const task = new AbortController()
@@ -232,6 +262,53 @@ function failure(error: unknown, fallback: string) {
 	if (error instanceof ReviewRefused && error.message) return error.message
 	return fallback
 }
+async function readFilter(version: number, reloadList: boolean) {
+	groupProblem.value = ''
+	try {
+		if (reloadList) {
+			const data = readGroups(await request('amanda_groups', { action: 'list' }))
+			if (version !== revision) return
+			if (data.group_id !== 0) throw new Error('Unexpected group')
+			groups.value = data.groups
+			if (groupId.value && !groups.value.some(g => g.id === groupId.value)) {
+				groupId.value = 0
+				groupProblem.value = '该分组已删除，已恢复显示全部客户。'
+			}
+		}
+		const id = groupId.value
+		if (!id) {
+			members.value = new Set()
+			return
+		}
+		const data = readGroups(await request('amanda_groups', { action: 'members', group_id: id }))
+		if (version !== revision) return
+		if (data.group_id !== id) throw new Error('Unexpected group')
+		groups.value = data.groups
+		members.value = new Set(data.recipients.map(address => address.toLowerCase()))
+	} catch (error) {
+		if (version !== revision) return
+		members.value = new Set()
+		groupProblem.value = failure(error, '无法读取客户分组，请刷新记录后重试。')
+	}
+}
+async function refreshGroups(id?: number) {
+	// Keep the manager open after edits. A second edit supersedes only the
+	// previous read of the filter, never another request or a reply preview.
+	if (id === undefined && stage.value === 'updatingGroups') controller?.abort()
+	else if (locked.value || (id !== undefined && id !== 0 && !groups.value.some(g => g.id === id)))
+		return
+	const version = ++revision
+	stage.value = id === undefined ? 'updatingGroups' : 'groups'
+	if (id !== undefined) {
+		groupId.value = id
+		members.value = new Set()
+	}
+	try {
+		await readFilter(version, id === undefined)
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
 async function load(sync: boolean, afterSend = false) {
 	if (locked.value) return
 	const version = ++revision
@@ -240,6 +317,8 @@ async function load(sync: boolean, afterSend = false) {
 	if (!afterSend) notice.value = ''
 	try {
 		const next = readThreads(await request('amanda_threads', { sync }))
+		if (version !== revision) return
+		if (next.threads.length) await readFilter(version, true)
 		if (version !== revision) return
 		list.value = next
 		if (!next.threads.some(t => t.id === selectedId.value))
@@ -328,6 +407,10 @@ function clearSession() {
 	notice.value = ''
 	problem.value = ''
 	search.value = ''
+	groups.value = []
+	groupId.value = 0
+	members.value = new Set()
+	groupProblem.value = ''
 	drafts.value.clear()
 	unresolved.value.clear()
 }
@@ -421,6 +504,18 @@ small,
 }
 .search h2 {
 	margin-bottom: 10px;
+}
+.group-filter {
+	width: 100%;
+	min-width: 0;
+	height: 34px;
+	padding: 0 8px;
+	margin-bottom: 10px;
+	color: inherit;
+	background: var(--color-bg-1);
+	border: 1px solid var(--color-border-1);
+	border-radius: 4px;
+	text-overflow: ellipsis;
 }
 .thread-list,
 .history {

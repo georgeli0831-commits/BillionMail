@@ -29,6 +29,8 @@ def exercise(browser, root, width, screenshots):
                  block_reason='此联系地址已退订。', subject='Re: Address update',
                  messages=[dict(id='3', at=now-30, direction='in', state='received', body='Unsubscribe')])
     sent = []
+    members = []
+    changes = []
 
     def route(req):
         url = urlsplit(req.request.url)
@@ -51,6 +53,28 @@ def exercise(browser, root, width, screenshots):
             assert headers.get('x-okwhip-login') == '1'
             action = path[len(BASE):]
             inp = req.request.post_data_json
+            if action == 'groups':
+                operation = inp['action']
+                if operation == 'list':
+                    assert inp == {'action': 'list'}
+                elif operation == 'create':
+                    assert inp == dict(action='create', name='展会客户', confirmed=True)
+                    assert not changes
+                    changes.append(operation)
+                elif operation == 'members':
+                    assert inp == {'action': 'members', 'group_id': 17}
+                else:
+                    assert operation in ('add', 'remove')
+                    assert inp == dict(action=operation, recipients=[recipient], group_id=17,
+                                       confirmed=True, version=len(changes))
+                    if operation == 'add':
+                        members.append(recipient)
+                    else:
+                        members.remove(recipient)
+                    changes.append(operation)
+                group = dict(id=17, name='展会客户', count=len(members), version=len(changes))
+                return ok(dict(groups=[group] if changes else [], group_id=0 if operation == 'list' else 17,
+                               recipients=members if operation != 'list' else []))
             calls.append((action, inp))
             if action == 'threads':
                 assert set(inp) == {'sync'}
@@ -87,6 +111,41 @@ def exercise(browser, root, width, screenshots):
     assert menu.index('/mail-replies') == menu.index('/market') + 1, menu
     assert page.locator('.history img, .history a, .history script').count() == 0
     assert '<img' in page.locator('.history').inner_text()
+
+    group_filter = page.get_by_label('按客户分组筛选会话')
+    group_button = page.get_by_role('button', name='客户分组', exact=True)
+    draft = page.locator('.compose textarea')
+    draft.fill('Preserve this draft.')
+    for index, label in enumerate(['加入', '移出']):
+        group_button.click()
+        modal = page.locator('.group-manager')
+        if not index:
+            modal.get_by_label('新分组名称').fill('展会客户')
+            modal.get_by_text('添加分组', exact=True).click()
+            modal.get_by_text('确认添加分组', exact=True).click()
+            modal.get_by_text('分组已更新。', exact=True).wait_for()
+            assert changes == ['create'] and members == []
+        else:
+            modal.locator('.groups button').first.click()
+        modal.get_by_text(label + '当前勾选（1）', exact=True).click()
+        modal.locator('.confirm-group').get_by_text(recipient, exact=True).wait_for()
+        assert len(changes) == index + 1 and not sent
+        assert modal.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'), (width, 'group overflow')
+        modal.get_by_text('确认' + label + '分组', exact=True).click()
+        modal.get_by_text('分组已更新。', exact=True).wait_for()
+        modal.get_by_text('关闭', exact=True).click()
+        modal.wait_for(state='hidden')
+        if not index:
+            group_filter.select_option('17')
+            page.get_by_text('客户会话 · 1', exact=True).wait_for()
+        else:
+            page.get_by_text('客户会话 · 0', exact=True).wait_for()
+            assert page.locator('.thread').count() == 0
+            group_filter.select_option('0')
+            page.get_by_text('客户会话 · 2', exact=True).wait_for()
+            assert draft.input_value() == 'Preserve this draft.'
+    assert changes == ['create', 'add', 'remove']
+    assert calls == [('threads', {'sync': False})]
     page.get_by_text('同步 Amanda 来信', exact=True).click()
     page.get_by_text('已检查 7 封来信', exact=False).wait_for()
     page.get_by_text(other['recipient'], exact=True).click()
@@ -97,6 +156,7 @@ def exercise(browser, root, width, screenshots):
         page.get_by_text('预览回复', exact=True).click()
         confirm = page.get_by_text('确认发送 1 封回复', exact=True)
         confirm.wait_for()
+        assert group_button.is_disabled() and group_filter.is_disabled()
         assert len(sent) == i
         if i == 1:
             assert 'Here is our catalog.' in page.locator('.history').inner_text()
@@ -112,7 +172,7 @@ def exercise(browser, root, width, screenshots):
         {'sync': False}, {'sync': True}, {'sync': False}, {'sync': False}]
     assert not violations, violations
     context.close()
-    print(width, 'passed, 2 simulated manual replies and 0 outgoing network requests')
+    print(width, 'passed, group creation, addition, filter, removal, 2 simulated replies and 0 outgoing requests')
 
 
 if __name__ == '__main__':

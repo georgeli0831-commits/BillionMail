@@ -80,6 +80,7 @@ func safe(err error) error {
 		return outreachpolicy.ErrSuppressed
 	}
 	for _, allowed := range []error{
+		ErrGroupInput, ErrGroupName, ErrGroupChanged, ErrGroupCapacity,
 		ErrSelection, ErrRequest, ErrUnavailable, ErrPermission, ErrPreview, ErrPaused, ErrQuota, ErrTiming, ErrStopped, ErrCompany,
 		outreachpolicy.ErrBusiness, outreachpolicy.ErrCategory, outreachpolicy.ErrEvidence, outreachpolicy.ErrDomain, outreachpolicy.ErrSuppressed,
 		outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage,

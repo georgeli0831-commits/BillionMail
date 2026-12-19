@@ -78,6 +78,7 @@ test('mail health uses authenticated same-origin POST without logging or followi
 		'outreach_preview',
 		'outreach_dispatch',
 		'amanda_status',
+		'amanda_groups',
 		'amanda_limit',
 		'amanda_preview',
 		'amanda_dispatch',

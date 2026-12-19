@@ -2,6 +2,9 @@ package v1
 
 import "github.com/gogf/gf/v2/frame/g"
 
+type MailAmandaGroupsReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_groups" method:"post" tags:"邮件营销" summary:"负责人管理客户分组及成员"`
+}
 type MailAmandaThreadsReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_threads" method:"post" tags:"邮件回复" summary:"负责人查看会话或手动同步匹配来信"`
 }

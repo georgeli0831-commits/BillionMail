@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as vue from 'vue'
+import * as groups from '../src/views/mail-groups/groups.ts'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 
 const health = await moduleAt('overview/mail-health.ts', {})
@@ -35,9 +36,17 @@ function prepared(input) {
 		fingerprint: expires_at + '.' + 'a'.repeat(64),
 	}
 }
-async function fixture({ list, preview, dispatch } = {}) {
+function groupResult(input, recipients = [thread.recipient]) {
+	return {
+		groups: [{ id: 17, name: '展会', count: recipients.length, version: 1 }],
+		group_id: input.group_id ?? 0,
+		recipients: input.group_id ? recipients : [],
+	}
+}
+async function fixture({ list, preview, dispatch, group = groupResult } = {}) {
 	const user = vue.reactive({ isLogin: true, login: { token: 'fixture' } })
 	const calls = []
+	const groupCalls = []
 	let unmount, leave
 	const page = await componentAt(
 		'mail-replies/index.vue',
@@ -57,12 +66,18 @@ async function fixture({ list, preview, dispatch } = {}) {
 			},
 			'@/store': { useUserStore: () => user, useGlobalStore: () => ({ isCollapse: false }) },
 			'../market/task/amanda': amanda,
+			'@/views/mail-groups/GroupManager.vue': {},
+			'@/views/mail-groups/groups': groups,
 			'./thread': model,
 			'@/views/overview/mail-health': {
 				...health,
 				requestHealth: async (action, input, token, signal) => {
 					assert.equal(token, 'fixture')
 					assert.equal(signal.aborted, false)
+					if (action === 'amanda_groups') {
+						groupCalls.push(JSON.parse(JSON.stringify(input)))
+						return group(input)
+					}
 					calls.push([action, JSON.parse(JSON.stringify(input))])
 					if (action === 'amanda_threads') return list ? list(input) : settings
 					if (action === 'amanda_reply_preview') return preview ? preview(input) : prepared(input)
@@ -74,8 +89,98 @@ async function fixture({ list, preview, dispatch } = {}) {
 		{ window: { setTimeout, clearTimeout }, TextEncoder, AbortController }
 	)
 	await page.load(false)
-	return { calls, page, user, unmount, leave }
+	return { calls, groupCalls, page, user, unmount, leave }
 }
+
+test('group filter and search intersect without switching drafts, syncing or sending', async () => {
+	let addresses = ['FIRST@example.invalid']
+	const { page, groupCalls, calls } = await fixture({
+		group: input => groupResult(input, addresses),
+	})
+	assert.deepEqual(groupCalls, [{ action: 'list' }])
+	page.draft.value = 'draft for first'
+	await page.refreshGroups(17)
+	assert.equal(page.filtered.value.length, 1)
+	assert.equal(page.groupRecipients.value.join(), thread.recipient)
+	page.search.value = 'other'
+	assert.equal(page.filtered.value.length, 0)
+	assert.equal(page.groupRecipients.value.length, 0)
+	page.search.value = ''
+	addresses = [other.recipient]
+	await page.refreshGroups()
+	assert.deepEqual(groupCalls.slice(-2), [{ action: 'list' }, { action: 'members', group_id: 17 }])
+	assert.equal(page.filtered.value[0].id, other.id)
+	assert.equal(page.groupRecipients.value.length, 0)
+	assert.equal(page.canPreview.value, false)
+	page.choose(other.id)
+	assert.equal(page.draft.value, '')
+	await page.refreshGroups(0)
+	assert.equal(page.filtered.value.length, 2)
+	page.choose(thread.id)
+	assert.equal(page.draft.value, 'draft for first')
+	assert.deepEqual(calls, [['amanda_threads', { sync: false }]])
+	await page.preview()
+	await page.refreshGroups(17)
+	assert.equal(page.groupId.value, 0)
+	assert.equal(page.prepared.value.recipient, thread.recipient)
+})
+
+test('a missing or mismatched group never leaks another group, stale responses are discarded', async () => {
+	const pending = Promise.withResolvers()
+	let mode = 'wrong'
+	const { page, user } = await fixture({
+		group: input => {
+			if (mode === 'deleted') return { groups: [], group_id: 0, recipients: [] }
+			if (input.group_id && mode === 'wrong') return groupResult({})
+			if (input.group_id && mode === 'pending') return pending.promise
+			return groupResult(input)
+		},
+	})
+	await page.refreshGroups(17)
+	assert.match(page.groupProblem.value, /无法读取客户分组/)
+	assert.equal(page.filtered.value.length, 0)
+	mode = 'deleted'
+	await page.refreshGroups()
+	assert.match(page.groupProblem.value, /分组已删除/)
+	assert.equal(page.groupId.value, 0)
+	mode = 'pending'
+	await page.refreshGroups()
+	const loading = page.refreshGroups(17)
+	user.isLogin = false
+	pending.resolve(groupResult({ group_id: 17 }))
+	await loading
+	assert.equal(page.groups.value.length, 0)
+	assert.equal(page.members.value.size, 0)
+	assert.equal(page.active.value, undefined)
+})
+
+test('rapid group edits refresh the latest membership and never cancel a reply', async () => {
+	const pending = Promise.withResolvers()
+	let delay = false
+	let addresses = [thread.recipient]
+	const { page, calls } = await fixture({
+		group: input => (delay ? pending.promise : groupResult(input, addresses)),
+	})
+	await page.refreshGroups(17)
+	page.draft.value = 'keep draft'
+	delay = true
+	const stale = page.refreshGroups()
+	assert.equal(page.stage.value, 'updatingGroups')
+	assert.equal(page.canPreview.value, false)
+	delay = false
+	addresses = [other.recipient]
+	await page.refreshGroups()
+	pending.resolve(groupResult({}))
+	await stale
+	assert.equal(page.filtered.value[0].recipient, other.recipient)
+	assert.equal(page.active.value, undefined)
+	assert.equal(page.stage.value, 'idle')
+	assert.deepEqual(calls, [['amanda_threads', { sync: false }]])
+	await page.refreshGroups(0)
+	await page.preview()
+	await page.refreshGroups()
+	assert.equal(page.prepared.value.body, 'keep draft')
+})
 
 test('opening or refreshing reads local threads, sync is explicit, drafts never cross recipients or sign-ins', async () => {
 	const { page, user, calls } = await fixture()
