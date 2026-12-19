@@ -1,4 +1,4 @@
-"""One authenticated operation for Gmail submission. No arbitrary proxy targets."""
+"""Authenticated fixed mail routes. The core verifies TLS end to end."""
 import hmac
 import ipaddress
 import os
@@ -7,30 +7,56 @@ import select
 import socket
 import threading
 import time
+from typing import NamedTuple
 
-from policy import resolve_public
+from policy import DENIED_PREFIXES, resolve_public
 
-HOST = 'smtp.gmail.com'
-PORT = 587
-UPGRADE = 'okwhip-smtp-v1'
-HEADERS = {'host': 'okwhip-broker', 'connection': 'Upgrade', 'upgrade': UPGRADE, 'content-length': '0'}
+
+class Route(NamedTuple):
+    path: str
+    upgrade: str
+    host: str
+    port: int
+
+
+GMAIL = Route('/v1/outreach-smtp', 'okwhip-smtp-v1', 'smtp.gmail.com', 587)
+ALI_SMTP = Route('/v1/alimail-smtp', 'okwhip-alimail-smtp-v1', 'smtp.qiye.aliyun.com', 465)
+ALI_IMAP = Route('/v1/alimail-imap', 'okwhip-alimail-imap-v1', 'imap.qiye.aliyun.com', 993)
+ALI_SUBMIT = Route('/v1/alimail-submit', 'okwhip-alimail-submit-v1', ALI_SMTP.host, ALI_SMTP.port)
 SKEW = 15
 MAX_STREAM = 1 << 20
 
 
-def signature(key, direction, proof):
-    data = f'{UPGRADE}\n{HOST}:{PORT}\n{direction}\n{proof}'.encode('ascii')
+def signature(key, direction, proof, route=GMAIL):
+    data = f'{route.upgrade}\n{route.host}:{route.port}\n{direction}\n{proof}'.encode('ascii')
     return hmac.digest(key.encode('ascii'), data, 'sha256').hex()
 
 
-def open_workspace():
+def reviewed_ipv4(name):
+    raw = os.environ.get(name, '')
+    items = raw.split(',')
+    if not raw or len(raw) > 255 or len(items) > 16 or len(items) != len(set(items)):
+        raise ValueError('reviewed AliMail IPv4 list required')
+    for literal in items:
+        ip = ipaddress.IPv4Address(literal)
+        if (str(ip) != literal or not ip.is_global or ip.is_multicast or
+                any(ip in network for network in DENIED_PREFIXES if network.version == 4)):
+            raise ValueError('exact public AliMail IPv4 required')
+    return frozenset(items)
+
+
+def open_workspace(route=GMAIL, reviewed=None):
     # All answers are checked, including any address we don't use. Connect
     # by literal IP without a second resolver lookup or environment proxy.
-    ip = ipaddress.ip_address(resolve_public(HOST)[0])
+    answers = resolve_public(route.host)
+    selected = next((address for address in answers if reviewed is None or address in reviewed), None)
+    if selected is None:
+        raise ValueError('no approved mail address')
+    ip = ipaddress.ip_address(selected)
     upstream = socket.socket(socket.AF_INET if ip.version == 4 else socket.AF_INET6, socket.SOCK_STREAM)
     try:
         upstream.settimeout(3)
-        upstream.connect((str(ip), PORT))
+        upstream.connect((str(ip), route.port))
         return upstream
     except Exception:
         upstream.close()
@@ -38,17 +64,28 @@ def open_workspace():
 
 
 class Workspace:
-    def __init__(self, key):
+    def __init__(self, key, *, alimail=False, verification_only=False):
         if not re.fullmatch('[0-9a-f]{64}', key) or key == '0' * 64:
             raise ValueError('invalid SMTP broker key')
         self.key = key
+        routes = [] if verification_only else [GMAIL]
+        if alimail:
+            routes.extend((ALI_SMTP, ALI_IMAP))
+            if not verification_only:
+                routes.append(ALI_SUBMIT)
+        self.routes = {route.path: route for route in routes}
+        self.pins = None
+        if verification_only:
+            self.pins = {ALI_SMTP: reviewed_ipv4('ALIMAIL_SMTP_IPV4'), ALI_IMAP: reviewed_ipv4('ALIMAIL_IMAP_IPV4')}
         self.lock = threading.Lock()
         self.used = {}
         self.slots = threading.BoundedSemaphore(2)
 
-    def authenticate(self, headers):
+    def authenticate(self, headers, route):
         # Reject duplicate headers, chunked bodies, extra fields and targets.
-        if len(headers) != len(HEADERS) + 1 or any(headers.get(k) != v for k, v in HEADERS.items()):
+        expected = {'host': 'okwhip-broker', 'connection': 'Upgrade',
+                    'upgrade': route.upgrade, 'content-length': '0'}
+        if len(headers) != len(expected) + 1 or any(headers.get(k) != v for k, v in expected.items()):
             return None
         match = re.fullmatch(r'HMAC ([0-9]{10})\.([0-9a-f]{48})\.([0-9a-f]{64})', headers.get('Authorization', ''))
         if not match:
@@ -56,33 +93,34 @@ class Workspace:
         stamp, nonce, supplied = match.groups()
         proof = stamp + '.' + nonce
         now = int(time.time())
-        if abs(now - int(stamp)) > SKEW or not hmac.compare_digest(signature(self.key, 'open', proof), supplied):
+        if abs(now - int(stamp)) > SKEW or not hmac.compare_digest(signature(self.key, 'open', proof, route), supplied):
             return None
         with self.lock:
             self.used = {key: expiry for key, expiry in self.used.items() if expiry >= now}
             if nonce in self.used or len(self.used) >= 256:
                 return None
             self.used[nonce] = int(stamp) + SKEW
-        return signature(self.key, 'ready', proof)
+        return signature(self.key, 'ready', proof, route)
 
     def handle(self, handler):
         handler.close_connection = True
-        if (handler.peer() not in handler.server.core_ips or
-                handler.requestline != 'POST /v1/outreach-smtp HTTP/1.1'):
+        route = self.routes.get(handler.path)
+        if (not route or handler.peer() not in handler.server.core_ips or
+                handler.requestline != f'POST {route.path} HTTP/1.1'):
             return handler.reply(403, 'OPERATION_REFUSED')
-        proof = self.authenticate(handler.headers)
+        proof = self.authenticate(handler.headers, route)
         if not proof:
             return handler.reply(403, 'AUTHENTICATION_REQUIRED')
         if not self.slots.acquire(blocking=False):
             return handler.reply(429, 'LOCAL_CONCURRENCY_LIMIT')
         upgraded = False
         try:
-            with open_workspace() as upstream:
+            with open_workspace(route, self.pins[route] if self.pins is not None else None) as upstream:
                 upgraded = True
                 handler.connection.sendall((
                     'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n'
-                    f'Upgrade: {UPGRADE}\r\nX-OKWhip-Proof: {proof}\r\n\r\n').encode('ascii'))
-                relay(handler.connection, upstream)
+                    f'Upgrade: {route.upgrade}\r\nX-OKWhip-Proof: {proof}\r\n\r\n').encode('ascii'))
+                relay(handler.connection, upstream, starttls=route == GMAIL)
         except (OSError, ValueError):
             if not upgraded:
                 handler.reply(502, 'PROVIDER_UNAVAILABLE')
@@ -90,18 +128,19 @@ class Workspace:
             self.slots.release()
 
 
-def configured(secret, primary_token):
-    if os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED') != 'true':
+def configured(secret, primary_token, *, verification_only=False):
+    alimail = os.environ.get('BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED') == 'true'
+    if os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED') != 'true' or (verification_only and not alimail):
         return None
     key = secret(os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE'))
     if hmac.compare_digest(key, primary_token):
         raise ValueError('dedicated SMTP broker key required')
-    return Workspace(key)
+    return Workspace(key, alimail=alimail, verification_only=verification_only)
 
 
-def relay(core, upstream):
-    # The only cleartext commands allowed are EHLO and STARTTLS. Go verifies
-    # the Gmail certificate and authenticates inside its own TLS session.
+def relay(core, upstream, *, starttls):
+    # Only Gmail needs a plaintext greeting and the EHLO/STARTTLS exchange.
+    # AliMail starts with a TLS ClientHello in both directions of mail flow.
     deadline = time.monotonic() + 45
 
     def receive(peer, size):
@@ -132,15 +171,16 @@ def relay(core, upstream):
                 return
         raise ValueError('SMTP_REPLY_LIMIT')
 
-    reply(b'220')
-    for expected, code in ((b'EHLO okwhiptrade.com\r\n', b'250'), (b'STARTTLS\r\n', b'220')):
-        if line(core) != expected:
-            raise ValueError('SMTP_COMMAND_REFUSED')
-        upstream.sendall(expected)
-        reply(code)
+    if starttls:
+        reply(b'220')
+        for expected, code in ((b'EHLO okwhiptrade.com\r\n', b'250'), (b'STARTTLS\r\n', b'220')):
+            if line(core) != expected:
+                raise ValueError('SMTP_COMMAND_REFUSED')
+            upstream.sendall(expected)
+            reply(code)
 
     # Only a TLS handshake may follow the upgrade. The broker never sees
-    # the app password or plaintext message and never terminates SMTP TLS.
+    # the app password or plaintext message and never terminates mail TLS.
     header = bytearray()
     while len(header) < 5:
         header.extend(receive(core, 5 - len(header)))

@@ -3,7 +3,7 @@
 		<header class="toolbar">
 			<div>
 				<h2>发信监控</h2>
-				<p class="hint">按 UTC 统计。Resend 邮箱共用渠道上限，Workspace 上限含跟进邮件。</p>
+				<p class="hint">按 UTC 统计。Resend 共用渠道上限，商务联系上限包含跟进邮件。</p>
 			</div>
 			<div class="actions">
 				<n-button size="small" :loading="busy" :disabled="!!dialog" @click="refresh">刷新</n-button>
@@ -91,23 +91,51 @@
 			:mask-closable="false"
 			@update:show="close">
 			<template v-if="dialog === 'boxes'">
-				<p>仅登记本人名下的 Workspace 邮箱，最多两个。只联系明确同意接收邮件的企业。</p>
-				<p v-if="!canEdit" role="alert" class="warning">
+				<p>最多登记两个本人管理的企业邮箱。仅联系明确同意接收邮件的企业。</p>
+				<p v-if="!secure || !status.key_ready" role="alert" class="warning">
 					{{
 						!secure
 							? '请通过 HTTPS 访问后台后设置应用密码。'
 							: '尚未配置凭据加密密钥，暂不能保存邮箱。'
 					}}
 				</p>
-				<div v-for="box in status.mailboxes" :key="box.email" class="toolbar account">
-					<div>
-						<strong>{{ box.name }}</strong> · {{ box.active ? '参与排期' : '未参与排期' }}
-						<p>{{ box.email }}</p>
+				<div v-for="box in status.mailboxes" :key="box.email" class="account">
+					<div class="toolbar">
+						<div>
+							<strong>{{ box.name }}</strong> · {{ providerNames[box.provider] }}
+							<p>{{ box.email }}</p>
+							<span class="hint">{{
+								box.provider === 'aliyun' ? '外发已锁定' : box.active ? '参与排期' : '未参与排期'
+							}}</span>
+						</div>
+						<n-button :disabled="!canEdit" @click="openBox(box)">编辑</n-button>
 					</div>
-					<n-button size="small" :disabled="!canEdit" @click="openBox(box)">编辑</n-button>
+					<template v-if="box.provider === 'aliyun'">
+						<div class="actions">
+							<n-button
+								v-for="(caption, action) in mailboxActions"
+								:key="action"
+								:disabled="!canEdit || !status.alimail_enabled"
+								:loading="busy && operation?.email === box.email && operation.action === action"
+								@click="useMailbox(action, box.email)">
+								{{ caption }}
+							</n-button>
+						</div>
+						<p v-if="!status.alimail_enabled" class="warning">服务器尚未启用阿里邮箱连接。</p>
+						<p v-else class="hint">
+							验证时不会发信。同步只查最近 50 封收件的邮件头，不读取正文。请在邮箱中核对退订和投诉。
+						</p>
+						<n-alert
+							v-if="operation?.email === box.email && operation.result"
+							:type="operation.result.ok ? 'success' : 'warning'"
+							role="status">
+							{{ operation.result.message }}
+						</n-alert>
+					</template>
 				</div>
 				<n-button
 					v-if="status.mailboxes.length < 2"
+					class="add-box"
 					type="primary"
 					:disabled="!canEdit"
 					@click="openBox()"
@@ -116,9 +144,20 @@
 			</template>
 			<template v-else-if="dialog === 'mailbox'">
 				<n-form label-placement="top" :disabled="busy" autocomplete="off" @submit.prevent>
-					<n-alert v-if="updatingCredential" type="warning" role="alert"
+					<n-alert v-if="updatingCredential && !isAli" type="warning" role="alert"
 						>SMTP 认证失败。请重新填写应用专用密码并勾选“允许该邮箱参与排期”。</n-alert
 					>
+					<n-form-item label="邮箱服务商">
+						<n-radio-group
+							:value="boxForm.provider"
+							:disabled="!!editing"
+							class="actions"
+							@update:value="selectProvider">
+							<n-radio v-for="(label, provider) in providerNames" :key="provider" :value="provider">
+								{{ label }}
+							</n-radio>
+						</n-radio-group>
+					</n-form-item>
 					<n-form-item label="发件邮箱">
 						<n-input
 							v-model:value="boxForm.email"
@@ -132,7 +171,10 @@
 							:maxlength="80"
 							:input-props="{ autocomplete: 'off', 'aria-label': '真实姓名' }" />
 					</n-form-item>
-					<n-form-item label="Google Workspace 应用专用密码">
+					<p v-if="isAli" class="hint">
+						请在阿里邮箱的账户安全设置中生成第三方客户端安全密码。请勿填写邮箱登录密码。
+					</p>
+					<n-form-item :label="isAli ? '第三方客户端安全密码' : 'Google Workspace 应用专用密码'">
 						<n-input
 							v-model:value="boxForm.password"
 							type="password"
@@ -142,7 +184,7 @@
 							:input-props="{
 								autocomplete: 'new-password',
 								spellcheck: false,
-								'aria-label': '应用专用密码',
+								'aria-label': isAli ? '第三方客户端安全密码' : '应用专用密码',
 							}" />
 					</n-form-item>
 					<n-form-item label="后台登录密码（必填）">
@@ -156,21 +198,31 @@
 								'aria-label': '后台登录密码',
 							}" />
 					</n-form-item>
-					<p>每阶段每日上限（含跟进，每个邮箱 0–50 封）</p>
-					<div class="stages">
-						<label v-for="(label, index) in stages" :key="label">
-							{{ label }}
-							<n-input-number
-								v-model:value="boxForm.limits[index]"
-								:min="0"
-								:max="50"
-								:precision="0"
-								:show-button="false"
-								:input-props="{ 'aria-label': label }" />
-						</label>
-					</div>
-					<n-checkbox v-model:checked="boxForm.active">允许该邮箱参与排期</n-checkbox>
-					<p class="hint">保存只更新配置，不会发信。实际投递还需通过全局发信开关和收件许可检查。</p>
+					<template v-if="isAli">
+						<p class="hint">外发已锁定。启用连接后可验证收发连接并手动同步回复。</p>
+						<p v-if="!status.alimail_enabled" class="warning">
+							服务器尚未启用阿里邮箱连接，目前只可保存配置。
+						</p>
+					</template>
+					<template v-else>
+						<p>每阶段每日上限（含跟进，每个邮箱 0–50 封）</p>
+						<div class="stages">
+							<label v-for="(label, index) in stages" :key="label">
+								{{ label }}
+								<n-input-number
+									v-model:value="boxForm.limits[index]"
+									:min="0"
+									:max="50"
+									:precision="0"
+									:show-button="false"
+									:input-props="{ 'aria-label': label }" />
+							</label>
+						</div>
+						<n-checkbox v-model:checked="boxForm.active">允许该邮箱参与排期</n-checkbox>
+						<p class="hint">
+							保存只更新配置，不会发信。实际投递还需通过全局发信开关和收件许可检查。
+						</p>
+					</template>
 				</n-form>
 			</template>
 			<template v-else-if="dialog === 'pending'">
@@ -183,14 +235,14 @@
 					class="account pending-account">
 					<strong
 						>{{ item.line === 'resend' ? 'Resend · 未匹配回执' : lineNames[item.line] }} ·
-						{{ receiptTime(item) }}</strong
+						{{ utcTime(item.sent_at) }}</strong
 					>
 					<p>回执 ID {{ item.reference }}</p>
 					<template v-if="item.line === 'outreach'">
 						<p>{{ item.mailbox }} → {{ item.recipient }}</p>
 						<n-alert type="warning" :show-icon="false">
 							{{ item.state === 'sending' ? '投递中' : '结果未知' }}，超过 10
-							分钟仍未确认。请核对该发件邮箱的 Gmail“已发送”记录，不要仅凭查不到记录判定未发送。
+							分钟仍未确认。请核对该邮箱的“已发送”记录，不要仅凭查不到记录判定未发送。
 						</n-alert>
 					</template>
 					<n-alert v-else type="warning" :show-icon="false">
@@ -203,7 +255,7 @@
 						<n-checkbox v-model:checked="confirmed" :disabled="busy">
 							{{
 								item.line === 'outreach'
-									? '已核对 Gmail 发信记录，确认该邮件' + reviewKinds[checking.kind]
+									? '已核对邮箱发信记录，确认该邮件' + reviewKinds[checking.kind]
 									: '已在 Resend 核对该回执并处理相关退信或投诉'
 							}}
 						</n-checkbox>
@@ -233,8 +285,11 @@
 								<strong>{{ item.recipient }}</strong>
 								<p class="hint">
 									{{ lineNames[item.line] }} · {{ item.mailbox }}<br />
-									{{ receiptTime(item) }}
+									{{ utcTime(item.sent_at) }}
 									<br />{{ item.reference || '暂无回执 ID' }}
+								</p>
+								<p v-if="item.replied_at" class="reply">
+									已回复 · 登记于 {{ utcTime(item.replied_at) }}
 								</p>
 								<div class="actions">
 									<span v-if="item.state === 'accepted'">服务已接受</span>
@@ -332,9 +387,11 @@ import {
 	feedbackKinds,
 	lineNames,
 	mailboxError,
+	mailboxResult,
 	newMailbox,
 	NoAccess,
 	percent,
+	providerNames,
 	readHealth,
 	requestHealth,
 	reviewActions,
@@ -346,6 +403,8 @@ import type {
 	HealthRow,
 	HealthWrites,
 	Mailbox,
+	MailboxAction,
+	Provider,
 	Line,
 	FeedbackKind,
 	RecentReceipt,
@@ -356,7 +415,7 @@ const theme = useThemeVars()
 const user = useUserStore()
 const secure = window.location.protocol === 'https:' && window.isSecureContext
 const titles = {
-	boxes: 'Workspace 发件邮箱',
+	boxes: '发件邮箱',
 	mailbox: '邮箱设置',
 	event: '登记邮件反馈',
 	pending: '待核对回执',
@@ -365,6 +424,12 @@ const titles = {
 const lines = Object.entries(lineNames).map(([value, label]) => ({ value, label }))
 const kinds = Object.entries(feedbackKinds).map(([value, label]) => ({ value, label }))
 const stages = ['第 1–7 天', '第 8–14 天', '第 15–21 天', '第 22–28 天', '第 29 天起']
+const mailboxActions = { check: '验证收发连接', sync: '同步回复' }
+const operation = ref<{
+	email: string
+	action: MailboxAction
+	result?: ReturnType<typeof mailboxResult>
+} | null>(null)
 const status = ref<Health | null>(null)
 const hidden = ref(false)
 const failure = ref('')
@@ -375,6 +440,7 @@ const busy = ref(false)
 const paused = ref<HealthRow | null>(null)
 const editing = ref('')
 const boxForm = ref(newMailbox())
+const isAli = computed(() => boxForm.value.provider === 'aliyun')
 const feedback = ref({
 	line: null as Line | null,
 	reference: '',
@@ -384,9 +450,9 @@ const feedback = ref({
 const receiptList = ref<HTMLDetailsElement | null>(null)
 const checking = ref<{ item: RecentReceipt; kind: ReviewKind } | null>(null)
 const confirmed = ref(false)
-function receiptTime(item: RecentReceipt) {
-	return item.sent_at
-		? new Date(item.sent_at * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
+function utcTime(timestamp: number) {
+	return timestamp
+		? new Date(timestamp * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 		: '暂无时间'
 }
 function pendingLabel({ state }: RecentReceipt) {
@@ -448,6 +514,7 @@ const canEdit = computed(() => secure && status.value?.key_ready === true && !bu
 let controller: AbortController | null = null
 
 function close() {
+	operation.value = null
 	checking.value = null
 	confirmed.value = false
 	boxForm.value = newMailbox()
@@ -470,9 +537,36 @@ function openBoxes() {
 }
 function openBox(box?: Mailbox) {
 	if (!canEdit.value || (!box && status.value!.mailboxes.length >= 2)) return
+	operation.value = null
+	formError.value = ''
 	editing.value = box?.email || ''
 	boxForm.value = newMailbox(box)
 	dialog.value = 'mailbox'
+}
+function selectProvider(provider: Provider) {
+	if (editing.value || !canEdit.value || !Object.hasOwn(providerNames, provider)) return
+	const form = boxForm.value
+	if (provider === form.provider) return
+	form.provider = provider
+	form.password = ''
+	form.admin_password = ''
+	form.active = false
+	if (provider === 'aliyun') form.limits = newMailbox().limits
+	formError.value = ''
+}
+function useMailbox(action: MailboxAction, email: string) {
+	if (
+		!canEdit.value ||
+		dialog.value !== 'boxes' ||
+		!status.value?.alimail_enabled ||
+		!status.value.mailboxes.some(
+			box => box.email === email && box.provider === 'aliyun' && !box.active
+		) ||
+		!Object.hasOwn(mailboxActions, action)
+	)
+		return
+	operation.value = { action, email }
+	return run(action, { email })
 }
 function openEvent() {
 	if (status.value && !busy.value) dialog.value = 'event'
@@ -492,30 +586,46 @@ function openResume(row: HealthRow) {
 	dialog.value = 'resume'
 }
 
-async function run(action: 'status' | keyof HealthWrites, payload: object) {
+async function run(action: 'status' | keyof HealthWrites | MailboxAction, payload: object) {
 	if (busy.value || hidden.value || !user.isLogin) return
 	const task = new AbortController()
 	controller = task
-	const timeout = window.setTimeout(() => task.abort(), 25000)
+	const mailboxTask = action === 'check' || action === 'sync'
+	const savedAli = action === 'mailbox' && isAli.value
+	const timeout = window.setTimeout(() => task.abort(), mailboxTask ? 60000 : 25000)
 	busy.value = true
 	failure.value = formError.value = notice.value = ''
 	try {
-		if (action !== 'status') {
+		if (mailboxTask) {
+			const data = await requestHealth(action, payload, user.login.token, task.signal)
+			if (hidden.value || !operation.value) return
+			operation.value.result = mailboxResult(action, data)
+			if (action === 'check') return
+		} else if (action !== 'status') {
 			const reviewed = dialog.value === 'pending'
 			await requestHealth(action, payload, user.login.token, task.signal)
 			if (hidden.value) return
 			close()
 			notice.value = {
-				mailbox: '邮箱设置已保存。',
+				mailbox: savedAli ? '阿里邮箱已保存，外发保持锁定。' : '邮箱设置已保存。',
 				event: reviewed ? '已登记核对结果。' : '已登记反馈。',
 				resume: '已提交恢复，请核对当前暂停状态。',
 			}[action]
 		}
 		const data = await requestHealth('status', {}, user.login.token, task.signal)
-		if (!hidden.value) status.value = readHealth(data)
+		if (!hidden.value) {
+			status.value = readHealth(data)
+			if (savedAli) dialog.value = 'boxes'
+		}
 	} catch (error) {
 		if (error instanceof NoAccess) clearSession()
-		else if (dialog.value === 'resume' || dialog.value === 'pending') {
+		else if (mailboxTask) {
+			formError.value = operation.value?.result
+				? '回复已同步，但回执列表未能刷新。请关闭窗口后刷新状态。'
+				: action === 'sync'
+					? '未能确认同步结果。请检查收信设置并刷新回执。'
+					: '连接验证未完成。请核对客户端安全密码和邮箱服务设置。'
+		} else if (dialog.value === 'resume' || dialog.value === 'pending') {
 			close()
 			status.value = null
 			failure.value =
@@ -541,7 +651,7 @@ function refresh() {
 function saveBox() {
 	if (!canEdit.value || !status.value || dialog.value !== 'mailbox') return
 	const input = boxForm.value
-	if (updatingCredential.value && (!input.password || !input.active)) {
+	if (!isAli.value && updatingCredential.value && (!input.password || !input.active)) {
 		formError.value = '请填写新的应用专用密码并重新启用该邮箱。'
 		return
 	}
@@ -657,6 +767,12 @@ p {
 	border-bottom: 1px solid var(--n-border-color);
 	padding-block: 8px;
 	overflow-wrap: anywhere;
+}
+.add-box {
+	margin-top: 16px;
+}
+.reply {
+	color: v-bind('theme.successColor');
 }
 .pending-account > .actions {
 	margin-top: 10px;

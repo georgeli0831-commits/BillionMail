@@ -10,6 +10,7 @@ import (
 
 	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/outreachpolicy"
+	"billionmail-core/internal/service/okwhip/outreachsmtp"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
 	"github.com/gogf/gf/v2/database/gdb"
 )
@@ -56,6 +57,7 @@ type Report struct {
 }
 
 type Box struct {
+	Provider  string `json:"provider"`
 	Email     string `json:"email"`
 	Name      string `json:"name"`
 	Limits    []int  `json:"limits"`
@@ -70,13 +72,13 @@ func (b Box) limit(now time.Time) int {
 	return outreachpolicy.DailyLimit(time.Unix(b.activated, 0), now, b.Limits)
 }
 func boxes(ctx context.Context, tx gdb.TX) ([]Box, error) {
-	list, err := tx.Ctx(ctx).GetAll("SELECT email,name,limits,active,activated FROM okwhip_outreach_mailboxes ORDER BY email")
+	list, err := tx.Ctx(ctx).GetAll("SELECT email,name,limits,active,activated,credential FROM okwhip_outreach_mailboxes ORDER BY email")
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Box, 0, len(list))
 	for _, r := range list {
-		b := Box{Email: r["email"].String(), Name: r["name"].String(), Active: r["active"].Bool(), activated: r["activated"].Int64()}
+		b := Box{Provider: outreachsmtp.ProviderOf(r["credential"].String()), Email: r["email"].String(), Name: r["name"].String(), Active: r["active"].Bool(), activated: r["activated"].Int64()}
 		if json.Unmarshal(r["limits"].Bytes(), &b.Limits) != nil || outreachpolicy.ValidateLimits(b.Limits) != nil {
 			return nil, ErrInvalid
 		}

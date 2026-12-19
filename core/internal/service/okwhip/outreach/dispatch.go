@@ -274,7 +274,7 @@ func (s service) run(ctx context.Context, db gdb.DB, actor int64, in Input, comm
 		if err != nil {
 			return err
 		}
-		msg = outreachsmtp.Message{Email: r.Mailbox, Name: r.Name, Credential: box.credential, To: email,
+		msg = outreachsmtp.Message{Reference: r.Reference, Email: r.Mailbox, Name: r.Name, Credential: box.credential, To: email,
 			Subject: in.Subject, Body: in.Body, Company: r.Company, PostalAddress: r.PostalAddress, UnsubscribeURL: link}
 		return nil
 	})

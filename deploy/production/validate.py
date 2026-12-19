@@ -13,6 +13,8 @@ import state as profile
 
 HERE = Path(__file__).resolve().parent
 LOCAL_AI = HERE.parent / "local-ai"
+OUTREACH_KEY = "/run/secrets/outreach-key"
+OUTREACH_TOKEN = "/run/secrets/outreach-broker-token"
 SERVICES = {"core-guard", "broker-guard", "connector-guard", "core", "broker", "cloudflared", "pgsql", "redis"}
 NETWORKS = {"isolated", "broker-egress", "tunnel-egress"}
 VOLUMES = {"core-guard-state", "broker-guard-state", "connector-guard-state", "pg-data", "pg-socket",
@@ -56,8 +58,17 @@ def mounts(service):
     return {(m["type"], m["source"], m["target"], bool(m.get("read_only"))) for m in service.get("volumes", [])}
 
 
+def outreach_paths(values, state_dir):
+    # Compose requires static mounts. While disabled reuse a non-secret file
+    # already mounted in both services, never a real key or the state directory.
+    enabled = bool(profile.alimail_targets(values))
+    return {"OUTREACH_KEY_PATH": str(state_dir / "outreach-key" if enabled else HERE / "attest.py"),
+            "OUTREACH_BROKER_TOKEN_PATH": str(state_dir / "outreach-broker-token" if enabled else HERE / "attest.py"),
+            "OUTREACH_BROKER_TOKEN_FILE": OUTREACH_TOKEN if enabled else ""}
+
+
 def compose_env(values, state_dir):
-    return {**values, "RUNTIME_ENV": str(state_dir / "runtime.env"),
+    return {**values, **outreach_paths(values, state_dir), "RUNTIME_ENV": str(state_dir / "runtime.env"),
             "BROKER_TOKEN_PATH": str(state_dir / "ai-broker-token"),
             "MASTER_KEY_PATH": str(state_dir / "ai-master-key"),
             "ORIGIN_TLS_PATH": str(state_dir / "origin-tls"), "SSO_SECRETS_PATH": str(state_dir / "sso"),
@@ -71,7 +82,7 @@ def base_command(state_dir):
             "--env-file", str(state_dir / "runtime.env")]
 
 
-def expected_mounts(state_dir):
+def expected_mounts(state_dir, paths):
     return {
         "core-guard": {bind(HERE / "guard", "/opt/billionmail/production/guard"), volume("core-guard-state", "/run/production-guard")},
         "broker-guard": {bind(HERE / "guard", "/opt/billionmail/production/guard"), volume("broker-guard-state", "/run/production-guard")},
@@ -81,6 +92,8 @@ def expected_mounts(state_dir):
                  bind(state_dir / "runtime.env", "/opt/billionmail/.env"),
                  bind(state_dir / "ai-broker-token", "/run/secrets/ai-broker-token"),
                  bind(state_dir / "ai-master-key", "/run/secrets/ai-master-key"),
+                 bind(paths["OUTREACH_KEY_PATH"], OUTREACH_KEY),
+                 bind(paths["OUTREACH_BROKER_TOKEN_PATH"], OUTREACH_TOKEN),
                  bind(state_dir / "origin-tls", "/etc/ssl/mail"),
                  bind(state_dir / "sso", "/run/secrets/okwhip-sso"),
                  bind(state_dir / "admin", "/run/secrets/okwhip-admin"),
@@ -94,6 +107,7 @@ def expected_mounts(state_dir):
                    bind(LOCAL_AI / "broker", "/opt/billionmail/local-ai/broker"),
                    bind(LOCAL_AI / "providers.json", "/opt/billionmail/local-ai/providers.json"),
                    bind(state_dir / "ai-broker-token", "/run/secrets/ai-broker-token"),
+                   bind(paths["OUTREACH_BROKER_TOKEN_PATH"], OUTREACH_TOKEN),
                    volume("broker-guard-state", "/run/production-guard", True)},
         "cloudflared": {bind(state_dir / "tunnel-token", "/run/secrets/tunnel-token"),
                         bind(state_dir / "origin-ca.pem", "/etc/cloudflared/origin-ca.pem")},
@@ -126,7 +140,10 @@ def validate(config, values, state_dir, inspect):
         wanted = [{"subnet": values[prefix + "_NET" + v], "gateway": values[prefix + "_GATEWAY" + v]} for v in "46"]
         if network.get("ipam", {}).get("config") != wanted:
             fail("static network plan changed: " + name)
-    mounts_wanted = expected_mounts(state_dir)
+    paths = outreach_paths(values, state_dir)
+    if paths["OUTREACH_BROKER_TOKEN_FILE"]:
+        profile.alimail_files(state_dir)
+    mounts_wanted = expected_mounts(state_dir, paths)
     for name, service in config["services"].items():
         if service.get("labels") != labels or service.get("platform") != "linux/amd64" or service.get("image") != values[IMAGE_KEYS[name]] or service.get("pull_policy") != "never":
             fail("verified immutable images and owner labels required")
@@ -158,6 +175,8 @@ def validate(config, values, state_dir, inspect):
                     mount["source"] != profile.MCP_SOCKET_DIR or mount.get("bind", {}).get("create_host_path") is not False):
                 fail("writable bind must be the existing MCP socket directory")
             if mount["type"] == "bind":
+                if mount["target"] in (OUTREACH_KEY, OUTREACH_TOKEN) and mount.get("bind", {}).get("create_host_path") is not False:
+                    fail("AliMail mounts must never auto-create host paths")
                 path = Path(mount["source"])
                 mode = path.lstat()
                 if path.is_symlink() or not (stat.S_ISREG(mode.st_mode) or stat.S_ISDIR(mode.st_mode)):
@@ -204,6 +223,9 @@ def validate(config, values, state_dir, inspect):
         if metadata.get("Os") != "linux" or metadata.get("Architecture") != "amd64":
             fail("linux/amd64 image required")
         image_labels = metadata.get("Config", {}).get("Labels") or {}
+        if any(item.startswith(("BILLIONMAIL_OKWHIP_OUTREACH_", "BILLIONMAIL_OKWHIP_ALIMAIL_", "ALIMAIL_", "OKWHIP_AB_TEST_RECIPIENTS="))
+               for item in metadata.get("Config", {}).get("Env") or []):
+            fail("image may not configure mailboxes or outreach")
         if name == "core" and (image_labels.get("org.okwhip.local-ai.profile") != "local-ai-v1" or image_labels.get("org.okwhip.core.trusted-proxy") != "v1" or not image_labels.get("org.opencontainers.image.revision")):
             fail("core image must be the verified functional build with the trusted-proxy fix")
         if name.endswith("-guard") and image_labels.get("org.okwhip.console-guard.policy") != "console-v1":
@@ -214,12 +236,17 @@ def validate(config, values, state_dir, inspect):
     if services["core-guard"].get("extra_hosts") != ["redis=" + values["REDIS_IPV4"]]:
         fail("only the fixed Redis host entry is allowed")
     internal = internal_env(values)
+    alimail = {key: values.get(key, default) for key, default in (
+        ("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "false"), ("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"),
+        ("ALIMAIL_SMTP_IPV4", ""), ("ALIMAIL_IMAP_IPV4", ""))}
     wanted_env = {
         "core-guard": internal,
-        "broker-guard": {**internal, "BROKER_EGRESS_IPV4": values["BROKER_EGRESS_IPV4"], "BROKER_EGRESS_IPV6": values["BROKER_EGRESS_IPV6"], "RESOLVER_IPV4": values["RESOLVER_IPV4"]},
+        "broker-guard": {**internal, **alimail, "BROKER_EGRESS_IPV4": values["BROKER_EGRESS_IPV4"],
+                         "BROKER_EGRESS_IPV6": values["BROKER_EGRESS_IPV6"], "RESOLVER_IPV4": values["RESOLVER_IPV4"]},
         "connector-guard": {**internal, "CONNECTOR_EGRESS_IPV4": values["CONNECTOR_EGRESS_IPV4"], "CONNECTOR_EGRESS_IPV6": values["CONNECTOR_EGRESS_IPV6"],
                             "RESOLVER_IPV4": values["RESOLVER_IPV4"], "EDGE_IPV4": values["EDGE_IPV4"], "EDGE_IPV6": values.get("EDGE_IPV6", "")},
-        "broker": {"PYTHONDONTWRITEBYTECODE": "1", "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "/run/secrets/ai-broker-token",
+        "broker": {**alimail, "PYTHONDONTWRITEBYTECODE": "1", "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "/run/secrets/ai-broker-token",
+                   "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE": paths["OUTREACH_BROKER_TOKEN_FILE"],
                    "BILLIONMAIL_AI_BROKER_CORE_IPS": values["CORE_IPV4"] + "," + values["CORE_IPV6"],
                    "BILLIONMAIL_AI_PROVIDER_CATALOG": "/opt/billionmail/local-ai/providers.json"},
         "pgsql": {"POSTGRES_DB": "billionmail", "POSTGRES_USER": "billionmail", "POSTGRES_PASSWORD": values["DBPASS"],

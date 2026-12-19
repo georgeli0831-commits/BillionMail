@@ -5,6 +5,11 @@ name: okwhip-production
 x-owned: &owned
   org.okwhip.production.owner: ${OWNER_ID:?private state required}
   org.okwhip.production.profile: production-v1
+x-alimail: &alimail
+  BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED: "${BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED:-false}"
+  BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED: "${BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED:-false}"
+  ALIMAIL_SMTP_IPV4: "${ALIMAIL_SMTP_IPV4:-}"
+  ALIMAIL_IMAP_IPV4: "${ALIMAIL_IMAP_IPV4:-}"
 x-guard: &guard
   image: ${GUARD_IMAGE:?verified local immutable guard required}
   platform: linux/amd64
@@ -44,7 +49,7 @@ services:
     <<: *guard
     command: [broker, run]
     environment:
-      <<: *internal
+      <<: [*internal, *alimail]
       BROKER_EGRESS_IPV4: ${BROKER_EGRESS_IPV4}
       BROKER_EGRESS_IPV6: ${BROKER_EGRESS_IPV6}
       RESOLVER_IPV4: ${RESOLVER_IPV4}
@@ -121,6 +126,17 @@ services:
       - ${RUNTIME_ENV:?}:/opt/billionmail/.env:ro
       - ${BROKER_TOKEN_PATH:?}:/run/secrets/ai-broker-token:ro
       - ${MASTER_KEY_PATH:?}:/run/secrets/ai-master-key:ro
+      - type: bind
+        source: ${OUTREACH_KEY_PATH:?}
+        target: /run/secrets/outreach-key
+        read_only: true
+        bind: {create_host_path: false}
+      - &outreach-token
+        type: bind
+        source: ${OUTREACH_BROKER_TOKEN_PATH:?}
+        target: /run/secrets/outreach-broker-token
+        read_only: true
+        bind: {create_host_path: false}
       - ${ORIGIN_TLS_PATH:?}:/etc/ssl/mail:ro
       - ${SSO_SECRETS_PATH:?}:/run/secrets/okwhip-sso:ro
       - ${ADMIN_SECRETS_PATH:?}:/run/secrets/okwhip-admin:ro
@@ -158,6 +174,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      <<: *alimail
+      BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE: "${OUTREACH_BROKER_TOKEN_FILE:-}"
       PYTHONDONTWRITEBYTECODE: "1"
       BILLIONMAIL_AI_BROKER_TOKEN_FILE: /run/secrets/ai-broker-token
       BILLIONMAIL_AI_BROKER_CORE_IPS: "${CORE_IPV4},${CORE_IPV6}"
@@ -168,6 +186,7 @@ services:
       - ../local-ai/broker:/opt/billionmail/local-ai/broker:ro
       - ../local-ai/providers.json:/opt/billionmail/local-ai/providers.json:ro
       - ${BROKER_TOKEN_PATH:?}:/run/secrets/ai-broker-token:ro
+      - *outreach-token
       - broker-guard-state:/run/production-guard:ro
     tmpfs: ["/tmp:rw,noexec,nosuid,size=32m"]
     healthcheck:

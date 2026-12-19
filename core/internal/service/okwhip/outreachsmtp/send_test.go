@@ -47,14 +47,30 @@ func fixtureCertificate(t *testing.T, name string) (tls.Certificate, *x509.CertP
 }
 
 type receipt struct {
-	secure, auth, mail, rcpt bool
-	body                     []byte
+	secure, auth, mail, rcpt, quit bool
+	body                           []byte
 }
 
-func runSink(conn net.Conn, cert tls.Certificate, mode string) (r receipt) {
+func runSink(conn net.Conn, cert tls.Certificate, mode string) receipt {
+	return runMailSink(conn, cert, mode, false)
+}
+
+func runMailSink(conn net.Conn, cert tls.Certificate, mode string, implicitTLS bool) (r receipt) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
 	c := textproto.NewConn(conn)
+	if implicitTLS {
+		config := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		if mode == "wrong-host" || mode == "untrusted" {
+			config.MaxVersion = tls.VersionTLS12
+		}
+		server := tls.Server(conn, config)
+		if server.Handshake() != nil || server.ConnectionState().ServerName != "smtp.qiye.aliyun.com" {
+			return
+		}
+		c = textproto.NewConn(server)
+		r.secure = true
+	}
 	_ = c.PrintfLine("220 test ESMTP")
 	for {
 		line, err := c.ReadLine()
@@ -70,12 +86,15 @@ func runSink(conn net.Conn, cert tls.Certificate, mode string) (r receipt) {
 				_ = c.PrintfLine("250 STARTTLS")
 			case r.secure && mode == "no-auth":
 				_ = c.PrintfLine("250 PIPELINING")
-			case r.secure && mode == "no-plain":
+			case r.secure && (mode == "no-plain" || mode == "unexpected-prompt"):
 				_ = c.PrintfLine("250 AUTH LOGIN")
 			default:
 				_ = c.PrintfLine("250 AUTH LOGIN PLAIN")
 			}
 		case line == "STARTTLS":
+			if implicitTLS {
+				return
+			}
 			_ = c.PrintfLine("220 Begin TLS")
 			config := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 			// An unbuffered pipe cannot exchange a TLS 1.3 client alert
@@ -89,6 +108,25 @@ func runSink(conn net.Conn, cert tls.Certificate, mode string) (r receipt) {
 			}
 			c = textproto.NewConn(server)
 			r.secure = true
+		case implicitTLS && line == "AUTH LOGIN":
+			if r.auth || (mode != "no-plain" && mode != "unexpected-prompt") {
+				return
+			}
+			r.auth = true
+			if mode == "unexpected-prompt" {
+				_ = c.PrintfLine("334 %s", base64.StdEncoding.EncodeToString([]byte("Password:")))
+				continue
+			}
+			for _, expected := range []struct{ prompt, response string }{
+				{"Username:", testAccount}, {"Password:", testPassword},
+			} {
+				_ = c.PrintfLine("334 %s", base64.StdEncoding.EncodeToString([]byte(expected.prompt)))
+				reply, err := c.ReadLine()
+				if err != nil || reply != base64.StdEncoding.EncodeToString([]byte(expected.response)) {
+					return
+				}
+			}
+			_ = c.PrintfLine("235 accepted")
 		case strings.HasPrefix(line, "AUTH "):
 			r.auth = true
 			expected := base64.StdEncoding.EncodeToString([]byte("\x00" + testAccount + "\x00" + testPassword))
@@ -137,7 +175,12 @@ func runSink(conn net.Conn, cert tls.Certificate, mode string) (r receipt) {
 			}
 			_ = c.PrintfLine("250 Accepted")
 		case line == "QUIT":
+			r.quit = true
 			_ = c.PrintfLine("221 Bye")
+			if implicitTLS {
+				// Let smtp.Client.Quit finish the TLS close_notify on net.Pipe.
+				_, _ = c.ReadLine()
+			}
 			return
 		default:
 			return

@@ -26,6 +26,14 @@ func (c *ControllerV1) MailHealthMailbox(ctx context.Context, _ *v1.MailHealthMa
 	return healthAdmin(ctx, saveMailbox)
 }
 
+func (c *ControllerV1) MailHealthCheck(ctx context.Context, _ *v1.MailHealthCheckReq) (*v1.Response, error) {
+	return healthAdmin(ctx, mailhealth.CheckMailbox)
+}
+
+func (c *ControllerV1) MailHealthSync(ctx context.Context, _ *v1.MailHealthSyncReq) (*v1.Response, error) {
+	return healthAdmin(ctx, mailhealth.SyncReplies)
+}
+
 func (c *ControllerV1) MailHealthEvent(ctx context.Context, _ *v1.MailHealthEventReq) (*v1.Response, error) {
 	return healthAdmin(ctx, func(ctx context.Context, db gdb.DB, actor int64, in mailhealth.Event) (bool, error) {
 		if in.Kind == "verified_sent" || in.Kind == "verified_unsent" {
@@ -48,6 +56,7 @@ func (c *ControllerV1) MailOutreachDispatch(ctx context.Context, _ *v1.MailOutre
 }
 
 type mailboxRequest struct {
+	Provider      string `json:"provider"`
 	Email         string `json:"email"`
 	Name          string `json:"name"`
 	Limits        []int  `json:"limits"`
@@ -64,7 +73,7 @@ func saveMailbox(ctx context.Context, db gdb.DB, actor int64, in mailboxRequest)
 	}) != nil {
 		return false, errReauth
 	}
-	return mailhealth.Save(ctx, db, actor, mailhealth.Mailbox{Email: in.Email, Name: in.Name, Active: in.Active, Limits: in.Limits, Password: in.Password})
+	return mailhealth.Save(ctx, db, actor, mailhealth.Mailbox{Provider: in.Provider, Email: in.Email, Name: in.Name, Active: in.Active, Limits: in.Limits, Password: in.Password})
 }
 
 func decodeHealth[I any](body []byte, input *I) error {
@@ -119,6 +128,9 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 				res.Data = receipt
 			}
 			return fail(1006, outreach.PublicError(err))
+		}
+		if errors.Is(err, mailhealth.ErrConnection) {
+			return fail(1005, mailhealth.ErrConnection.Error())
 		}
 		if errors.Is(err, errReauth) {
 			return fail(1003, errReauth.Error())

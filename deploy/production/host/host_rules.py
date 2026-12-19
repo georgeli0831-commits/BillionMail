@@ -12,8 +12,8 @@ are not touched; a packet must be accepted by Docker's chains and by ours.
 Every forward accept names the bridge, the exact endpoint addresses and ports,
 and the conntrack direction. Replies are matched by their own tuple, never by a
 bare "established" rule, and ICMP errors only by the exact original tuple of an
-allowed flow (`ct original ...`), never by a bare "related" rule. Everything
-else, including SMTP, is counted and dropped.
+allowed flow (`ct original ...`), never by a bare "related" rule. AliMail
+opt-in permits only pinned broker IPv4/port pairs. All other SMTP is dropped.
 Okwhip modification, 2026-11-30.
 """
 import ipaddress
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "guard"))
-from rules import NON_PUBLIC4, NON_PUBLIC6, _public_networks  # noqa: E402
+from rules import NON_PUBLIC4, NON_PUBLIC6, _public_networks, alimail_targets  # noqa: E402
 
 TABLE = "okwhip_production_host"
 POLICY = "production-host-v1"
@@ -54,6 +54,7 @@ def configuration(values, binding):
         "CONNECTOR_EGRESS_IPV4", "CONNECTOR_EGRESS_IPV6", "RESOLVER_IPV4")}
     config["EDGE_IPV4"] = _public_networks(values["EDGE_IPV4"], 4)
     config["EDGE_IPV6"] = _public_networks(values.get("EDGE_IPV6", ""), 6)
+    config["ALIMAIL"] = alimail_targets(values)
     if not config["EDGE_IPV4"]:
         raise ValueError("reviewed edge IPv4 targets required")
     bridges = {k: _ifname(binding[k], bridge=True) for k in ("isolated", "broker-egress", "tunnel-egress")}
@@ -124,7 +125,7 @@ def _bridge_nd(bridge, a, b):
 def flows(config):
     """The allowed original-direction egress flows, one catalog for every ICMP
     error rule: (role, family, container egress address, exact target, l4, port).
-    IPv6 has no DNS; targets are the reviewed edge set, the resolver, or public 443."""
+    IPv6 has neither DNS nor mail egress. Mail is pinned to reviewed IPv4 pairs."""
     out = []
     families = [4] + ([6] if config["WAN6"] else [])
     for family in families:
@@ -134,6 +135,8 @@ def flows(config):
         if config["EDGE_IPV" + v]:
             out.append(("tunnel-egress", family, config["CONNECTOR_EGRESS_IPV" + v], _set(config["EDGE_IPV" + v]), "tcp", 7844))
         if family == 4:
+            for port, ips in config.get("ALIMAIL", {}).items():
+                out.append(("broker-egress", 4, config["BROKER_EGRESS_IPV4"], _set(ips), "tcp", port))
             for l4 in ("udp", "tcp"):
                 out.append(("broker-egress", 4, config["BROKER_EGRESS_IPV4"], config["RESOLVER_IPV4"], l4, 53))
                 out.append(("tunnel-egress", 4, config["CONNECTOR_EGRESS_IPV4"], config["RESOLVER_IPV4"], l4, 53))
@@ -155,8 +158,13 @@ def forward_rules(config):
     header). Uses the named counters in COUNTERS, which the table must declare."""
     b = config["BRIDGES"]
     inner, broker, tunnel = b["isolated"], b["broker-egress"], b["tunnel-egress"]
-    lines = ["  ct state invalid counter name drop_other drop",
-             f"  tcp dport {SMTP_PORTS} counter name drop_smtp drop"]
+    lines = ["  ct state invalid counter name drop_other drop"]
+    # The pinned IPv4 exceptions must precede the general SMTP drop. No
+    # exception for other bridges, source addresses, IPv6 or arbitrary IPs.
+    for port, ips in config.get("ALIMAIL", {}).items():
+        lines += _pair(broker, config["WAN4"], 4, config["BROKER_EGRESS_IPV4"], _set(ips),
+                       "tcp", port, "broker_alimail")
+    lines.append(f"  tcp dport {SMTP_PORTS} counter name drop_smtp drop")
     for v in ("4", "6"):
         c, r, k, n = (config[x + "_IPV" + v] for x in ("CORE", "REDIS", "BROKER", "CONNECTOR"))
         lines += _pair(inner, inner, int(v), c, r, "tcp", 6379, "redis")
@@ -192,17 +200,21 @@ def forward_rules(config):
     return [l.strip() for l in lines]
 
 
+def _counters(config):
+    return COUNTERS + (("broker_alimail",) if config.get("ALIMAIL") else ())
+
+
 def fragments(config):
     """For an integrator that owns one table: the counters to declare, the
     forward body (base chain, policy drop), and the bodies that must sit at the
     head of the host input and output chains, ahead of the container drop."""
-    return {"counters": list(COUNTERS), "forward": forward_rules(config),
+    return {"counters": list(_counters(config)), "forward": forward_rules(config),
             "input_head": host_input(config), "output_head": host_output(config)}
 
 
 def rules(config, replace=False):
     lines = (["delete table inet " + TABLE] if replace else []) + ["table inet " + TABLE + " {"]
-    lines += [" counter " + name + " {}" for name in COUNTERS]
+    lines += [" counter " + name + " {}" for name in _counters(config)]
     lines += [" chain forward {", "  type filter hook forward priority filter - 5; policy drop;"]
     lines += ["  " + l for l in forward_rules(config)]
     lines += [" }", "}"]

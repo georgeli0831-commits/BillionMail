@@ -128,6 +128,10 @@ func selectMailbox(ctx context.Context, tx gdb.TX, now time.Time) (mailbox, erro
 		if previous["mailbox"].String() == box.email {
 			last = i
 		}
+		// AliMail is enabled for authentication and read-only reply checks only.
+		if outreachsmtp.ProviderOf(box.credential) == outreachsmtp.ProviderAliyun {
+			continue
+		}
 		if !row["active"].Bool() || row["busy"].Bool() || box.activated <= 0 {
 			continue
 		}

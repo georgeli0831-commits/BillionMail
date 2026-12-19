@@ -30,9 +30,23 @@ lean HOST_ONLY 宿主规则把 forward 整个丢弃，output 只允许 SSH 回�
 | isolated → isolated | core → broker | core → broker:8088 |
 | isolated → isolated | connector → core | connector → core:443 |
 | broker-egress → WAN | broker 出站 | broker 出口地址 → 非内网地址:443；→ 固定解析器:53 (udp/tcp) |
+| broker-egress → WAN | 阿里邮箱，默认关闭 | 仅 broker 出口 IPv4 到经审核的 SMTP IPv4 清单的 TCP 465 或 IMAP IPv4 清单的 TCP 993 |
 | tunnel-egress → WAN | connector 出站 | connector 出口地址 → 审核过的边缘地址:7844；→ 固定解析器:53 |
 
 每条都有对应的回包规则，用同一组地址和端口，加 `ct direction reply` 匹配，没有笼统的 `established` 放行。isolated 桥不能到 WAN。
+
+### 阿里邮箱连接验证及只读同步
+
+默认关闭时，宿主和三个容器命名空间的规则均保持原样。启用时，宿主渲染配置、broker-guard 和 broker 三者需使用相同的四个值。
+
+- `BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED=true`
+- `BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED=true`
+- `ALIMAIL_SMTP_IPV4` 对应 `smtp.qiye.aliyun.com`。只接受 1 至 16 个以逗号分隔的准确公网 IPv4 地址。
+- `ALIMAIL_IMAP_IPV4` 对应 `imap.qiye.aliyun.com`，格式同上。两份名单分别校验，不能互相代替。
+
+代理仅在实时解析结果与对应清单有交集时连接，地址变动时先重新核对。生产入口仅允许专用密钥签名的认证和同步路径，不注册 Gmail 或邮件投递路径。代理不解密流量，应用层在验证证书后限制允许的协议命令。
+
+宿主 `parts(config)` 输出的 `broker_alimail` 计数器及两组精确规则必须一起集成。规则位于全局 SMTP 丢弃之前。ICMP 和 PMTU 沿用 `flows()` 对同一 IPv4 元组的校验。撤销时将两个开关都关闭，清空两个地址清单，并同步恢复宿主及代理两层策略。可在离线测试环境执行 `qa/production-profile/test_alimail_egress.py` 验证开关、地址和端口隔离及 nft 语法。
 
 同桥 ND（只有 `bridge-nf-call-ip6tables=1` 时才会经过宿主 forward）：按三对生产端点（core↔Redis、core↔broker、connector↔core）各补两个方向的 NS/NA，条件同上（hop limit 255、code 0、target 是对端的精确地址），不包括内部网关和其他地址。
 

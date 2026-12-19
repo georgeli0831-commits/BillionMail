@@ -72,8 +72,9 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(405, 'TUNNELS_DISABLED')
 
     def do_POST(self):
-        if self.path == '/v1/outreach-smtp' and getattr(self.server, 'workspace', None) is not None:
-            return self.server.workspace.handle(self)
+        workspace = getattr(self.server, 'workspace', None)
+        if workspace is not None and self.path in workspace.routes:
+            return workspace.handle(self)
         if self.path != '/v1/request' or self.peer() not in self.server.core_ips:
             return self.reply(403, 'OPERATION_REFUSED')
         if not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + self.server.token):

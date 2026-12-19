@@ -16,22 +16,74 @@ import (
 )
 
 const (
-	smtpTarget  = "smtp.gmail.com:587"
-	smtpSwitch  = "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED"
-	smtpSecret  = "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE"
-	smtpUpgrade = "okwhip-smtp-v1"
+	smtpTarget    = "smtp.gmail.com:587"
+	aliSMTP       = "smtp.qiye.aliyun.com:465"
+	aliIMAP       = "imap.qiye.aliyun.com:993"
+	aliMailSwitch = "BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED"
+	smtpSwitch    = "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED"
+	smtpSecret    = "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE"
 )
 
-// DialOutreachSMTP opens only the authenticated broker operation for Workspace.
-// The broker cannot be selected by the caller. There is no direct fallback.
-// The caller must perform end-to-end STARTTLS validation and authenticate.
+// DialOutreachSMTP opens the approved submission endpoint via the private broker.
+// The sender must verify TLS end to end (STARTTLS on Gmail, implicit TLS on AliMail).
 func DialOutreachSMTP(ctx context.Context, network, address string) (net.Conn, error) {
 	return dialOutreach(ctx, network, address, (&net.Dialer{Timeout: 3 * time.Second}).DialContext)
 }
 
-func dialOutreach(ctx context.Context, network, address string, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
-	if network != "tcp" || address != smtpTarget || !Enabled() || os.Getenv(smtpSwitch) != "true" ||
-		os.Getenv("BILLIONMAIL_OKWHIP_OUTREACH_ENABLED") != "true" || ctx.Err() != nil {
+// DialMailbox is for AliMail credential checks and read-only IMAP. The caller
+// must establish verified implicit TLS before authentication. The broker cannot
+// see application commands, so all submission code must use DialOutreachSMTP.
+func DialMailbox(ctx context.Context, network, address string) (net.Conn, error) {
+	return dialMailbox(ctx, network, address, (&net.Dialer{Timeout: 3 * time.Second}).DialContext)
+}
+
+type mailDial func(context.Context, string, string) (net.Conn, error)
+
+func dialOutreach(ctx context.Context, network, address string, dial mailDial) (net.Conn, error) {
+	if os.Getenv("BILLIONMAIL_OKWHIP_OUTREACH_ENABLED") != "true" {
+		return nil, ErrBroker
+	}
+	switch address {
+	case smtpTarget:
+		return gmailRoute.open(ctx, network, dial)
+	case aliSMTP:
+		if os.Getenv(aliMailSwitch) != "true" {
+			return nil, ErrBroker
+		}
+		return aliSubmitRoute.open(ctx, network, dial)
+	default:
+		return nil, ErrBroker
+	}
+}
+
+func dialMailbox(ctx context.Context, network, address string, dial mailDial) (net.Conn, error) {
+	if os.Getenv(aliMailSwitch) != "true" {
+		return nil, ErrBroker
+	}
+	switch address {
+	case aliSMTP:
+		return aliSMTPRoute.open(ctx, network, dial)
+	case aliIMAP:
+		return aliIMAPRoute.open(ctx, network, dial)
+	default:
+		return nil, ErrBroker
+	}
+}
+
+type mailRoute struct {
+	address, path, upgrade string
+}
+
+var (
+	gmailRoute = mailRoute{smtpTarget, "/v1/outreach-smtp", "okwhip-smtp-v1"}
+	// Distinguish submission from credential checks even on the same endpoint.
+	aliSubmitRoute = mailRoute{aliSMTP, "/v1/alimail-submit", "okwhip-alimail-submit-v1"}
+	aliSMTPRoute   = mailRoute{aliSMTP, "/v1/alimail-smtp", "okwhip-alimail-smtp-v1"}
+	aliIMAPRoute   = mailRoute{aliIMAP, "/v1/alimail-imap", "okwhip-alimail-imap-v1"}
+)
+
+func (route mailRoute) open(ctx context.Context, network string, dial mailDial) (net.Conn, error) {
+	if network != "tcp" || !Enabled() || os.Getenv(smtpSwitch) != "true" || ctx.Err() != nil {
 		return nil, ErrBroker
 	}
 	raw := os.Getenv("BILLIONMAIL_AI_BROKER_URL")
@@ -52,10 +104,10 @@ func dialOutreach(ctx context.Context, network, address string, dial func(contex
 		return nil, ErrBroker
 	}
 	proof := strconv.FormatInt(time.Now().Unix(), 10) + "." + hex.EncodeToString(random[:])
-	request := "POST /v1/outreach-smtp HTTP/1.1\r\nHost: okwhip-broker\r\nConnection: Upgrade\r\nUpgrade: " + smtpUpgrade +
-		"\r\nContent-Length: 0\r\nAuthorization: HMAC " + proof + "." + smtpMAC(token, "open", proof) + "\r\n\r\n"
-	expected := "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + smtpUpgrade +
-		"\r\nX-OKWhip-Proof: " + smtpMAC(token, "ready", proof) + "\r\n\r\n"
+	request := "POST " + route.path + " HTTP/1.1\r\nHost: okwhip-broker\r\nConnection: Upgrade\r\nUpgrade: " + route.upgrade +
+		"\r\nContent-Length: 0\r\nAuthorization: HMAC " + proof + "." + route.mac(token, "open", proof) + "\r\n\r\n"
+	expected := "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + route.upgrade +
+		"\r\nX-OKWhip-Proof: " + route.mac(token, "ready", proof) + "\r\n\r\n"
 
 	handshake, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -89,8 +141,8 @@ func dialOutreach(ctx context.Context, network, address string, dial func(contex
 	return conn, nil
 }
 
-func smtpMAC(token, direction, proof string) string {
+func (route mailRoute) mac(token, direction, proof string) string {
 	mac := hmac.New(sha256.New, []byte(token))
-	_, _ = io.WriteString(mac, smtpUpgrade+"\n"+smtpTarget+"\n"+direction+"\n"+proof)
+	_, _ = io.WriteString(mac, route.upgrade+"\n"+route.address+"\n"+direction+"\n"+proof)
 	return hex.EncodeToString(mac.Sum(nil))
 }
