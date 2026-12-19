@@ -14,6 +14,9 @@ export interface MailThread {
 	updated_at: number
 	can_reply: boolean
 	block_reason: string
+	unread?: number
+	draft?: string
+	draft_state?: 'pending' | 'ready' | 'failed' | 'disabled'
 	messages: ThreadMessage[]
 }
 export interface ThreadList {
@@ -52,6 +55,10 @@ function validThread(thread: MailThread) {
 		stamp(thread.updated_at) &&
 		typeof thread.can_reply === 'boolean' &&
 		typeof thread.block_reason === 'string' &&
+		(thread.unread === undefined || count(thread.unread, Number.MAX_SAFE_INTEGER)) &&
+		(thread.draft === undefined || typeof thread.draft === 'string') &&
+		(thread.draft_state === undefined ||
+			['pending', 'ready', 'failed', 'disabled'].includes(thread.draft_state)) &&
 		Array.isArray(messages) &&
 		messages.length > 0 &&
 		messages.every(
@@ -82,6 +89,16 @@ export function readThreads(value: ThreadList) {
 	)
 		throw new Error('Invalid thread list')
 	return value
+}
+
+// The list is sorted by time first, and IDs may exceed Number.MAX_SAFE_INTEGER.
+export function latestIncoming(thread: MailThread) {
+	let last = ''
+	for (const { direction, id } of thread.messages) {
+		if (direction === 'in' && (id.length > last.length || (id.length === last.length && id > last)))
+			last = id
+	}
+	return last
 }
 
 export function replyHold(thread: MailThread, list: ThreadList) {

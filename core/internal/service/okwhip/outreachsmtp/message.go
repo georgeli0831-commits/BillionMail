@@ -42,6 +42,7 @@ type Message struct {
 	Company, PostalAddress string
 	UnsubscribeURL         string `json:"-"`
 	InReplyTo, References  string `json:"-"`
+	AutoReply              bool   `json:"-"`
 }
 
 // A diagnostic must not expose the envelope, ciphertext or one-click token.
@@ -138,9 +139,12 @@ func renderEnvelope(m Message, amanda bool) ([]byte, error) {
 	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, from, m.To)
 	fmt.Fprintf(&out, "Subject: %s\r\n", mime.BEncoding.Encode("utf-8", m.Subject))
 	fmt.Fprintf(&out, "Date: %s\r\nMessage-ID: <%s@%s>\r\n", time.Now().UTC().Format(time.RFC1123Z), id, Domain)
-	if m.InReplyTo != "" || m.References != "" {
+	if m.InReplyTo != "" || m.References != "" || m.AutoReply {
 		if !amanda || !validAmandaThread(m.InReplyTo, m.References) {
 			return nil, ErrMessage
+		}
+		if m.AutoReply {
+			out.WriteString("Auto-Submitted: auto-replied\r\nX-Auto-Response-Suppress: All\r\n")
 		}
 		fmt.Fprintf(&out, "In-Reply-To: %s\r\nReferences: %s\r\n", m.InReplyTo, m.References)
 	}

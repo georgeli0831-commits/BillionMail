@@ -49,10 +49,16 @@ func DispatchAmandaReply(ctx context.Context, db gdb.DB, actor int64, in AmandaR
 // The most recent inbound message must belong to the same accepted envelope,
 // contact, owner and mailbox. A new message on either side voids old previews.
 func (s amandaService) reply(ctx context.Context, db gdb.DB, actor int64, in AmandaReplyInput, proof string) (AmandaReplyPreview, AmandaReceipt, error) {
+	return s.replyDecision(ctx, db, actor, in, proof, nil)
+}
+
+// Automatic decisions are created solely by the inbox worker. HTTP callers
+// have no way to supply an automatic decision or a destination address.
+func (s amandaService) replyDecision(ctx context.Context, db gdb.DB, actor int64, in AmandaReplyInput, proof string, preset *presetReply) (AmandaReplyPreview, AmandaReceipt, error) {
 	var p AmandaReplyPreview
 	var r Receipt
 	var m outreachsmtp.Message
-	if !threadRef.MatchString(in.ThreadID) || !validText(in.Body, 1, 32000, true) || len(in.Body) > 32000 || strings.TrimSpace(in.Body) != in.Body {
+	if !threadRef.MatchString(in.ThreadID) || preset != nil && (preset.Thread != in.ThreadID || proof != "" || in.Body != "") || preset == nil && (!validText(in.Body, 1, 32000, true) || len(in.Body) > 32000 || strings.TrimSpace(in.Body) != in.Body) {
 		return p, AmandaReceipt{}, ErrPreview
 	}
 	err := s.transaction(ctx, db, actor, AmandaLookup{}, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
@@ -82,6 +88,12 @@ func (s amandaService) reply(ctx context.Context, db gdb.DB, actor int64, in Ama
 		if err != nil || !outreachsmtp.ValidAmandaMessageID(last.MessageID) {
 			return ErrUnavailable
 		}
+		if preset != nil {
+			in.Body, err = a.automaticBody(ctx, db, tx, *preset, row, last)
+			if err != nil {
+				return err
+			}
+		}
 		expiry := a.now.Add(amandaTTL).Unix()
 		if proof != "" {
 			expiry, err = checkExpiry(proof, a.now, amandaTTL)
@@ -99,6 +111,9 @@ func (s amandaService) reply(ctx context.Context, db gdb.DB, actor int64, in Ama
 		if p.Fingerprint == "" {
 			return ErrPreview
 		}
+		if preset != nil {
+			proof = p.Fingerprint
+		}
 		if proof == "" {
 			return nil
 		}
@@ -107,7 +122,12 @@ func (s amandaService) reply(ctx context.Context, db gdb.DB, actor int64, in Ama
 			return ErrPreview
 		}
 		r = Receipt{Reference: amandaReference(proof, 0), Mailbox: p.Sender, Name: a.box.name, Company: a.status.Company, PostalAddress: a.status.PostalAddress}
-		evidence, err := json.Marshal(map[string]any{"thread_ref": in.ThreadID, "reply_to_event": row["id"].Int64(), "delivery_address": recipient, "confirmed": true})
+		decision := map[string]any{"thread_ref": in.ThreadID, "reply_to_event": row["id"].Int64(), "delivery_address": recipient, "confirmed": preset == nil}
+		if preset != nil {
+			decision["automatic"] = true
+			decision["preset_version"] = preset.Version
+		}
+		evidence, err := json.Marshal(decision)
 		if err != nil {
 			return err
 		}
@@ -118,7 +138,7 @@ func (s amandaService) reply(ctx context.Context, db gdb.DB, actor int64, in Ama
 		}
 		m = outreachsmtp.Message{Reference: r.Reference, Email: r.Mailbox, Name: r.Name, Credential: a.box.credential, To: recipient,
 			Subject: p.Subject, Body: p.Body, Company: r.Company, PostalAddress: r.PostalAddress, UnsubscribeURL: link,
-			InReplyTo: last.MessageID, References: "<" + in.ThreadID + "@" + outreachsmtp.Domain + "> " + last.MessageID}
+			AutoReply: preset != nil, InReplyTo: last.MessageID, References: "<" + in.ThreadID + "@" + outreachsmtp.Domain + "> " + last.MessageID}
 		return recordOutbound(ctx, tx, actor, in.ThreadID, m, now.Unix())
 	})
 	if err != nil {

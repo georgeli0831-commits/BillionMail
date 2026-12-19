@@ -13,6 +13,7 @@ import (
 	"billionmail-core/internal/service/okwhip/agent"
 	"billionmail-core/internal/service/okwhip/agenthttp"
 	"billionmail-core/internal/service/okwhip/authz"
+	"billionmail-core/internal/service/okwhip/outreach"
 	"billionmail-core/internal/service/okwhip/routes"
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingai"
@@ -161,6 +162,10 @@ var (
 				return err
 			}
 			defer stopAI()
+
+			inboxCtx, stopInbox := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+			defer stopInbox()
+			go outreach.RunAmandaInbox(inboxCtx, g.DB())
 
 			// Init Redis
 			err = redis_initialization.InitRedis()
