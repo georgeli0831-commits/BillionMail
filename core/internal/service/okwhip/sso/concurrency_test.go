@@ -158,7 +158,7 @@ func TestBindCommitRequiresSameLiveAdminSessionAndBrowser(t *testing.T) {
 	yes := func(int64) bool { return true }
 	// Each failed attempt consumes the ticket, so issue a fresh one per case.
 	fresh := func() string {
-		ticket, err := issueBindTicket(ctx, bindTicketRecord{1, digest(start.BrowserBinding), ProviderGoogle, "https://accounts.google.com", "google-sub-owner", "owner@example.org"})
+		ticket, err := issueBindTicket(ctx, bindTicketRecord{1, digest(start.BrowserBinding), ProviderGoogle, "https://accounts.google.com", "google-sub-owner", "owner@example.org", policyID(nil)})
 		if err != nil {
 			t.Fatal(err)
 		}

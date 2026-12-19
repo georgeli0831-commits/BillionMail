@@ -160,7 +160,20 @@ type Methods struct {
 }
 
 func Available() Methods {
+	entries, err := allowedEntries()
+	if err != nil {
+		return Methods{Password: true}
+	}
 	_, googleErr := LoadGoogle()
 	_, accessErr := LoadAccess()
-	return Methods{Password: true, Google: googleErr == nil, Access: accessErr == nil}
+	m := Methods{Password: true, Google: googleErr == nil, Access: accessErr == nil}
+	// Normalized pins only allow one entry per provider. A single tagged
+	// entry explicitly closes the other method, even when configured.
+	if len(entries) == 1 {
+		if name, _, pinned := strings.Cut(entries[0], ":"); pinned {
+			m.Google = m.Google && name == ProviderGoogle
+			m.Access = m.Access && name == ProviderAccess
+		}
+	}
+	return m
 }
