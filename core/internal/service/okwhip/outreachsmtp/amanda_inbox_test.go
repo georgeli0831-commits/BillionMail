@@ -98,6 +98,62 @@ func TestAmandaAliHeaderSubset(t *testing.T) {
 	}
 }
 
+type aliFetchSink struct {
+	net.Conn
+	got   []byte
+	limit int
+	fail  error
+}
+
+func (s *aliFetchSink) Write(p []byte) (int, error) {
+	s.got = bytes.Clone(p)
+	if s.fail != nil {
+		return 0, s.fail
+	}
+	if s.limit > 0 && s.limit < len(p) {
+		return s.limit, nil
+	}
+	return len(p), nil
+}
+
+func TestAliHeaderConnWritesOnlyExactPeek(t *testing.T) {
+	for _, name := range amandaHeaderFields {
+		if strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
+			t.Fatal("not an IMAP atom")
+		}
+	}
+	prefix := "T42 FETCH 7 (UID BODY.PEEK[HEADER.FIELDS ("
+	request := prefix + string(amandaQuotedFields)
+	normalized := prefix + string(amandaAtomFields)
+	for _, tc := range []struct{ in, expected string }{
+		{request, normalized},
+		{strings.Replace(request, "7 ", "7:56 ", 1), strings.Replace(normalized, "7 ", "7:56 ", 1)},
+		{"T3 LOGIN " + string(amandaQuotedFields), ""},
+		{"T1 NOOP\r\n" + request, ""},
+		{strings.Replace(request, "From", "Other", 1), ""},
+		{strings.Replace(request, ".PEEK", "", 1), ""},
+		{strings.Replace(request, "0.8192", "0.42", 1), ""},
+		{request[:len(request)-1], ""},
+		{"T8 UID FETCH 14 (UID BODY.PEEK[1]<0.32768>)\r\n", ""},
+	} {
+		if tc.expected == "" {
+			tc.expected = tc.in
+		}
+		sink := &aliFetchSink{}
+		buf := []byte(tc.in)
+		n, err := (aliHeaderConn{sink}).Write(buf)
+		if err != nil || n != len(buf) || string(sink.got) != tc.expected || string(buf) != tc.in {
+			t.Fatal("unexpected command translation")
+		}
+	}
+	for _, s := range []*aliFetchSink{{limit: 3}, {fail: net.ErrClosed}} {
+		n, err := (aliHeaderConn{s}).Write([]byte(request))
+		if n != 0 || err == nil || (s.fail != nil && err != s.fail) {
+			t.Fatal("write failure hidden")
+		}
+	}
+}
+
 func TestAmandaInboundHeader(t *testing.T) {
 	got, ok := parseAmandaHeader([]byte(customerHeaders))
 	if !ok || got.Reference != replyRef || got.Sender != "buyer@kitchen.example" || got.MessageID != customerID || got.Subject != "Re: product" {
@@ -183,7 +239,7 @@ func amandaMailboxFixture(raw net.Conn, cert tls.Certificate) string {
 			send("* OK [UIDVALIDITY 7] stable")
 			send("%s OK [READ-ONLY] selected", tag)
 		case 2:
-			if !strings.HasPrefix(command, "FETCH 31:80 (UID BODY.PEEK[HEADER.FIELDS (") || !strings.HasSuffix(command, ")]<0.8192>)") {
+			if command != "FETCH 31:80 (UID BODY.PEEK[HEADER.FIELDS (From In-Reply-To References Auto-Submitted Message-ID Subject Return-Path Precedence Resent-From Resent-Sender X-Forwarded-For X-Forwarded-To X-Forwarded-From X-Autoreply X-Autorespond X-Loop List-Id List-Unsubscribe)]<0.8192>)" {
 				return "headers"
 			}
 			fields, _, _ := strings.Cut(strings.TrimPrefix(command, "FETCH 31:80 (UID BODY.PEEK[HEADER.FIELDS ("), ")]")

@@ -75,7 +75,7 @@ func readMailbox[T any](ctx context.Context, dial func(context.Context, string, 
 	if conn.HandshakeContext(ctx) != nil {
 		return empty, ErrTransport
 	}
-	c := imapclient.New(conn, nil)
+	c := imapclient.New(aliHeaderConn{conn}, nil)
 	defer c.Close()
 	if c.WaitGreeting() != nil || c.State() != imap.ConnStateNotAuthenticated {
 		return empty, ErrTransport

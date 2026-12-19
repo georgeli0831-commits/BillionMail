@@ -98,6 +98,36 @@ var automatedFields = []string{
 	"X-Autoreply", "X-Autorespond", "X-Loop", "List-Id", "List-Unsubscribe",
 }
 
+var amandaHeaderFields = append([]string{"From", "In-Reply-To", "References", "Auto-Submitted", "Message-ID", "Subject", "Return-Path", "Precedence"}, automatedFields...)
+
+// AliMail rejects go-imap's quoted header names with BAD. Use IMAP atoms for
+// this one fixed header selection only. go-imap flushes the short FETCH in a
+// single Write. If the command format changes, leave the original untouched.
+// Never rewrite credentials, user data or the message part requests.
+var (
+	amandaFetchPrefix  = regexp.MustCompile(`^T[1-9][0-9]* FETCH [1-9][0-9]*(:[1-9][0-9]*)? \(UID BODY\.PEEK\[HEADER\.FIELDS \($`)
+	amandaQuotedFields = []byte(`"` + strings.Join(amandaHeaderFields, `" "`) + `")]<0.8192>)` + "\r\n")
+	amandaAtomFields   = []byte(strings.Join(amandaHeaderFields, " ") + ")]<0.8192>)\r\n")
+)
+
+type aliHeaderConn struct{ net.Conn }
+
+func (c aliHeaderConn) Write(p []byte) (int, error) {
+	prefix, ok := bytes.CutSuffix(p, amandaQuotedFields)
+	if !ok || !amandaFetchPrefix.Match(prefix) {
+		return c.Conn.Write(p)
+	}
+	wire := append(bytes.Clone(prefix), amandaAtomFields...)
+	n, err := c.Conn.Write(wire)
+	if err != nil {
+		return 0, err
+	}
+	if n != len(wire) {
+		return 0, io.ErrShortWrite
+	}
+	return len(p), nil
+}
+
 var autoSubject = regexp.MustCompile("(?i)^(?:fwd?|转发|自动回复|auto[ -]?reply|automatic reply|out of office)[:： ]")
 
 func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
@@ -141,8 +171,7 @@ func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
 // unrelated message into the same sequence slot between FETCH commands.
 func scanAmanda(c *imapclient.Client, seq imap.SeqSet, match func(string, string) bool) (amandaScan, error) {
 	var result amandaScan
-	fields := append([]string{"From", "In-Reply-To", "References", "Auto-Submitted", "Message-ID", "Subject", "Return-Path", "Precedence"}, automatedFields...)
-	header := &imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: fields, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
+	header := &imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: amandaHeaderFields, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
 	headers, err := readSections(c, seq, header)
 	if err != nil {
 		return result, err
