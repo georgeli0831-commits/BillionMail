@@ -21,6 +21,7 @@ const composer = (props = {}) =>
 		'./AmandaCompose.vue': {},
 		'./BulkRecipientPicker.vue': {},
 		'./SheetRecipients.vue': {},
+		'./AddressHistory.vue': {},
 	})
 
 const rows = Array.from({ length: 700 }, (_, i) => ({
@@ -250,6 +251,7 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 			{
 				'../sheet-recipients': sheet,
 				'../amanda': amanda,
+				'./ManualEntry.vue': {},
 				'@/store': { useUserStore: () => user },
 				'../send-history': {
 					async matchHistory(...args) {
@@ -490,4 +492,133 @@ test('Amanda rejects contradictory eligibility, and preserves the single-review 
 			length > 50 ? Math.ceil(length / 50) : undefined
 		)
 	}
+})
+
+test('single and batch entry share valid rows, discard duplicate spellings and reject malformed pastes atomically', async () => {
+	const props = reactive({ disabled: false, mode: 'single', rows: [] })
+	const form = await componentAt(
+		'market/task/components/ManualEntry.vue',
+		props,
+		{ '../sheet-recipients': sheet },
+		{},
+		{
+			expose() {},
+			emit(name, value) {
+				assert.equal(name, 'append')
+				props.rows.push(...JSON.parse(JSON.stringify(value)))
+			},
+		}
+	)
+	form.address.value = 'Buyer@EXAMPLE.invalid'
+	form.contact.value = 'First'
+	form.company.value = 'Company'
+	assert.equal(form.add(), true)
+	assert.equal(form.pending.value, false)
+	props.mode = 'batch'
+	form.batch.value =
+		'buyer@example.invalid, b@example.invalid；c@example.invalid\nd@example.invalid\tOther\tExample, Inc.'
+	assert.equal(form.add(), true)
+	assert.match(form.notice.value, /跳过 1 个重复邮箱/)
+	assert.deepEqual(props.rows, [
+		['Buyer@example.invalid', 'First', 'Company'],
+		['b@example.invalid', '', ''],
+		['c@example.invalid', '', ''],
+		['d@example.invalid', 'Other', 'Example, Inc.'],
+	])
+	for (const paste of [
+		'bad@example.invalid, not-valid',
+		'foo@example.invalid\t=untrusted',
+		'foo@example.invalid\tAlice\tA\tExtra',
+		'foo@example.invalid\thidden\u202ename',
+	]) {
+		form.batch.value = paste
+		assert.equal(form.add(), false)
+		assert.equal(props.rows.length, 4)
+		assert.equal(form.batch.value, paste)
+	}
+	form.batch.value = Array.from({ length: 996 }, (_, i) => 'x' + i + '@example.invalid').join('\n')
+	assert.equal(form.add(), true)
+	assert.equal(props.rows.length, 1000)
+	form.batch.value = 'overflow@example.invalid'
+	assert.equal(form.add(), false)
+	assert.equal(props.rows.length, 1000)
+	props.disabled = true
+	form.clearList()
+	assert.equal(props.rows.length, 1000)
+})
+
+test('Amanda contact hints are restricted to eligible selected rows and never follow another source', async () => {
+	const page = await composer({ amanda: true })
+	const group = rows.slice(0, 4)
+	const key = group[0].email
+	const manual = { contact: 'Manual', company: 'Manual Company' }
+	const fromSheet = { contact: 'Sheet', company: 'Sheet Company' }
+	page.sheetPicker.value = { contacts: { [key]: fromSheet, [group[3].email]: fromSheet } }
+	page.manualPicker.value = { contacts: { [key]: manual } }
+	page.sheetChanged(addresses(group))
+	assert.equal(Object.keys(page.contacts.value).length, 0)
+	page.review.value = saved(group, 1)
+	assert.deepEqual(Object.keys(page.contacts.value), [key])
+	assert.equal(page.contacts.value[key].contact, 'Sheet')
+	page.source.value = 'manual'
+	assert.equal(Object.keys(page.contacts.value).length, 0)
+	page.manualChanged(addresses(group.slice(0, 1)))
+	page.review.value = saved(group.slice(0, 1), 2)
+	assert.equal(page.contacts.value[key].contact, 'Manual')
+	assert.equal(page.reviewInput.value, group[0].delivery_address)
+	page.manualChanged('')
+	assert.equal(page.readyReview.value, null)
+	assert.equal(Object.keys(page.contacts.value).length, 0)
+	for (const source of ['group', 'saved']) {
+		page.source.value = source
+		page.review.value = saved(group.slice(0, 1), 3)
+		assert.equal(Object.keys(page.contacts.value).length, 0)
+	}
+})
+
+test('manual picker additions preserve exclusions and never put names into the address submission', async () => {
+	const user = reactive({ isLogin: true, login: { token: 'fixture' } })
+	const changes = []
+	const page = await componentAt(
+		'market/task/components/SheetRecipients.vue',
+		reactive({ amanda: true, manualMode: 'batch', disabled: false }),
+		{
+			'./ManualEntry.vue': {},
+			'../sheet-recipients': sheet,
+			'../amanda': amanda,
+			'@/store': { useUserStore: () => user },
+			'../send-history': sendHistory,
+			'@/views/overview/mail-health': {
+				async requestHealth(action, inputs) {
+					assert.equal(action, 'amanda_send_index')
+					assert.deepEqual(Object.keys(inputs), [])
+					return { salt: 'f'.repeat(32), rows: [] }
+				},
+			},
+			'@/views/outreach/sourcing/parser-client': {},
+		},
+		{ AbortController, window: { setTimeout, clearTimeout } },
+		{
+			expose() {},
+			emit(name, value) {
+				if (name === 'change') changes.push(value)
+			},
+		}
+	)
+	page.appendManual([
+		['A@example.invalid', 'Alice', 'Example 1'],
+		['b@example.invalid', 'Bob', 'Example 2'],
+	])
+	await nextTick()
+	page.toggle(page.report.value.rows[0], false)
+	page.appendManual([['c@example.invalid', 'Carol', 'Example 3']])
+	assert.equal(changes.at(-1), 'b@example.invalid\nc@example.invalid')
+	assert.equal(page.contacts.value['a@example.invalid'], undefined)
+	assert.equal(page.contacts.value['b@example.invalid'].company, 'Example 2')
+	page.removeManual(page.report.value.rows[1])
+	assert.equal(changes.at(-1), 'c@example.invalid')
+	assert.deepEqual(Object.keys(page.contacts.value), ['c@example.invalid'])
+	user.isLogin = false
+	assert.equal(changes.at(-1), '')
+	assert.equal(Object.keys(page.contacts.value).length, 0)
 })

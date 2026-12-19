@@ -55,12 +55,21 @@
 		</div>
 		<sheet-recipients
 			v-show="source === 'sheet'"
+			ref="sheetPicker"
 			:amanda="amanda"
 			:disabled="previewBusy || campaignBusy || campaignLocked || queuedSheet"
 			:processed="processed"
 			:reviewed="reviewed"
 			@busy="sheetBusy = $event"
 			@change="sheetChanged" />
+		<sheet-recipients
+			v-if="amanda"
+			v-show="source === 'manual'"
+			ref="manualPicker"
+			:manual-mode="manualMode"
+			amanda
+			:disabled="locked || !!inactive"
+			@change="manualChanged" />
 		<p v-if="source === 'saved'" class="mt-12px">
 			可重开你最近提交的 30 份名单。<template v-if="amanda"
 				>超过 50 人的名单会分段保存，重新打开时每次查看一组。</template
@@ -88,7 +97,7 @@
 			</ul>
 		</div>
 		<n-input
-			v-if="source === 'manual'"
+			v-if="!amanda && source === 'manual'"
 			v-model:value="addresses"
 			class="mt-12px"
 			type="textarea"
@@ -105,15 +114,42 @@
 			:company-ids="source === 'customer' ? (selection?.companyIds ?? emptyIds) : emptyIds"
 			:companies="selection?.companies ?? emptyCompanies"
 			:manual-recipients="reviewInput"
-			:from-sheet="source === 'sheet' || source === 'group'"
+			:from-sheet="source === 'sheet' || source === 'group' || (amanda && source === 'manual')"
+			:from-manual="amanda && source === 'manual'"
 			:from-group="source === 'group'"
 			:saved-direct="source === 'saved'"
 			:disabled="
-				sheetBusy || campaignBusy || campaignLocked || (source !== 'saved' && !!review?.campaign)
+				sheetBusy ||
+				campaignBusy ||
+				campaignLocked ||
+				manualPending ||
+				(source !== 'saved' && !!review?.campaign)
 			"
 			separate-campaign
 			@busy="previewBusy = $event"
-			@review="review = $event" />
+			@review="review = $event">
+			<template v-if="amanda" #recipient-tools>
+				<n-button :disabled="groupsDisabled" :loading="checking" @click="checkRecipients"
+					>核对是否发过</n-button
+				>
+				<n-button-group aria-label="手动添加方式">
+					<n-button
+						v-for="option in manualOptions"
+						:key="option.mode"
+						:disabled="groupsDisabled"
+						:aria-pressed="source === 'manual' && manualMode === option.mode"
+						:type="source === 'manual' && manualMode === option.mode ? 'primary' : 'default'"
+						@click="openManual(option.mode)"
+						>{{ option.label }}</n-button
+					>
+				</n-button-group>
+			</template>
+		</bulk-mail-preview>
+		<p v-if="amanda && historyTip" role="status" class="mt-8px">{{ historyTip }}</p>
+		<address-history
+			v-if="amanda && (source === 'saved' || source === 'group')"
+			ref="existingHistory"
+			:addresses="selectedContacts" />
 		<n-flex v-if="source === 'sheet' && review" align="center" class="mt-12px">
 			<n-button :disabled="locked" @click="nextGroup">继续选下一组</n-button>
 			<span>已保存 {{ review.recipient_count }} 个邮箱。换组不会发送邮件，下一组需重新勾选。</span>
@@ -123,7 +159,8 @@
 		v-if="amanda"
 		:review-id="readyReview?.id"
 		:review-ids="readyReview?.review_ids"
-		:disabled="!!inactive || previewBusy || sheetBusy"
+		:disabled="!!inactive || previewBusy || sheetBusy || manualPending"
+		:contacts="contacts"
 		:expected-recipients="eligibleRecipients"
 		:other-campaign="!!review?.campaign"
 		@busy="campaignBusy = $event" />
@@ -144,7 +181,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk-mail-preview'
 import type { BatchCompany } from '@/types/customer-batches'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
@@ -156,6 +193,7 @@ import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
 import AmandaCompose from './AmandaCompose.vue'
 import BulkRecipientPicker from './BulkRecipientPicker.vue'
 import SheetRecipients from './SheetRecipients.vue'
+import AddressHistory from './AddressHistory.vue'
 import { canReviewAmanda } from '../amanda-sheet'
 
 type CustomerSelection = {
@@ -184,6 +222,28 @@ const manager = ref<InstanceType<typeof GroupManager>>()
 const quickGroups = ref<InstanceType<typeof QuickGroups>>()
 const selection = ref<CustomerSelection | null>(null)
 const addresses = ref('')
+const manualOptions = [
+	{ mode: 'single', label: '单个输入' },
+	{ mode: 'batch', label: '批量输入' },
+] as const
+const manualMode = ref<'single' | 'batch'>('single')
+const sheetPicker = ref<InstanceType<typeof SheetRecipients>>()
+const manualPicker = ref<InstanceType<typeof SheetRecipients>>()
+const existingHistory = ref<InstanceType<typeof AddressHistory>>()
+const activePicker = computed(() =>
+	source.value === 'manual'
+		? manualPicker.value
+		: source.value === 'sheet'
+			? sheetPicker.value
+			: undefined
+)
+const manualPending = computed(
+	() => !!props.amanda && source.value === 'manual' && !!manualPicker.value?.pending
+)
+const checking = computed(
+	() => activePicker.value?.historyState === 'checking' || !!existingHistory.value?.checking
+)
+const historyTip = ref('')
 const pickerOpen = ref(false)
 const previewBusy = ref(false)
 const campaignBusy = ref(false)
@@ -223,6 +283,38 @@ const selectedContacts = computed(() => {
 	return []
 })
 
+const contacts = computed(() => {
+	const hints: Record<string, { contact: string; company: string }> = {}
+	if (!props.amanda || !readyReview.value || !activePicker.value) return hints
+	const current = activePicker.value.contacts
+	for (const email of eligibleRecipients.value) {
+		const key = email.toLowerCase()
+		if (current[key]) hints[key] = current[key]
+	}
+	return hints
+})
+function manualChanged(next: string) {
+	if (source.value === 'manual' && next !== addresses.value) review.value = null
+	addresses.value = next
+}
+function openManual(mode: 'single' | 'batch') {
+	if (!props.amanda || groupsDisabled.value) return
+	manualMode.value = mode
+	source.value = 'manual'
+	historyTip.value = ''
+	void nextTick(() => manualPicker.value?.focus())
+}
+function checkRecipients() {
+	if (!props.amanda || groupsDisabled.value) return
+	if (activePicker.value) {
+		historyTip.value = activePicker.value.recheck()
+		return
+	}
+	historyTip.value = existingHistory.value?.recheck() || ''
+}
+watch([source, reviewInput], () => {
+	historyTip.value = ''
+})
 function pickGroup(input: string[], groupId: number) {
 	if (!Number.isSafeInteger(groupId) || groupId <= 0) return
 	if (!props.amanda || props.inactive || locked.value || queuedSheet.value) return
@@ -258,7 +350,8 @@ watch(locked, value => emit('busy', value), { flush: 'sync' })
 watch(
 	() => props.amanda,
 	() => {
-		if (source.value === 'group') source.value = 'sheet'
+		if (source.value === 'group' || source.value === 'manual') source.value = 'sheet'
+		addresses.value = ''
 		groupAddresses.value = []
 		review.value = null
 	},

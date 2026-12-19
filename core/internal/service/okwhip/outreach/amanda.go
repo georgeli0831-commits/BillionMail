@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,26 +20,38 @@ import (
 )
 
 const (
-	amandaTTL = 10 * time.Minute
-	amandaRun = 4 * time.Hour
+	amandaTTL            = 10 * time.Minute
+	amandaRun            = 4 * time.Hour
+	maxPersonalizedBytes = 768 << 10
 )
 
 var (
-	ErrSelection = errors.New("名单状态已变化，请核对退订、禁联、已发送或待确认的记录，再重新审核")
-	ErrRequest   = errors.New("请先核对本批收件人和邮件内容")
+	ErrSelection      = errors.New("名单状态已变化，请核对退订、禁联、已发送或待确认的记录，再重新审核")
+	ErrRequest        = errors.New("请先核对本批收件人和邮件内容")
+	amandaPlaceholder = regexp.MustCompile(`(?i)\{\{\s*(?:contact|company)\s*\}\}`)
 )
 
 type AmandaLookup struct {
 	ReviewIDs []int64 `json:"review_ids,omitempty"`
 	ReviewID  int64   `json:"review_id"`
 }
+
+// AmandaPersonalized contains the exact, editable text reviewed for one
+// address. It cannot override identity, envelope recipients or footer.
+type AmandaPersonalized struct {
+	Recipient string `json:"recipient"`
+	Subject   string `json:"subject"`
+	Body      string `json:"body"`
+}
+
 type AmandaDraft struct {
-	ReviewIDs     []int64  `json:"review_ids,omitempty"`
-	ReviewID      int64    `json:"review_id"`
-	Recipients    []string `json:"recipients"`
-	Subject       string   `json:"subject"`
-	Body          string   `json:"body"`
-	BatchReviewed bool     `json:"batch_reviewed"`
+	ReviewIDs     []int64              `json:"review_ids,omitempty"`
+	ReviewID      int64                `json:"review_id"`
+	Recipients    []string             `json:"recipients"`
+	Subject       string               `json:"subject"`
+	Body          string               `json:"body"`
+	BatchReviewed bool                 `json:"batch_reviewed"`
+	Personalized  []AmandaPersonalized `json:"personalized,omitempty"`
 }
 
 type AmandaConfirm struct {
@@ -72,13 +85,14 @@ type AmandaStatus struct {
 type AmandaPreview struct {
 	ReviewIDs []int64 `json:"review_ids,omitempty"`
 	AmandaStatus
-	ReviewID    int64    `json:"review_id"`
-	Fingerprint string   `json:"fingerprint"`
-	ExpiresAt   int64    `json:"expires_at"`
-	Recipients  []string `json:"recipients"`
-	Subject     string   `json:"subject"`
-	Body        string   `json:"body"`
-	Footer      string   `json:"footer"`
+	ReviewID     int64                `json:"review_id"`
+	Fingerprint  string               `json:"fingerprint"`
+	ExpiresAt    int64                `json:"expires_at"`
+	Recipients   []string             `json:"recipients"`
+	Subject      string               `json:"subject"`
+	Body         string               `json:"body"`
+	Footer       string               `json:"footer"`
+	Personalized []AmandaPersonalized `json:"personalized,omitempty"`
 }
 
 type amandaService struct {
@@ -124,6 +138,12 @@ func (s amandaService) preview(ctx context.Context, db gdb.DB, actor int64, in A
 	return p, nil
 }
 
+func validAmandaText(subject, body string, template bool) bool {
+	return len(body) <= 32000 && validText(subject, 1, 160, false) && validText(body, 1, 32000, true) &&
+		strings.TrimSpace(subject) == subject && strings.TrimSpace(body) == body &&
+		(template || (!amandaPlaceholder.MatchString(subject) && !amandaPlaceholder.MatchString(body)))
+}
+
 func validateDraft(in AmandaDraft) error {
 	if in.ReviewID <= 0 || len(in.Recipients) < 1 || len(in.Recipients) > bulkmail.MaxAmandaRecipients {
 		return ErrSelection
@@ -131,13 +151,31 @@ func validateDraft(in AmandaDraft) error {
 	if !in.BatchReviewed {
 		return ErrRequest
 	}
-	if !validText(in.Subject, 1, 160, false) || !validText(in.Body, 1, 32000, true) || len(in.Body) > 32000 ||
-		strings.TrimSpace(in.Subject) != in.Subject || strings.TrimSpace(in.Body) != in.Body {
+	if !validAmandaText(in.Subject, in.Body, in.Personalized != nil) {
 		return outreachsmtp.ErrMessage
 	}
 	for _, v := range in.Recipients {
 		if !outreachsmtp.ValidAmandaRecipient(v) {
 			return ErrSelection
+		}
+	}
+	// Omission keeps existing uniform drafts. An explicit empty or partial
+	// array must never silently fall back to the shared template.
+	if in.Personalized != nil {
+		if len(in.Personalized) != len(in.Recipients) {
+			return ErrSelection
+		}
+		for i, item := range in.Personalized {
+			if item.Recipient != in.Recipients[i] {
+				return ErrSelection
+			}
+			if !validAmandaText(item.Subject, item.Body, false) {
+				return outreachsmtp.ErrMessage
+			}
+		}
+		raw, err := json.Marshal(in.Personalized)
+		if err != nil || len(raw) > maxPersonalizedBytes {
+			return outreachsmtp.ErrMessage
 		}
 	}
 	return nil
@@ -177,7 +215,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		grants[i] = grant
 	}
 	p := AmandaPreview{AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
-		Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
+		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
 	if p.Enabled && len(emails)-index > p.Remaining {
 		p.Enabled = false
 		p.BlockReason = "今日额度不足，请减少勾选数量。"
@@ -259,7 +297,11 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 		if err != nil {
 			return err
 		}
-		msg = outreachsmtp.Message{Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: p.Subject, Body: p.Body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
+		subject, body := p.Subject, p.Body
+		if p.Personalized != nil {
+			subject, body = p.Personalized[index].Subject, p.Personalized[index].Body
+		}
+		msg = outreachsmtp.Message{Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: subject, Body: body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
 		return recordOutbound(ctx, tx, actor, r.Reference, msg, now.Unix())
 	})
 	if err != nil {

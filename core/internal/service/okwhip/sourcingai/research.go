@@ -5,7 +5,6 @@ import (
 	"billionmail-core/internal/service/okwhip/sourcing"
 	"billionmail-core/internal/service/okwhip/sourcingweb"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
@@ -172,7 +171,7 @@ func (s *Store) researchCompany(ctx context.Context, j job, snapshot companySnap
 			return result, callErr
 		}
 		modelAnswered = true
-		validated, err := validateOutputDetailedForTarget(response.Content, promptPages, j.Input.TargetChannel, detail.Company.Domain)
+		validated, err := request.validate(response.Content, promptPages, j.Input.TargetChannel, detail.Company.Domain)
 		result.OutputWarnings = mergeOutputWarnings(result.OutputWarnings, validated.Warnings)
 		if err != nil {
 			return result, err
@@ -257,9 +256,13 @@ func fitPromptForTarget(model modelConfig, name string, pages []sourcingweb.Page
 		for index := range copyPages {
 			copyPages[index].Text = cutBytes(pages[index].Text, cap)
 		}
-		request := modelPromptForTarget(name, copyPages, output, target)
-		raw, _ := json.Marshal(request.Messages)
-		if len(raw) <= available {
+		var request modelRequest
+		if strings.EqualFold(model.Supplier, "deepseek") && len(copyPages) == 1 {
+			request = evidencePrompt(name, copyPages[0], output, target)
+		} else {
+			request = modelPromptForTarget(name, copyPages, output, target)
+		}
+		if request.reservation() <= budget.MaxTokens-budget.ReservedTokens {
 			return request, copyPages, nil
 		}
 	}

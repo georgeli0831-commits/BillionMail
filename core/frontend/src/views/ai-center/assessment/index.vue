@@ -122,6 +122,13 @@
 	<results
 		v-if="state.result"
 		:companies="state.result.companies"
+		:review-strategy="
+			state.result.run.mode === 'research' &&
+			terminalStatuses.has(state.result.run.status) &&
+			!state.result.run.budget.usage_uncertain
+				? state.result.run.strategy_id
+				: 0
+		"
 		:text-only-whats-app-links="protectWhatsAppLinks"
 		@changed="changed = true" />
 </template>

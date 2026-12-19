@@ -65,6 +65,8 @@ const status = ref<SearchProviderStatus | null>(null),
 let sequence = 0
 async function load() {
 	const current = ++sequence
+	status.value = null
+	emit('status', null)
 	loading.value = true
 	failed.value = false
 	try {
@@ -74,7 +76,11 @@ async function load() {
 			typeof data.enabled !== 'boolean' ||
 			typeof data.configured !== 'boolean' ||
 			typeof data.storage_rights_confirmed !== 'boolean' ||
-			!['not_configured', 'storage_rights_required', 'ready'].includes(data.status)
+			!['not_configured', 'storage_rights_required', 'ready'].includes(data.status) ||
+			(data.status === 'ready' &&
+				!(data.enabled && data.configured && data.storage_rights_confirmed)) ||
+			(data.status === 'storage_rights_required' &&
+				!(data.enabled && data.configured && !data.storage_rights_confirmed))
 		)
 			throw new Error()
 		if (current === sequence) {

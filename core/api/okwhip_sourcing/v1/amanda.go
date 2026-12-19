@@ -8,6 +8,9 @@ type MailAmandaInboxReq struct {
 type MailAmandaPreferencesReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_preferences" method:"post" tags:"邮件回复" summary:"负责人管理回复模式和预设"`
 }
+type MailAmandaAIDraftReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_ai_draft" method:"post" tags:"邮件营销" summary:"负责人按选定场景生成通用草稿，不传客户信息"`
+}
 type MailAmandaComposeDraftReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_compose_draft" method:"post" tags:"邮件营销" summary:"负责人读取或保存撰写中的邮件草稿"`
 }

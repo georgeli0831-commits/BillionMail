@@ -87,9 +87,12 @@ func (s *Store) reserveHTTP(ctx context.Context, j job) error {
 	})
 	return err
 }
-func (s *Store) reserveModel(ctx context.Context, j job, request modelRequest) (int, error) {
+func (request modelRequest) reservation() int {
 	raw, _ := json.Marshal(request.Messages)
-	reservation := len(raw) + request.MaxOutput + 1024
+	return len(raw) + request.MaxOutput + 1024
+}
+func (s *Store) reserveModel(ctx context.Context, j job, request modelRequest) (int, error) {
+	reservation := request.reservation()
 	_, err := s.budget(ctx, j, func(b *Budget) error {
 		if b.UsageUncertain || b.ModelCalls >= b.MaxModelCalls || reservation > b.MaxTokens-b.ReservedTokens {
 			return ErrBudget
@@ -100,9 +103,14 @@ func (s *Store) reserveModel(ctx context.Context, j job, request modelRequest) (
 	})
 	return reservation, err
 }
+func accountedUsage(response modelResponse, reservation, outputLimit int) bool {
+	return response.Input > 0 && response.Output > 0 && response.Output <= outputLimit &&
+		response.Total == response.Input+response.Output && response.Total <= reservation && response.Total > 0
+}
+
 func (s *Store) settleModel(ctx context.Context, j job, reservation, outputLimit int, response modelResponse, callErr error) error {
 	knownResponseError := errors.Is(callErr, ErrOutputTruncated) || errors.Is(callErr, ErrInvalid)
-	invalid := (callErr != nil && !knownResponseError) || response.Input <= 0 || response.Output <= 0 || response.Total != response.Input+response.Output || response.Total > reservation || response.Output > outputLimit
+	invalid := (callErr != nil && !knownResponseError) || !accountedUsage(response, reservation, outputLimit)
 	accountCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	_, err := s.changeBudget(accountCtx, j, false, func(b *Budget) error {

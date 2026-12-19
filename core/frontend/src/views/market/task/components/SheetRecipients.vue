@@ -1,76 +1,91 @@
 <template>
-	<section class="sheet-picker" aria-label="从表格选择收件人" :aria-busy="loading">
-		<n-flex align="center">
-			<input
-				ref="input"
-				type="file"
-				accept=".csv,.xls,.xlsx"
-				hidden
-				aria-label="选择收件人表格"
-				:disabled="locked"
-				@change="chooseFile" />
-			<n-button :disabled="locked" :loading="loading" @click="input?.click()">
-				{{ file ? '更换表格' : '选择表格' }}
-			</n-button>
-			<n-button
-				class="download-template"
-				type="primary"
-				secondary
-				:disabled="locked"
-				:loading="downloading"
-				@click="template"
-				>下载模板</n-button
-			>
-			<span v-if="file" class="sheet-file">{{ file.name }}</span>
-			<n-button v-if="file" text :disabled="locked" @click="removeFile">移除表格</n-button>
-			<span v-else class="text-secondary">CSV、XLS、XLSX · 5 MiB 以内 · 最多 1000 行数据</span>
-		</n-flex>
-		<p v-if="downloadError" role="alert">模板下载失败，请重试。</p>
-		<p class="text-secondary">
-			模板每行填写一个邮箱，联系人和公司为选填。表格只在浏览器中读取。点击下方“{{
-				amanda ? '核对并保存所选名单' : '群发预检'
-			}}”后，才会把勾选的邮箱提交到自有后台。不会上传原表和公司名，也不会发信。
-		</p>
-		<div v-if="names.length" class="sheet-fields">
-			<div v-if="names.length > 1">
-				<div>工作表</div>
-				<n-select
-					aria-label="工作表"
-					placeholder="选择工作表"
-					:value="sheetIndex"
-					:options="names.map((label, value) => ({ label, value }))"
+	<section
+		class="sheet-picker"
+		:class="{ 'manual-picker': !!manualMode }"
+		:aria-label="manualMode ? '手动添加收件人' : '从表格选择收件人'"
+		:aria-busy="loading">
+		<ManualEntry
+			v-if="manualMode"
+			ref="manual"
+			:key="session"
+			:mode="manualMode"
+			:disabled="locked"
+			:rows="sheet?.rows ?? []"
+			@append="appendManual"
+			@clear="setManual([])" />
+		<template v-else>
+			<n-flex align="center">
+				<input
+					ref="input"
+					type="file"
+					accept=".csv,.xls,.xlsx"
+					hidden
+					aria-label="选择收件人表格"
 					:disabled="locked"
-					@update:value="chooseSheet" />
+					@change="chooseFile" />
+				<n-button :disabled="locked" :loading="loading" @click="input?.click()">
+					{{ file ? '更换表格' : '选择表格' }}
+				</n-button>
+				<n-button
+					class="download-template"
+					type="primary"
+					secondary
+					:disabled="locked"
+					:loading="downloading"
+					@click="template"
+					>下载模板</n-button
+				>
+				<span v-if="file" class="sheet-file">{{ file.name }}</span>
+				<n-button v-if="file" text :disabled="locked" @click="removeFile">移除表格</n-button>
+				<span v-else class="text-secondary">CSV、XLS、XLSX · 5 MiB 以内 · 最多 1000 行数据</span>
+			</n-flex>
+			<p v-if="downloadError" role="alert">模板下载失败，请重试。</p>
+			<p class="text-secondary">
+				模板每行填写一个邮箱，联系人和公司为选填。表格只在浏览器中读取。点击下方“{{
+					amanda ? '核对并保存所选名单' : '群发预检'
+				}}”后，才会把勾选的邮箱提交到自有后台。保存名单不会上传原表或公司名，也不会发信。
+			</p>
+			<div v-if="names.length" class="sheet-fields">
+				<div v-if="names.length > 1">
+					<div>工作表</div>
+					<n-select
+						aria-label="工作表"
+						placeholder="选择工作表"
+						:value="sheetIndex"
+						:options="names.map((label, value) => ({ label, value }))"
+						:disabled="locked"
+						@update:value="chooseSheet" />
+				</div>
+				<template v-if="sheet">
+					<div>
+						<div>邮箱列</div>
+						<n-select
+							aria-label="邮箱列"
+							placeholder="选择邮箱列"
+							:value="columns.email"
+							:options="columnOptions"
+							:disabled="locked"
+							@update:value="chooseEmail" />
+					</div>
+					<div>
+						<div>公司列（选填）</div>
+						<n-select
+							aria-label="公司列"
+							placeholder="不显示公司"
+							clearable
+							:value="columns.company"
+							:options="companyOptions"
+							:disabled="locked"
+							@update:value="chooseCompany" />
+					</div>
+					<n-checkbox :checked="columns.header" :disabled="locked" @update:checked="chooseHeader">
+						首行是表头
+					</n-checkbox>
+				</template>
 			</div>
-			<template v-if="sheet">
-				<div>
-					<div>邮箱列</div>
-					<n-select
-						aria-label="邮箱列"
-						placeholder="选择邮箱列"
-						:value="columns.email"
-						:options="columnOptions"
-						:disabled="locked"
-						@update:value="chooseEmail" />
-				</div>
-				<div>
-					<div>公司列（选填）</div>
-					<n-select
-						aria-label="公司列"
-						placeholder="不显示公司"
-						clearable
-						:value="columns.company"
-						:options="companyOptions"
-						:disabled="locked"
-						@update:value="chooseCompany" />
-				</div>
-				<n-checkbox :checked="columns.header" :disabled="locked" @update:checked="chooseHeader">
-					首行是表头
-				</n-checkbox>
-			</template>
-		</div>
-		<p v-if="loading" role="status">正在本地读取表格…</p>
-		<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
+			<p v-if="loading" role="status">正在本地读取表格…</p>
+			<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
+		</template>
 		<n-alert v-if="report?.message" type="info">{{ report.message }}</n-alert>
 		<template v-if="report?.rows.length">
 			<n-flex align="center" aria-live="polite">
@@ -127,7 +142,7 @@
 				<strong aria-live="polite">已选 {{ selected.size }} / {{ selectionLimit }}</strong>
 				<template v-if="amanda">
 					<n-button :disabled="locked || !allValid.length" @click="update(processedKeys(allValid))"
-						>全选本次导入（{{ allValid.length }}）</n-button
+						>{{ manualMode ? '全选手动名单' : '全选本次导入' }}（{{ allValid.length }}）</n-button
 					>
 					<n-button
 						v-if="historyState === 'ready'"
@@ -160,7 +175,9 @@
 				<n-button :disabled="locked || !selected.size" @click="clearSelection">清空选择</n-button>
 			</n-flex>
 			<p v-if="amanda" class="text-secondary">
-				全选本次导入包括本表所有有效去重邮箱，忽略筛选并替换勾选。可逐个取消，翻页保留勾选。发送前仍会复查。
+				{{
+					manualMode ? '全选手动名单包括已添加的全部邮箱' : '全选本次导入包括本表所有有效去重邮箱'
+				}}，忽略筛选并替换勾选。可逐个取消，翻页保留勾选。发送前仍会复查。
 				<template v-if="selected.size">可手动增减，重新按数量选择前请清空。</template>
 				<template v-else-if="pickCount && !validCount">请输入不超过当前可选数量的正整数。</template>
 			</p>
@@ -195,7 +212,16 @@
 							:class="{ prior: matches.has(row.key) }"
 							>{{ historyLabel(row.key) }}</strong
 						>
-						第 {{ row.line }} 行<template v-if="row.status !== 'available'">
+						<n-button
+							v-if="manualMode"
+							text
+							:disabled="locked"
+							:aria-label="'移除 ' + row.address"
+							@click="removeManual(row)"
+							>移除</n-button
+						>
+						<template v-else>第 {{ row.line }} 行</template
+						><template v-if="row.status !== 'available'">
 							· {{ row.reason || ROW_LABELS[row.status] }}</template
 						>
 					</span>
@@ -216,6 +242,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import ManualEntry from './ManualEntry.vue'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
 import { matchHistory, type HistoryEntry } from '../send-history'
@@ -244,8 +271,11 @@ const props = defineProps<{
 	processed?: string[]
 	reviewed?: string[]
 	amanda?: boolean
+	manualMode?: 'single' | 'batch'
 }>()
 const emit = defineEmits<{ change: [addresses: string]; busy: [value: boolean] }>()
+const session = ref(0)
+const manual = ref<InstanceType<typeof ManualEntry>>()
 const input = ref<HTMLInputElement>()
 const file = shallowRef<File>()
 const loading = ref(false)
@@ -265,6 +295,41 @@ const report = computed(
 	() =>
 		sheet.value && inspectRecipients(sheet.value, columns.value, processed.value, reviewed.value)
 )
+// These fields are local-only hints for rendering drafts. Never include them in review requests.
+const contacts = computed(() => {
+	const hints: Record<string, { contact: string; company: string }> = {}
+	if (props.amanda) {
+		for (const row of report.value?.rows ?? []) {
+			if (selected.value.has(row.key) && canSelect(row)) {
+				hints[row.key] = { contact: row.contact ?? '', company: row.company }
+			}
+		}
+	}
+	return hints
+})
+function setManual(rows: string[][], selectedKeys = new Set<string>()) {
+	if (locked.value || !props.amanda || !props.manualMode) return
+	columns.value = { email: 0, company: 2, header: true }
+	sheet.value = rows.length
+		? { sheet: '手动输入', columns: ['邮箱', '联系人', '公司'], rows }
+		: undefined
+	search.value = ''
+	filter.value = 'available'
+	page.value = 1
+	pickCount.value = ''
+	update(selectedKeys)
+}
+function appendManual(rows: string[][]) {
+	const keys = new Set(selected.value)
+	for (const [address] of rows) keys.add(address.toLowerCase())
+	setManual([...(sheet.value?.rows ?? []), ...rows], keys)
+}
+function removeManual(row: SheetRecipient) {
+	setManual(
+		(sheet.value?.rows ?? []).filter(([email]) => email.toLowerCase() !== row.key),
+		selected.value
+	)
+}
 const columnOptions = computed(
 	() =>
 		sheet.value?.columns.map((name, value) => ({
@@ -399,6 +464,7 @@ watch(
 watch(
 	() => [user.login.token, user.isLogin],
 	() => {
+		session.value++
 		version++
 		checking?.abort()
 		checking = undefined
@@ -543,6 +609,18 @@ function update(keys: Set<string>) {
 	selected.value = processedKeys(addresses)
 	emit('change', addresses.join('\n'))
 }
+const pending = computed(() => !!manual.value?.pending)
+function recheck() {
+	if (locked.value) return ''
+	if (manual.value?.pending) {
+		if (manual.value.add()) return ''
+		if (manual.value.pending) return '请先修正手动输入的邮箱或联系人信息。'
+	}
+	if (!allValid.value.length) return '请先选择表格或手动输入邮箱，再核对是否发过。'
+	void checkHistory()
+	return ''
+}
+defineExpose({ contacts, recheck, pending, focus: () => manual.value?.focus(), historyState })
 function toggle(row: SheetRecipient, checked: boolean) {
 	if (locked.value || !canSelect(row)) return
 	const keys = new Set(selected.value)

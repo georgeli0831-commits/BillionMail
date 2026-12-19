@@ -178,6 +178,12 @@
 					<n-alert v-if="reason" type="warning" role="status">{{ reason }}</n-alert>
 					<template v-else-if="!prepared">
 						<h2>回复客户</h2>
+						<amanda-writer
+							:key="active.id + '-' + latestIncoming(active)"
+							reply
+							:disabled="locked || !!pendingInsert"
+							:replace="!!draft"
+							@apply="value => (draft = value.body)" />
 						<select
 							v-if="preferences?.presets.length"
 							class="group-filter"
@@ -273,6 +279,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useGlobalStore, useUserStore } from '@/store'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
+import AmandaWriter from '../market/task/components/AmandaWriter.vue'
 import { readGroups, type GroupInfo } from '@/views/mail-groups/groups'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import { displayName, dispositions, mailbox, matchesReceipt } from '../market/task/amanda'

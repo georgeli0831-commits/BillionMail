@@ -16,6 +16,15 @@ import (
 // GenerateDraftJSON uses the selected saved model once, without streaming,
 // fallback, model-list requests, settings writes or delivery operations.
 func GenerateDraftJSON(ctx context.Context, supplier, model, system, input string) (string, error) {
+	return generateBoundedJSON(ctx, supplier, model, system, input, 8192)
+}
+
+// GenerateShortJSON uses the same broker restrictions with a smaller output budget.
+func GenerateShortJSON(ctx context.Context, supplier, model, system, input string) (string, error) {
+	return generateBoundedJSON(ctx, supplier, model, system, input, 768)
+}
+
+func generateBoundedJSON(ctx context.Context, supplier, model, system, input string, maxOutput int) (string, error) {
 	if !brokerhttp.Enabled() || !supplierIDPattern.MatchString(canonicalSupplier(supplier)) || !validModelID(model) || len(input) > 64<<10 || len(system) > 8000 {
 		return "", errors.New("翻译模型配置无效")
 	}
@@ -35,8 +44,8 @@ func GenerateDraftJSON(ctx context.Context, supplier, model, system, input strin
 		return "", errors.New("翻译模型连接不可用")
 	}
 	limit := info.MaxTokens
-	if limit > 8192 {
-		limit = 8192
+	if limit > maxOutput {
+		limit = maxOutput
 	}
 	body := map[string]any{"model": model, "messages": []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: system}, {Role: openai.ChatMessageRoleUser, Content: input}}, "stream": false}
 	switch canonicalSupplier(supplier) {

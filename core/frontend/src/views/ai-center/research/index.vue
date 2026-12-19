@@ -1,4 +1,12 @@
 <template>
+	<n-flex class="mb-16px" align="center">
+		<n-button secondary type="primary" @click="discovery?.focusPreview()"
+			>临时搜客（不保存）</n-button
+		>
+		<span class="text-secondary"
+			>可直接输入公网关键词，无需选择策略。填好后点击「单次临时测试」才会消耗搜索额度。</span
+		>
+	</n-flex>
 	<n-alert type="info" class="mb-16px"
 		>从已导入的海关或其他候选资料中，按关键词和客户参数查找公司。本地搜索不访问公网、不调用
 		AI，也不批准入库或发送邮件。公司类型和邮箱仍须核实。</n-alert
@@ -97,7 +105,7 @@
 			unknown
 			@changed="changed = true" />
 	</template>
-	<external-discovery :strategy="selectedStrategy" :filters="filters" />
+	<external-discovery ref="discovery" :strategy="selectedStrategy" :filters="filters" />
 </template>
 <script setup lang="ts">
 import type { Strategy } from '@/types/sourcing'
@@ -109,6 +117,7 @@ import { useSearchRun } from './use-run'
 import RunSummary from './RunSummary.vue'
 import SearchResults from './SearchResults.vue'
 import ExternalDiscovery from './ExternalDiscovery.vue'
+const discovery = ref<InstanceType<typeof ExternalDiscovery>>()
 const selectedStrategy = ref<Strategy | null>(null),
 	filters = ref(defaultFilters()),
 	perPage = ref<number | null>(20),

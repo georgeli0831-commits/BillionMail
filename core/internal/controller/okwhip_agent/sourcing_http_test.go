@@ -132,7 +132,7 @@ func u3Request(t *testing.T, f *ownerFixture, action, role, body string) (int, s
 }
 
 func TestAmandaComposeDraftPrivateRoutes(t *testing.T) {
-	for _, name := range []string{"mail_amanda_compose_draft", "mail_amanda_send_index"} {
+	for _, name := range []string{"mail_amanda_ai_draft", "mail_amanda_compose_draft", "mail_amanda_send_index"} {
 		if !middleware.IsAuthSecretPath(sourcingBase + "batches/" + name) {
 			t.Fatal("sensitive editor route missing from request-log privacy filter")
 		}
@@ -141,7 +141,7 @@ func TestAmandaComposeDraftPrivateRoutes(t *testing.T) {
 
 func TestMailHealthHTTPDeniesReadonlyAndRawMCP(t *testing.T) {
 	f := newSourcingOwnerFixture(t)
-	for _, action := range []string{"health_status", "health_mailbox", "health_check", "health_sync", "health_event", "health_resume", "outreach_preview", "outreach_dispatch", "amanda_status", "amanda_preview", "amanda_dispatch", "amanda_self_test", "amanda_limit", "amanda_inbox", "amanda_preferences", "amanda_compose_draft", "amanda_send_index", "amanda_groups", "amanda_threads", "amanda_reply_preview", "amanda_reply_dispatch"} {
+	for _, action := range []string{"health_status", "health_mailbox", "health_check", "health_sync", "health_event", "health_resume", "outreach_preview", "outreach_dispatch", "amanda_status", "amanda_preview", "amanda_dispatch", "amanda_self_test", "amanda_limit", "amanda_inbox", "amanda_preferences", "amanda_ai_draft", "amanda_compose_draft", "amanda_send_index", "amanda_groups", "amanda_threads", "amanda_reply_preview", "amanda_reply_dispatch"} {
 		path := "batches/mail_" + action
 		for role, want := range map[string]int{"readonly": http.StatusForbidden, "raw-mcp": http.StatusUnauthorized} {
 			if status, _ := u3Request(t, f, path, role, `{}`); status != want {

@@ -9,6 +9,7 @@
 				@click="preview">
 				{{ amandaSheet ? '核对并保存所选名单' : '群发预检' }}
 			</n-button>
+			<slot name="recipient-tools" />
 			<template v-if="!isManual && !separateCampaign && !savedDirect">
 				<span v-if="companyIds.length">已选 {{ companyIds.length }} 家公司</span>
 				<span v-else>勾选要检查的公司</span>
@@ -155,6 +156,7 @@ const props = defineProps<{
 	separateCampaign?: boolean
 	fromSheet?: boolean
 	fromGroup?: boolean
+	fromManual?: boolean
 	savedDirect?: boolean
 	amanda?: boolean
 }>()
@@ -261,7 +263,9 @@ const columns: DataTableColumns<PreviewTableRow> = [
 			props.fromSheet
 				? props.fromGroup
 					? '客户分组'
-					: '表格选择'
+					: props.fromManual
+						? '手动录入'
+						: '表格选择'
 				: props.savedDirect
 					? props.amanda
 						? '已存名单'

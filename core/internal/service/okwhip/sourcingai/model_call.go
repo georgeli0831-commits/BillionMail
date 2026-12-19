@@ -17,6 +17,7 @@ import (
 type modelRequest struct {
 	Messages  []openai.ChatCompletionMessage
 	MaxOutput int
+	excerpts  map[string]string
 }
 type modelResponse struct {
 	Content              string
@@ -49,6 +50,7 @@ func callWithClient(ctx context.Context, model modelConfig, input modelRequest, 
 	case "deepseek":
 		body["max_tokens"] = input.MaxOutput
 		body["thinking"] = map[string]string{"type": "disabled"}
+		body["temperature"] = 0
 	case "qwen":
 		body["max_tokens"] = input.MaxOutput
 		body["enable_thinking"] = false
