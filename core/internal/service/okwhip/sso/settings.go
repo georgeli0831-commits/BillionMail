@@ -110,6 +110,11 @@ func readSaved() (savedSettings, error) {
 	if err != nil || len(raw) > 65536 || json.Unmarshal(raw, &value) != nil {
 		return value, ErrSettingsStorage
 	}
+	entries, err := normalizeAllowed(value.AllowedEmails)
+	if err != nil || len(entries) != len(value.AllowedEmails) {
+		return savedSettings{}, ErrSettingsStorage
+	}
+	value.AllowedEmails = entries
 	return value, nil
 }
 
@@ -153,13 +158,30 @@ func normalizeAllowed(entries []string) ([]string, error) {
 		return nil, ErrSettings
 	}
 	seen := map[string]bool{}
+	// A list is either shared (legacy addresses/domains), or entirely
+	// provider-specific. Never fall back from a missing provider to a wildcard.
+	pinned := map[string]bool{}
+	shared := false
 	result := []string{}
 	for _, entry := range entries {
 		entry = strings.ToLower(strings.TrimSpace(entry))
 		if entry == "" {
 			continue
 		}
-		if len(entry) > 254 || !allowedEntryPattern.MatchString(entry) {
+		address := entry
+		if provider, exact, scoped := strings.Cut(entry, ":"); scoped {
+			if shared || (provider != ProviderGoogle && provider != ProviderAccess) ||
+				pinned[provider] || strings.HasPrefix(exact, "@") {
+				return nil, ErrSettings
+			}
+			pinned[provider] = true
+			address = exact
+		} else if len(pinned) != 0 {
+			return nil, ErrSettings
+		} else {
+			shared = true
+		}
+		if len(address) > 254 || !allowedEntryPattern.MatchString(address) {
 			return nil, ErrSettings
 		}
 		if !seen[entry] {
@@ -206,7 +228,7 @@ func saveSettings(input SettingsInput) (savedSettings, error) {
 	}
 	allowed, err := normalizeAllowed(input.AllowedEmails)
 	if err != nil {
-		return savedSettings{}, errors.New("允许的身份格式无效：每行一个邮箱，或 @域名")
+		return savedSettings{}, errors.New("请使用共用名单，或按登录方式各指定一个完整邮箱，不能混用")
 	}
 	if clientID != value.Google.ClientID && secret == "" {
 		// A secret belongs to one client; never pair it with another ID.
@@ -321,27 +343,43 @@ func allowedEntries() ([]string, error) {
 	return value.AllowedEmails, nil
 }
 
-// identityAllowed applies the optional allow list on top of the explicit
-// account binding: it can only narrow who may sign in, never widen it.
-func identityAllowed(email string, verified bool) error {
+// Include the policy checked at the callback in the one-time ticket. No
+// extra user data is needed in the login ticket. Changing the list makes
+// outstanding tickets stale, including ones minted before pins were set.
+func policyID(entries []string) string {
+	return digest(strings.Join(entries, "\n"))
+}
+
+func policyCurrent(id string) bool {
 	entries, err := allowedEntries()
-	if err != nil {
-		return ErrInvalid
+	return err == nil && id == policyID(entries)
+}
+
+// checkIdentity only narrows eligibility. Account lookup still requires
+// the specific, previously bound provider, issuer and subject.
+func checkIdentity(provider, email string, verified bool) (string, error) {
+	entries, err := allowedEntries()
+	if err != nil || (provider != ProviderGoogle && provider != ProviderAccess) {
+		return "", ErrInvalid
 	}
 	if len(entries) == 0 {
-		return nil
+		return policyID(entries), nil
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	at := strings.LastIndexByte(email, '@')
-	if !verified || at <= 0 {
-		return ErrNotAllowed
+	if !verified || at <= 0 || strings.Contains(email, ":") {
+		return "", ErrNotAllowed
 	}
 	for _, entry := range entries {
-		if entry == email || (strings.HasPrefix(entry, "@") && entry == email[at:]) {
-			return nil
+		if name, address, scoped := strings.Cut(entry, ":"); scoped {
+			if name == provider && address == email {
+				return policyID(entries), nil
+			}
+		} else if entry == email || (strings.HasPrefix(entry, "@") && entry == email[at:]) {
+			return policyID(entries), nil
 		}
 	}
-	return ErrNotAllowed
+	return "", ErrNotAllowed
 }
 
 var ErrNotAllowed = errors.New("该第三方身份不在允许登录的名单中")

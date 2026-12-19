@@ -2,8 +2,9 @@
 	<div>
 		<n-card class="mb-16px" :title="$t('settings.accountSecurity.tab')">
 			<p>
-				账号密码、邮箱密码、Google 与 Cloudflare Access
-				都登录同一个后台账号，权限不变。第三方身份必须由管理员在这里明确绑定后才能登录，不会按邮箱自动匹配或自动创建账号。
+				用户名和已设置的登录邮箱共用同一个后台密码。登录后台无需输入邮箱服务的密码。 Google 和
+				Cloudflare Access
+				都需由管理员在这里绑定后才能登录同一账号，权限不变。系统不会按邮箱自动匹配或创建账号。
 			</p>
 		</n-card>
 		<n-alert v-if="notice" class="mb-16px" :type="noticeType" role="status">{{ notice }}</n-alert>
@@ -14,8 +15,7 @@
 		<n-spin :show="state.loading">
 			<n-card class="mb-16px" title="登录邮箱">
 				<p class="mb-12px">
-					设置后可用“邮箱 +
-					密码”登录，用户名登录照常可用。邮箱不区分大小写，不能与其他账号的邮箱或用户名相同。
+					设置后，登录时可以用邮箱代替用户名，后台密码不变。邮箱不区分大小写，不能与其他账号的邮箱或用户名相同。
 				</p>
 				<n-space align="center">
 					<n-input

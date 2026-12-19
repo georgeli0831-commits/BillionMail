@@ -195,6 +195,63 @@ test('owner settings form: secret is write-only and never prefilled', async () =
 	assert.match(sourceText('deployment', true), /部署/)
 })
 
+test('pin a single email per provider and preserve common mode when explicitly selected', async () => {
+	const { emptySsoForm, formFromSettings, savePayload, policyError } = await ssoForm()
+	const view = { google: { source: 'none' }, access: { source: 'none' }, allowed_emails: null }
+	assert.equal(formFromSettings(view).perProvider, false)
+	const form = { ...emptySsoForm(), allowedEmails: '@example.org', perProvider: true }
+	const allowed = () => [...savePayload(form, 'fixture').allowed_emails]
+	assert.match(policyError(form), /至少/)
+	assert.throws(allowed)
+	form.googleEmail = ' Owner+1@Example.org '
+	assert.deepEqual(allowed(), ['google:owner+1@example.org'])
+	form.accessEmail = 'cf@example.net'
+	assert.deepEqual(allowed(), ['google:owner+1@example.org', 'cloudflare_access:cf@example.net'])
+	const saved = formFromSettings({ ...view, allowed_emails: allowed().reverse() })
+	assert.equal(saved.perProvider, true)
+	assert.equal(saved.googleEmail, 'owner+1@example.org')
+	assert.equal(saved.accessEmail, 'cf@example.net')
+	assert.equal(saved.allowedEmails, '')
+	assert.equal(saved.googleSecret, '')
+	assert.deepEqual([...savePayload(saved, 'fixture').allowed_emails], allowed())
+	form.googleEmail = '  '
+	assert.deepEqual(allowed(), ['cloudflare_access:cf@example.net'])
+	form.perProvider = false
+	assert.deepEqual(allowed(), ['@example.org'])
+	form.allowedEmails = 'google:owner@example.org'
+	assert.throws(allowed)
+})
+
+test('provider restrictions reject invalid, mixed or ambiguous addresses', async () => {
+	const { emptySsoForm, formFromSettings, savePayload, policyError } = await ssoForm()
+	const form = { ...emptySsoForm(), perProvider: true }
+	for (const field of ['googleEmail', 'accessEmail']) {
+		for (const address of [
+			'@example.org',
+			'person',
+			'name@-bad.example',
+			'google:owner@example.org',
+			'a@example.org, b@example.org',
+			'a@example.org\nb@example.org',
+			'a'.repeat(65) + '@example.org',
+		]) {
+			const invalid = { ...form, googleEmail: 'a@example.org', [field]: address }
+			assert.match(policyError(invalid), /完整邮箱/)
+			assert.throws(() => savePayload(invalid, 'fixture'))
+		}
+	}
+	for (const entries of [
+		['google:a@example.org', '@example.org'],
+		['google:a@example.org', 'google:b@example.org'],
+		['unknown:a@example.org'],
+		['cloudflare_access:@example.org'],
+		['google:'],
+		['cloudflare_access:a@example.org:extra'],
+	]) {
+		assert.throws(() => formFromSettings({ google: {}, access: {}, allowed_emails: entries }))
+	}
+})
+
 for (const path of [
 	'src/views/login/index.vue',
 	'src/views/settings/account-security/index.vue',
@@ -294,6 +351,8 @@ test('account security page gates actions and labels on a successful read', asyn
 	)
 	assert.match(source, /v-if="state.loadError"/)
 	assert.match(source, /@click="load">重试</)
+	assert.match(source, /共用同一个后台密码/)
+	assert.match(source, /后台无需输入邮箱服务的密码/)
 	assert.match(source, /<span v-if="!state.loaded">未读取<\/span>/)
 	assert.match(source, /state.loaded \? state.email \|\| '未设置' : '未读取'/)
 	assert.equal((source.match(/!state.loaded \|\|/g) || []).length, 3, 'email save, unbind, bind')

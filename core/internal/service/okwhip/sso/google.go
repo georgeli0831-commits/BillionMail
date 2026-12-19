@@ -112,7 +112,8 @@ func FinishGoogle(ctx context.Context, db gdb.DB, state, code, browser string) (
 		return Callback{}, ErrInvalid
 	}
 	// The optional allow list narrows both binding and sign-in.
-	if err := identityAllowed(claims.Email, emailVerified(claims.EmailVerified)); err != nil {
+	policy, err := checkIdentity(ProviderGoogle, claims.Email, emailVerified(claims.EmailVerified))
+	if err != nil {
 		return Callback{}, err
 	}
 	// Google may use either issuer spelling; store one canonical value.
@@ -120,7 +121,10 @@ func FinishGoogle(ctx context.Context, db gdb.DB, state, code, browser string) (
 	switch record.Intent {
 	case IntentBind:
 		// Nothing is written yet: the page commits with the current session.
-		ticket, err := issueBindTicket(ctx, bindTicketRecord{record.AccountID, record.Browser, ProviderGoogle, issuer, claims.Subject, claims.Email})
+		ticket, err := issueBindTicket(ctx, bindTicketRecord{
+			AccountID: record.AccountID, Browser: record.Browser, Provider: ProviderGoogle,
+			Issuer: issuer, Subject: claims.Subject, Email: claims.Email, Policy: policy,
+		})
 		if err != nil {
 			return Callback{}, err
 		}
@@ -130,7 +134,7 @@ func FinishGoogle(ctx context.Context, db gdb.DB, state, code, browser string) (
 		if err != nil {
 			return Callback{}, err
 		}
-		ticket, err := issueTicket(ctx, accountID, record.Browser, ProviderGoogle)
+		ticket, err := issueTicket(ctx, accountID, record.Browser, ProviderGoogle, policy)
 		if err != nil {
 			return Callback{}, err
 		}
@@ -184,14 +188,15 @@ type ticketRecord struct {
 	AccountID int64  `json:"a"`
 	Browser   string `json:"b"`
 	Provider  string `json:"p"`
+	Policy    string `json:"policy"`
 }
 
-func issueTicket(ctx context.Context, accountID int64, browserDigest, provider string) (string, error) {
+func issueTicket(ctx context.Context, accountID int64, browserDigest, provider, policy string) (string, error) {
 	ticket, err := randomToken()
 	if err != nil {
 		return "", err
 	}
-	return ticket, putJSON(ctx, ticketPref+digest(ticket), ticketRecord{accountID, browserDigest, provider}, ticketTTL)
+	return ticket, putJSON(ctx, ticketPref+digest(ticket), ticketRecord{accountID, browserDigest, provider, policy}, ticketTTL)
 }
 
 // RedeemTicket returns the account for a single-use ticket presented by the
@@ -204,7 +209,7 @@ func RedeemTicket(ctx context.Context, ticket, browser string) (int64, string, e
 	if err := takeJSON(ctx, ticketPref+digest(ticket), &record); err != nil {
 		return 0, "", ErrInvalid
 	}
-	if !sameDigest(browser, record.Browser) || record.AccountID <= 0 {
+	if !sameDigest(browser, record.Browser) || record.AccountID <= 0 || !policyCurrent(record.Policy) {
 		return 0, "", ErrInvalid
 	}
 	return record.AccountID, record.Provider, nil
@@ -219,6 +224,7 @@ type bindTicketRecord struct {
 	Issuer    string `json:"i"`
 	Subject   string `json:"s"`
 	Email     string `json:"e"`
+	Policy    string `json:"policy"`
 }
 
 func issueBindTicket(ctx context.Context, record bindTicketRecord) (string, error) {
@@ -249,6 +255,9 @@ func CommitBind(ctx context.Context, db gdb.DB, ticket, browser string, sessionA
 	}
 	if activeAdmin == nil || !activeAdmin(record.AccountID) {
 		return "", ErrBindSession
+	}
+	if !policyCurrent(record.Policy) {
+		return "", ErrNotAllowed
 	}
 	if err := bind(ctx, db, record.AccountID, record.Provider, record.Issuer, record.Subject, record.Email); err != nil {
 		return "", err

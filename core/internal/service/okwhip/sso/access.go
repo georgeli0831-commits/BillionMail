@@ -10,36 +10,44 @@ import (
 // audience and expiry are always verified; the header alone proves nothing.
 const AccessHeader = "Cf-Access-Jwt-Assertion"
 
-func verifyAccess(ctx context.Context, assertion string) (AccessConfig, *Claims, error) {
+type accessIdentity struct {
+	issuer, subject, email, policy string
+}
+
+func verifyAccess(ctx context.Context, assertion string) (accessIdentity, error) {
 	cfg, err := LoadAccess()
 	if err != nil {
-		return cfg, nil, err
+		return accessIdentity{}, err
 	}
 	claims, err := verifyRS256(ctx, assertion, cfg.JWKS(), cfg.AUD, []string{cfg.Issuer()})
 	if err != nil {
-		return cfg, nil, err
+		return accessIdentity{}, err
 	}
 	// Service-token assertions have no user identity and never sign in.
-	if claims.Type != "" && claims.Type != "app" {
-		return cfg, nil, ErrInvalid
-	}
-	if claims.Email == "" {
-		return cfg, nil, ErrInvalid
+	if (claims.Type != "" && claims.Type != "app") || claims.Email == "" {
+		return accessIdentity{}, ErrInvalid
 	}
 	// Access only issues assertions for identities its IdP authenticated.
-	if err := identityAllowed(claims.Email, true); err != nil {
-		return cfg, nil, err
+	policy, err := checkIdentity(ProviderAccess, claims.Email, true)
+	if err != nil {
+		return accessIdentity{}, err
 	}
-	return cfg, claims, nil
+	return accessIdentity{cfg.Issuer(), claims.Subject, claims.Email, policy}, nil
 }
 
 // AccessLogin returns the account explicitly bound to the Access subject.
 func AccessLogin(ctx context.Context, db gdb.DB, assertion string) (int64, error) {
-	cfg, claims, err := verifyAccess(ctx, assertion)
+	id, _, err := accessAccount(ctx, db, assertion)
+	return id, err
+}
+
+func accessAccount(ctx context.Context, db gdb.DB, assertion string) (int64, string, error) {
+	identity, err := verifyAccess(ctx, assertion)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return lookup(ctx, db, ProviderAccess, cfg.Issuer(), claims.Subject)
+	id, err := lookup(ctx, db, ProviderAccess, identity.issuer, identity.subject)
+	return id, identity.policy, err
 }
 
 const accessBindPrefix = "OKWHIP_SSO_ACCESS_BIND:"
@@ -48,14 +56,14 @@ const accessBindPrefix = "OKWHIP_SSO_ACCESS_BIND:"
 // /api/okwhip/auth/cf/login path. It returns a single-use ticket bound to a
 // fresh browser cookie value that the caller must set on the same response.
 func AccessLoginTicket(ctx context.Context, db gdb.DB, assertion string) (ticket, browser string, err error) {
-	accountID, err := AccessLogin(ctx, db, assertion)
+	accountID, policy, err := accessAccount(ctx, db, assertion)
 	if err != nil {
 		return "", "", err
 	}
 	if browser, err = randomToken(); err != nil {
 		return "", "", err
 	}
-	ticket, err = issueTicket(ctx, accountID, digest(browser), ProviderAccess)
+	ticket, err = issueTicket(ctx, accountID, digest(browser), ProviderAccess, policy)
 	return ticket, browser, err
 }
 
@@ -98,9 +106,12 @@ func FinishAccessBind(ctx context.Context, nonce, browser, assertion string) (st
 	if !sameDigest(browser, record.Browser) {
 		return "", ErrInvalid
 	}
-	cfg, claims, err := verifyAccess(ctx, assertion)
+	identity, err := verifyAccess(ctx, assertion)
 	if err != nil {
 		return "", err
 	}
-	return issueBindTicket(ctx, bindTicketRecord{record.AccountID, record.Browser, ProviderAccess, cfg.Issuer(), claims.Subject, claims.Email})
+	return issueBindTicket(ctx, bindTicketRecord{
+		AccountID: record.AccountID, Browser: record.Browser, Provider: ProviderAccess,
+		Issuer: identity.issuer, Subject: identity.subject, Email: identity.email, Policy: identity.policy,
+	})
 }

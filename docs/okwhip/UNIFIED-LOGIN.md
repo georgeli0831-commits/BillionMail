@@ -48,9 +48,18 @@
 | Google Client Secret | 只写不读：用本机主密钥（`BILLIONMAIL_AI_MASTER_KEY_FILE`，与 AI 供应商密钥同一套 AES-GCM）加密后存 `conf/supplier/.okwhip-sso.json`（0600、目录不对组和其他用户开放、O_NOFOLLOW 读取、原子写入）。任何读接口只返回 `has_secret`。留空表示不改；换 Client ID 而不填新 Secret 会清掉旧 Secret |
 | Access 团队域名 | `<team>.cloudflareaccess.com` |
 | Access AUD | 64 位十六进制 |
-| 允许登录的身份 | 可选，每行一个邮箱或 `@域名`，最多 50 条。只能收窄：第三方身份仍须先被管理员明确绑定；设置名单后，Google 还要求 `email_verified=true`，且精确匹配邮箱或域名 |
+| 共用名单 | 兼容旧配置，每行一个邮箱或 `@域名`，最多 50 条。留空仅检查绑定。 |
+| 分别指定邮箱 | Google 与 Cloudflare Access 各限一个完整邮箱。填写至少一个，留空的一方禁止新绑定和新登录。 |
 
-页面显示两项需要业主到对方控制台登记的值：Google 的授权回调地址 `<PUBLIC_URL>/api/okwhip/auth/google/callback`，以及 Access 应用只需保护的路径 `<PUBLIC_URL>/api/okwhip/auth/cf/login`。保存需要管理员实时身份、严格同源 JSON（`X-Okwhip-Login: 1`）和当前密码；保存只写配置，不联系 Google 或 Cloudflare。缺项时不能打开开关；配置文件损坏、权限过宽或读不到时，两个入口都按未启用处理，允许名单检查失败即拒绝（fail closed）。
+### 单人管理的配置顺序
+
+1. 先确认密码入口能用，保留现有管理员会话。在「账号安全」选择「分别指定邮箱」，只在已核实身份的一栏填入完整地址。Cloudflare 管理控制台账号和 Access 身份需要分别核实。两种入口可以指定同一个邮箱。
+2. 核对弹窗中的两项限制并用当前管理员密码保存。保存名单不会开通第三方服务或自动绑定。Google 须返回已验证邮箱。两种入口仍需要管理员在同一浏览器完成身份绑定，后台按提供方、签发者和用户标识识别账号。
+3. 分别验证两个入口和错误账号的拒绝结果，保留密码登录。修改名单后，尚未兑换的登录或绑定票据会在名单不匹配时失效，需重新开始。旧版本签发的临时票据也需重新申请。已登录会话不会因此被强制退出。
+
+底层沿用 `allowed_emails`，示例为 `["google:owner@example.org","cloudflare_access:access@example.org"]`。仅允许上述两个前缀，同一提供方不得出现两次，不支持域名通配，也不能掺入共用条目。旧配置不自动迁移。上线后需要管理员明确选择模式，旧版网页应先刷新。
+
+Google 的授权回调地址为 `<PUBLIC_URL>/api/okwhip/auth/google/callback`。Access 需要同时保护 `<PUBLIC_URL>/api/okwhip/auth/cf/login` 和 `<PUBLIC_URL>/api/okwhip/auth/cf/bind`。保存需要管理员实时身份、严格同源 JSON（`X-Okwhip-Login: 1`）和当前密码。保存只写配置，不联系 Google 或 Cloudflare。缺项时不能打开开关。配置文件损坏、权限过宽或读不到时，两个入口都按未启用处理，允许名单检查失败即拒绝。
 
 部署配置仍然有效且优先：设置了下列任一变量，该入口就只看部署值（页面显示“由部署配置提供”，后台表单对它只读），部署值不完整则该入口不启用，不会悄悄退回后台保存的值。
 

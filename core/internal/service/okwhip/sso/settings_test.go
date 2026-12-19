@@ -181,7 +181,7 @@ func TestUnreadableSettingsFailClosed(t *testing.T) {
 	if m := Available(); m.Google || m.Access {
 		t.Fatal("provider offered from untrusted settings file")
 	}
-	if err := identityAllowed("owner@example.org", true); !errors.Is(err, ErrInvalid) {
+	if _, err := checkIdentity(ProviderGoogle, "owner@example.org", true); !errors.Is(err, ErrInvalid) {
 		t.Fatal("allow list check did not fail closed")
 	}
 	if _, err := SaveSettings(fullInput()); err == nil {
