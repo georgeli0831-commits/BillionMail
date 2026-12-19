@@ -23,14 +23,25 @@
 					:loading="stage === 'syncing'"
 					:disabled="locked"
 					@click="load(true)">
-					同步 Amanda 来信
+					立即同步
 				</n-button>
 			</div>
 		</header>
+		<ReplySettings :disabled="locked" @loaded="settings => (preferences = settings)" />
+		<p class="sync-state" role="status">
+			<template v-if="inbox">
+				<strong>{{ inbox.unread ? inbox.unread + ' 封未读' : '暂无未读邮件' }}</strong>
+				· {{ inbox.auto_sync ? '自动同步已开启' : '自动同步未开启' }} ·
+				{{ inbox.last_sync ? '上次同步 ' + format(inbox.last_sync) : '尚未同步' }}
+				<span v-if="inbox.sync_error" class="warning"> · 同步失败，请稍后重试</span>
+			</template>
+			<template v-else>暂时无法获取自动同步状态</template>
+		</p>
 		<p class="note">
-			默认显示后台已保存的最近 100 个会话。手动同步时，只读检查最近 50 封来信，仅保留与 Amanda
+			优先显示未读会话，最多 100 个。点击「立即同步」可检查最近 50 封来信，仅保留与 Amanda
 			已发邮件编号匹配的客户回复。
 		</p>
+		<p v-if="refreshProblem" role="alert" class="warning">{{ refreshProblem }}</p>
 		<p v-if="notice" role="status" class="notice">{{ notice }}</p>
 		<p v-if="groupProblem" role="alert">{{ groupProblem }}</p>
 		<n-alert v-if="problem" type="warning" role="alert" class="mb-12px">{{ problem }}</n-alert>
@@ -63,19 +74,21 @@
 							:aria-pressed="row.id === selectedId"
 							:disabled="locked"
 							@click="choose(row.id)">
-							<strong
-								><bdi>{{ row.recipient }}</bdi></strong
-							>
+							<strong class="thread-customer">
+								<bdi>{{ row.recipient }}</bdi>
+								<span v-if="row.unread" class="unread">{{ row.unread }} 未读</span>
+							</strong>
 							<span>{{ row.subject || '无主题' }}</span>
 							<small>
 								{{ format(row.updated_at) }} · {{ row.messages.length }} 条
-								{{ drafts.has(row.id) ? ' · 草稿' : '' }}
+								{{ row.unread === 0 ? ' · 已读' : '' }}
+								{{ drafts.has(row.id) ? ' · 草稿' : suggestion(row) ? ' · AI 草稿' : '' }}
 							</small>
 						</button>
 					</li>
 				</ul>
 				<p v-if="!filtered.length && !busy && !groupProblem" class="empty">
-					{{ groupId ? '最近 100 个会话中没有符合筛选条件的客户。' : '未找到匹配的客户或主题。' }}
+					{{ groupId ? '已显示的会话中没有符合筛选条件的客户。' : '未找到匹配的客户或主题。' }}
 				</p>
 			</aside>
 			<section v-if="active" class="panel thread" aria-label="邮件往来">
@@ -86,6 +99,15 @@
 					<p>
 						收件人 · <bdi>{{ active.recipient }}</bdi>
 					</p>
+					<n-button
+						v-if="active.unread && latestIncoming(active)"
+						size="small"
+						:loading="reading"
+						:disabled="locked"
+						@click="markRead()">
+						标为已读（{{ active.unread }}）
+					</n-button>
+					<small v-else-if="active.unread === 0">已读</small>
 				</div>
 				<ol ref="history" class="history" tabindex="0" aria-label="往来记录">
 					<li v-for="message in active.messages" :key="message.id" :class="message.direction">
@@ -101,6 +123,35 @@
 					<n-alert v-if="reason" type="warning" role="status">{{ reason }}</n-alert>
 					<template v-else-if="!prepared">
 						<h2>回复客户</h2>
+						<select
+							v-if="preferences?.presets.length"
+							class="group-filter"
+							aria-label="插入预设语句"
+							:disabled="locked"
+							@change="selectPreset($event)">
+							<option value="">插入预设语句…</option>
+							<option v-for="(p, index) in preferences.presets" :key="index" :value="index">
+								{{ p.name }}
+							</option>
+						</select>
+						<div v-if="pendingInsert" class="insert" role="group" aria-label="确认替换草稿">
+							<p>用「{{ pendingInsert.name }}」替换当前草稿？</p>
+							<pre>{{ pendingInsert.body }}</pre>
+							<div class="actions">
+								<n-button size="small" @click="pendingInsert = undefined">保留现有内容</n-button>
+								<n-button size="small" :disabled="locked" @click="replaceDraft">确认替换</n-button>
+							</div>
+						</div>
+						<div class="actions draft-note">
+							<small>{{ draftHint }}</small>
+							<n-button
+								v-if="showSuggestion"
+								:disabled="locked"
+								size="small"
+								@click="discardSuggestion">
+								放弃 AI 草稿
+							</n-button>
+						</div>
 						<n-input
 							v-model:value="draft"
 							type="textarea"
@@ -113,7 +164,7 @@
 							<small>{{
 								bytes > 32000
 									? '正文超过 32,000 字节，请缩短。'
-									: '收件人和主题固定。草稿仅在本页保留。'
+									: '收件人和主题固定。手动编辑仅在本页保留。'
 							}}</small>
 							<n-button
 								type="primary"
@@ -135,12 +186,15 @@
 						</p>
 						<pre dir="auto">{{ prepared.body }}</pre>
 						<pre class="signature">{{ prepared.footer }}</pre>
+						<p v-if="needsRefresh && !busy" role="alert" class="warning">
+							邮件记录有更新。请返回修改，核对最新往来后重新预览。
+						</p>
 						<div class="actions">
 							<n-button :disabled="busy" @click="edit">返回修改</n-button>
 							<n-button
 								type="primary"
 								:loading="stage === 'sending'"
-								:disabled="busy"
+								:disabled="busy || needsRefresh"
 								@click="send">
 								确认发送 1 封回复
 							</n-button>
@@ -152,7 +206,7 @@
 		</div>
 		<section v-else-if="list" class="panel empty">
 			<h2>暂无客户回复</h2>
-			<p>点击「同步 Amanda 来信」检查新回复。刷新记录只会读取已保存的会话。</p>
+			<p>可以点击「立即同步」检查 Amanda 的新回复。刷新记录只会读取已保存的会话。</p>
 		</section>
 		<p v-else-if="busy" role="status">正在读取会话…</p>
 	</main>
@@ -166,14 +220,28 @@ import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import { readGroups, type GroupInfo } from '@/views/mail-groups/groups'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import { displayName, dispositions, mailbox, matchesReceipt } from '../market/task/amanda'
-import { readThreads, replyHold, validPreview, type ThreadList, type ReplyPreview } from './thread'
+import { inbox, refreshInbox } from './inbox'
+import ReplySettings from './ReplySettings.vue'
+import type { Preferences } from './preferences'
+import {
+	latestIncoming,
+	readThreads,
+	replyHold,
+	validPreview,
+	type MailThread,
+	type ThreadList,
+	type ReplyPreview,
+} from './thread'
 
 const user = useUserStore()
 const layout = useGlobalStore()
 const list = shallowRef<ThreadList>()
+const preferences = shallowRef<Preferences>()
+const pendingInsert = shallowRef<Preferences['presets'][number]>()
 const stage = ref<
-	'idle' | 'loading' | 'syncing' | 'groups' | 'updatingGroups' | 'preview' | 'sending'
+	'idle' | 'loading' | 'syncing' | 'groups' | 'updatingGroups' | 'preview' | 'sending' | 'reading'
 >('idle')
+const reading = computed(() => stage.value === 'reading')
 const busy = computed(() => stage.value !== 'idle')
 const locked = computed(() => busy.value || !!prepared.value)
 const search = ref('')
@@ -187,6 +255,9 @@ const notice = ref('')
 const problem = ref('')
 const history = ref<HTMLOListElement>()
 const drafts = ref(new Map<string, string>())
+const dismissed = ref(new Map<string, string>())
+const needsRefresh = ref(false)
+const refreshProblem = ref('')
 const unresolved = ref(new Set<string>())
 const filtered = computed(() => {
 	const query = search.value.trim().toLowerCase()
@@ -200,16 +271,72 @@ const filtered = computed(() => {
 })
 const active = computed(() => filtered.value.find(t => t.id === selectedId.value))
 const groupRecipients = computed(() => (active.value ? [active.value.recipient] : []))
+function suggestion(row: MailThread) {
+	if (
+		row.draft_state !== 'ready' ||
+		!row.draft?.trim() ||
+		!row.can_reply ||
+		row.block_reason ||
+		!inbox.value?.ai_enabled ||
+		dismissed.value.get(row.id) === latestIncoming(row)
+	)
+		return ''
+	return row.draft
+}
+const showSuggestion = computed(
+	() => !!active.value && !drafts.value.has(active.value.id) && !!suggestion(active.value)
+)
+const draftHint = computed(() => {
+	const row = active.value
+	if (!row) return ''
+	if (!inbox.value?.ai_enabled) return '请撰写回复或插入预设，核对后再发送。'
+	if (showSuggestion.value) return 'AI 根据邮件往来拟写，请核对内容后再预览。'
+	if (drafts.value.has(row.id)) return '已保留你的编辑。AI 不会覆盖当前内容。'
+	if (dismissed.value.get(row.id) === latestIncoming(row)) return '已放弃本次建议，可自行撰写。'
+	if (row.draft_state === 'disabled') return 'AI 回复未启用'
+	if (row.draft_state === 'pending') return 'AI 正在拟写。你也可以直接输入，现有内容会保留。'
+	if (row.draft_state === 'failed') return 'AI 草稿生成失败，请手动回复。'
+	return '手动回复需要预览并确认。'
+})
+function discardSuggestion() {
+	if (locked.value || !active.value || !showSuggestion.value) return
+	dismissed.value.set(active.value.id, latestIncoming(active.value))
+}
 const draft = computed({
-	get: () => drafts.value.get(selectedId.value) || '',
+	get: () => (active.value ? (drafts.value.get(selectedId.value) ?? suggestion(active.value)) : ''),
 	set: (value: string) => {
 		if (busy.value || !active.value) return
 		prepared.value = undefined
 		if (value) drafts.value.set(selectedId.value, value)
-		else drafts.value.delete(selectedId.value)
+		else {
+			drafts.value.delete(selectedId.value)
+			dismissed.value.set(active.value.id, latestIncoming(active.value))
+		}
 	},
 })
 const body = computed(() => draft.value.replace(/\r\n?/g, '\n').trim())
+watch(
+	[active, preferences, draft],
+	() => {
+		pendingInsert.value = undefined
+	},
+	{ flush: 'sync' }
+)
+function selectPreset(event: Event) {
+	const select = event.target as HTMLSelectElement
+	const key = select.value
+	select.value = ''
+	if (!key || !active.value || locked.value || reason.value) return
+	const value = preferences.value?.presets[Number(key)]
+	if (!value) return
+	if (draft.value) pendingInsert.value = value
+	else draft.value = value.body
+}
+function replaceDraft() {
+	if (!pendingInsert.value || locked.value || !active.value || reason.value) return
+	draft.value = pendingInsert.value.body
+	pendingInsert.value = undefined
+}
 const bytes = computed(() => new TextEncoder().encode(body.value).length)
 const reason = computed(() => {
 	if (!active.value || !list.value) return '请先选择会话。'
@@ -218,7 +345,13 @@ const reason = computed(() => {
 	return replyHold(active.value, list.value)
 })
 const canPreview = computed(
-	() => !locked.value && !reason.value && !!body.value && bytes.value <= 32000
+	() =>
+		!locked.value &&
+		!pendingInsert.value &&
+		!needsRefresh.value &&
+		!reason.value &&
+		!!body.value &&
+		bytes.value <= 32000
 )
 const date = new Intl.DateTimeFormat('zh-CN', {
 	month: '2-digit',
@@ -235,13 +368,85 @@ function choose(id: string) {
 	if (locked.value || !filtered.value.some(t => t.id === id)) return
 	selectedId.value = id
 	problem.value = ''
+	return markRead()
 }
-watch(active, async () => {
-	await nextTick()
-	if (history.value) history.value.scrollTop = history.value.scrollHeight
-})
+async function markRead() {
+	const row = active.value
+	if (!row?.unread || locked.value) return
+	const through = latestIncoming(row)
+	if (!through) return
+	const version = ++revision
+	stage.value = 'reading'
+	problem.value = ''
+	try {
+		await nextTick()
+		if (version !== revision || active.value !== row) return
+		const ok = await refreshInbox({ thread_id: row.id, through_id: through })
+		if (version !== revision) return
+		if (ok) needsRefresh.value = true
+		else problem.value = '未能标记已读，请点击「标为已读」重试。'
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+watch(
+	() => [active.value?.id, active.value?.messages.at(-1)?.id].join(':'),
+	async () => {
+		await nextTick()
+		if (history.value) history.value.scrollTop = history.value.scrollHeight
+	}
+)
 let revision = 0
 let controller: AbortController | undefined
+let lastRevision = inbox.value?.revision
+watch(
+	inbox,
+	status => {
+		if (!status) return
+		if (status.revision !== lastRevision && (lastRevision || list.value)) needsRefresh.value = true
+		lastRevision = status.revision
+	},
+	{ flush: 'sync' }
+)
+
+// Never replace a prepared reply, change a destination under an active draft,
+// or toggle the editor's disabled state while a background refresh is running.
+watch([needsRefresh, locked, inbox], async ([changed, blocked], _, cleanup) => {
+	if (!changed || blocked || !user.isLogin || !user.login.token) return
+	const version = revision
+	const task = new AbortController()
+	const timer = window.setTimeout(() => task.abort(), 20000)
+	let cancelled = false
+	cleanup(() => {
+		cancelled = true
+		task.abort()
+		window.clearTimeout(timer)
+	})
+	try {
+		const next = readThreads(
+			await requestHealth('amanda_threads', { sync: false }, user.login.token, task.signal)
+		)
+		if (cancelled || version !== revision || locked.value) return
+		task.signal.throwIfAborted()
+		acceptThreads(next)
+	} catch {
+		if (!cancelled && version === revision)
+			refreshProblem.value = '更新邮件记录失败，请刷新记录后重新核对。'
+	} finally {
+		window.clearTimeout(timer)
+	}
+})
+function acceptThreads(next: ThreadList) {
+	for (const row of next.threads) {
+		const previous = list.value?.threads.find(item => item.id === row.id)
+		if (previous && previous.recipient !== row.recipient) throw new Error('Thread identity changed')
+	}
+	list.value = next
+	if (!next.threads.some(t => t.id === selectedId.value))
+		selectedId.value = drafts.value.has(selectedId.value) ? '' : (filtered.value[0]?.id ?? '')
+	needsRefresh.value = false
+	refreshProblem.value = ''
+}
 type Action = 'amanda_threads' | 'amanda_groups' | 'amanda_reply_preview' | 'amanda_reply_dispatch'
 async function request(action: Action, input: object) {
 	if (!user.isLogin || !user.login.token) throw new NoAccess()
@@ -313,16 +518,17 @@ async function load(sync: boolean, afterSend = false) {
 	if (locked.value) return
 	const version = ++revision
 	stage.value = sync ? 'syncing' : 'loading'
+	const atStart = lastRevision
 	problem.value = ''
 	if (!afterSend) notice.value = ''
 	try {
 		const next = readThreads(await request('amanda_threads', { sync }))
 		if (version !== revision) return
-		if (next.threads.length) await readFilter(version, true)
+		await readFilter(version, true)
 		if (version !== revision) return
-		list.value = next
-		if (!next.threads.some(t => t.id === selectedId.value))
-			selectedId.value = filtered.value[0]?.id ?? ''
+		acceptThreads(next)
+		if (atStart && lastRevision !== atStart) needsRefresh.value = true
+		if (sync || afterSend) void refreshInbox()
 		if (sync)
 			notice.value =
 				'已检查 ' + next.scanned + ' 封来信，新增 ' + next.synced + ' 封匹配的客户回复。'
@@ -338,7 +544,10 @@ async function load(sync: boolean, afterSend = false) {
 	}
 }
 function edit() {
-	if (!busy.value) prepared.value = undefined
+	if (busy.value) return
+	if (needsRefresh.value && prepared.value)
+		drafts.value.set(prepared.value.thread_id, prepared.value.body)
+	prepared.value = undefined
 }
 async function preview() {
 	const thread = active.value
@@ -364,7 +573,7 @@ async function preview() {
 async function send() {
 	const thread = active.value
 	const reviewed = prepared.value
-	if (!thread || !reviewed || busy.value || reason.value) return
+	if (!thread || !reviewed || busy.value || reason.value || needsRefresh.value) return
 	if (!validPreview(reviewed, thread, body.value, Date.now() / 1000)) {
 		edit()
 		problem.value = '预览已过期或内容有变，请重新预览。'
@@ -393,6 +602,7 @@ async function send() {
 	}
 	if (version !== revision) return
 	drafts.value.delete(thread.id)
+	dismissed.value.set(thread.id, latestIncoming(thread))
 	prepared.value = undefined
 	stage.value = 'idle'
 	await load(false, true)
@@ -412,6 +622,12 @@ function clearSession() {
 	members.value = new Set()
 	groupProblem.value = ''
 	drafts.value.clear()
+	preferences.value = undefined
+	pendingInsert.value = undefined
+	dismissed.value.clear()
+	lastRevision = undefined
+	needsRefresh.value = false
+	refreshProblem.value = ''
 	unresolved.value.clear()
 }
 watch(
@@ -476,6 +692,37 @@ small,
 }
 .notice {
 	color: var(--color-primary-hover-1);
+}
+.sync-state {
+	margin-top: 14px;
+}
+.warning {
+	color: #be2439;
+}
+.thread-customer {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 6px;
+}
+.thread-list .unread {
+	flex: none;
+	background: #c62439;
+	border-radius: 12px;
+	font-size: 12px;
+	color: white;
+	padding: 1px 7px;
+}
+.draft-note small {
+	flex: 1 1 192px;
+}
+.insert {
+	background: var(--color-bg-2);
+	padding: 12px;
+	border-radius: 6px;
+}
+.insert pre {
+	margin: 8px 0;
 }
 .reply-grid {
 	display: grid;

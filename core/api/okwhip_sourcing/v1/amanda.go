@@ -2,6 +2,12 @@ package v1
 
 import "github.com/gogf/gf/v2/frame/g"
 
+type MailAmandaInboxReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_inbox" method:"post" tags:"邮件回复" summary:"负责人读取同步状态及标记会话已读"`
+}
+type MailAmandaPreferencesReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_preferences" method:"post" tags:"邮件回复" summary:"负责人管理回复模式和预设"`
+}
 type MailAmandaGroupsReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_groups" method:"post" tags:"邮件营销" summary:"负责人管理客户分组及成员"`
 }

@@ -8,6 +8,12 @@ import (
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
+func (c *ControllerV1) MailAmandaInbox(ctx context.Context, _ *v1.MailAmandaInboxReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaInbox)
+}
+func (c *ControllerV1) MailAmandaPreferences(ctx context.Context, _ *v1.MailAmandaPreferencesReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaPreferences)
+}
 func (c *ControllerV1) MailAmandaGroups(ctx context.Context, _ *v1.MailAmandaGroupsReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaGroups)
 }

@@ -14,12 +14,14 @@ SENDER = 'amanda@okwhiptrade.com'
 def exercise(browser, root, width, screenshots):
     context = browser.new_context(viewport={'width': width, 'height': 920}, service_workers='block')
     page = context.new_page()
+    page.clock.install()
     page.set_default_timeout(7000)
     calls, violations = [], []
     now = int(time.time())
     recipient = 'buyer@example.invalid'
     subject = 'Re: Foodservice catalog'
     thread = dict(id='ws-' + 'a' * 32, recipient=recipient, subject=subject,
+                  unread=1, draft_state='pending',
                   updated_at=now, can_reply=True, block_reason='', messages=[
                       dict(id='1', at=now-600, direction='out', state='accepted',
                            body='Hello, here is the information you requested.'),
@@ -29,6 +31,10 @@ def exercise(browser, root, width, screenshots):
                  block_reason='此联系地址已退订。', subject='Re: Address update',
                  messages=[dict(id='3', at=now-30, direction='in', state='received', body='Unsubscribe')])
     sent = []
+    inbox = dict(revision='first', unread=2, last_sync=now, sync_error=False, auto_sync=True, ai_enabled=False)
+    reads, polls = [], []
+    prefs = dict(version=0, mode='manual', presets=[], selected=0, instruction='')
+    saved = []
     members = []
     changes = []
 
@@ -53,6 +59,29 @@ def exercise(browser, root, width, screenshots):
             assert headers.get('x-okwhip-login') == '1'
             action = path[len(BASE):]
             inp = req.request.post_data_json
+            if action == 'preferences':
+                if inp != {'action': 'get'}:
+                    assert set(inp) == set(prefs) | {'action', 'confirmed'}
+                    assert inp['action'] == 'save' and inp['confirmed'] is True and inp['version'] == prefs['version']
+                    assert inp['presets'] == [dict(name='问候', body='Thanks for your message.')]
+                    assert inp['selected'] == 0
+                    saved.append(inp['mode'])
+                    prefs.update({key: inp[key] for key in prefs}, version=len(saved))
+                    inbox['revision'] = 'prefs' + str(len(saved))
+                return ok(prefs)
+            if action == 'inbox':
+                if inp == {'action': 'status'}:
+                    polls.append(inbox['revision'])
+                    if inbox['revision'] == 'locked':
+                        return req.fulfill(status=403, body='')
+                else:
+                    target = thread if inp['thread_id'] == thread['id'] else other
+                    assert inp == dict(action='read', thread_id=target['id'], through_id=target['messages'][-1]['id'])
+                    assert target['unread'] == 1
+                    target['unread'] = 0
+                    reads.append(inp)
+                    inbox.update(revision='read' + str(len(reads)), unread=inbox['unread'] - 1)
+                return ok(inbox)
             if action == 'groups':
                 operation = inp['action']
                 if operation == 'list':
@@ -106,7 +135,7 @@ def exercise(browser, root, width, screenshots):
         token:'synthetic-fixture',expire:Date.now()+900000}}))""")
     page.goto(ORIGIN + '/mail-replies')
     page.locator('.thread-list button').first.wait_for()
-    assert calls == [('threads', {'sync': False})]
+    assert calls and all(item == ('threads', {'sync': False}) for item in calls)
     menu = page.locator('.nav-section a').evaluate_all('(nodes)=>nodes.map(n=>n.getAttribute("href"))')
     assert menu.index('/mail-replies') == menu.index('/market') + 1, menu
     assert page.locator('.history img, .history a, .history script').count() == 0
@@ -115,6 +144,82 @@ def exercise(browser, root, width, screenshots):
     group_filter = page.get_by_label('按客户分组筛选会话')
     group_button = page.get_by_role('button', name='客户分组', exact=True)
     draft = page.locator('.compose textarea')
+    badge = page.locator('.nav-section .mail-unread')
+    badge.wait_for()
+    badge_color = badge.evaluate('(el) => getComputedStyle(el).backgroundColor')
+    assert badge.inner_text() == '2' and badge_color == 'rgb(198, 36, 57)', (badge.inner_text(), badge_color, badge.evaluate('el => el.outerHTML'))
+    assert page.locator('.thread-list .unread').count() == 2
+    assert not reads and polls
+    settings = page.locator('.settings-editor')
+    page.get_by_role('button', name='回复设置', exact=True).click()
+    settings.get_by_text('AI 回复未启用', exact=True).wait_for()
+    assert settings.get_by_role('radio').count() == 2 and settings.get_by_label('人工审核').is_checked()
+    assert settings.get_by_label('AI 要求').count() == 0 and not saved and draft.input_value() == ''
+    if screenshots:
+        page.screenshot(path=screenshots / ('mail-manual-%d.png' % width), animations='disabled')
+    settings.get_by_text('取消', exact=True).click()
+    settings.wait_for(state='hidden')
+    inbox.update(revision='ai-on', ai_enabled=True)
+    before_poll = len(polls)
+    with page.expect_response(lambda r: r.url == ORIGIN + BASE + 'inbox'):
+        page.clock.fast_forward(45001)
+    assert len(polls) > before_poll and not reads
+    page.get_by_text('AI 正在拟写', exact=False).wait_for()
+    thread.update(draft_state='ready', draft='AI catalog draft.')
+    inbox['revision'] = 'ready'
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    discard = page.get_by_text('放弃 AI 草稿', exact=True)
+    discard.wait_for()
+    assert not reads and draft.input_value() == thread['draft']
+    overflow = '''() => document.documentElement.scrollWidth <= innerWidth &&
+          [...document.querySelectorAll('.reply-workspace,.reply-grid,.compose,.thread,.n-layout-scroll-container,.nav-section')]
+          .every(el => el.scrollWidth <= el.clientWidth + 1)'''
+    assert page.evaluate(overflow), (width, 'draft overflow')
+    if screenshots:
+        page.screenshot(path=screenshots / ('mail-inbox-%d.png' % width), full_page=True, animations='disabled')
+    discard.click()
+    assert draft.input_value() == ''
+    page.get_by_text('标为已读（1）', exact=True).click()
+    page.get_by_text('已读', exact=True).wait_for()
+    assert len(reads) == 1 and badge.inner_text() == '1' and draft.input_value() == ''
+    draft.fill('Preserve this draft.')
+    thread['messages'].append(dict(id='19', at=now, direction='in', state='received', body='New question'))
+    thread.update(draft='A new AI draft.', unread=1)
+    inbox.update(revision='next', unread=2)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.locator('.history').get_by_text('New question', exact=True).wait_for()
+    assert draft.input_value() == 'Preserve this draft.' and len(reads) == 1
+
+    modes = ['预设原文自动回复', '自有服务器 AI 自动回复', '人工审核']
+    for number, mode in enumerate(modes):
+        page.get_by_role('button', name='回复设置', exact=True).click()
+        settings.get_by_label(mode, exact=True).check()
+        if number == 0:
+            settings.get_by_text('添加预设', exact=True).click()
+            settings.get_by_label('预设名称').fill('问候')
+            settings.get_by_label('预设正文').fill('Thanks for your message.')
+        if number == 1:
+            settings.get_by_label('AI 要求').fill('Use plain English.')
+        if number < 2:
+            settings.get_by_text('核对自动回复', exact=True).click()
+            settings.get_by_text('确认启用或更新自动回复', exact=True).wait_for()
+            assert len(saved) == number
+            assert settings.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
+            if screenshots and number == 0:
+                page.screenshot(path=screenshots / ('mail-settings-%d.png' % width), animations='disabled')
+            settings.get_by_text('确认自动回复并保存', exact=True).click()
+        else:
+            settings.get_by_text('保存回复设置', exact=True).click()
+        settings.wait_for(state='hidden')
+        page.locator('.mode-line strong', has_text=mode).wait_for()
+    assert saved == ['preset', 'ai', 'manual'] and not sent
+    insert = page.get_by_label('插入预设语句')
+    insert.select_option('0')
+    page.get_by_text('保留现有内容', exact=True).click()
+    assert draft.input_value() == 'Preserve this draft.'
+    insert.select_option('0')
+    page.get_by_text('确认替换', exact=True).click()
+    assert draft.input_value() == 'Thanks for your message.'
     draft.fill('Preserve this draft.')
     for index, label in enumerate(['加入', '移出']):
         group_button.click()
@@ -145,12 +250,16 @@ def exercise(browser, root, width, screenshots):
             page.get_by_text('客户会话 · 2', exact=True).wait_for()
             assert draft.input_value() == 'Preserve this draft.'
     assert changes == ['create', 'add', 'remove']
-    assert calls == [('threads', {'sync': False})]
-    page.get_by_text('同步 Amanda 来信', exact=True).click()
+    assert all(item == ('threads', {'sync': False}) for item in calls)
+    page.get_by_text('立即同步', exact=True).click()
     page.get_by_text('已检查 7 封来信', exact=False).wait_for()
     page.get_by_text(other['recipient'], exact=True).click()
     page.get_by_text(other['block_reason'], exact=True).wait_for()
     page.get_by_text(recipient, exact=True).click()
+    badge.wait_for(state='detached')
+    assert [item['through_id'] for item in reads] == ['2', '3', '19']
+    assert draft.input_value() == 'Preserve this draft.'
+    assert not sent
     for i, text in enumerate(['Here is our catalog.', 'Please let me know which sizes you need.']):
         page.locator('.compose textarea').fill(text)
         page.get_by_text('预览回复', exact=True).click()
@@ -160,19 +269,20 @@ def exercise(browser, root, width, screenshots):
         assert len(sent) == i
         if i == 1:
             assert 'Here is our catalog.' in page.locator('.history').inner_text()
-            assert page.evaluate('''() => document.documentElement.scrollWidth <= innerWidth &&
-              [...document.querySelectorAll('.reply-workspace,.reply-grid,.compose,.thread,.n-layout-scroll-container')]
-              .every(el => el.scrollWidth <= el.clientWidth + 1)'''), (width, 'overflow')
+            assert page.evaluate(overflow), (width, 'overflow')
             if screenshots:
                 page.screenshot(path=screenshots / ('mail-replies-%d.png' % width), full_page=True)
         confirm.click()
         page.get_by_text('阿里邮箱已受理 · ws-', exact=False).wait_for()
         page.locator('.history').get_by_text(text, exact=True).wait_for()
-    assert len(sent) == 2 and [args for kind, args in calls if kind == 'threads'] == [
-        {'sync': False}, {'sync': True}, {'sync': False}, {'sync': False}]
+    assert len(sent) == 2 and sum(kind == 'threads' and args['sync'] for kind, args in calls) == 1
+    inbox.update(revision='locked')
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.get_by_text('暂时无法获取自动同步状态', exact=True).wait_for()
+    assert badge.count() == 0
     assert not violations, violations
     context.close()
-    print(width, 'passed, group creation, addition, filter, removal, 2 simulated replies and 0 outgoing requests')
+    print(width, 'passed, unread, AI draft, 45s polling, groups, settings, 2 simulated replies and 0 outgoing requests')
 
 
 if __name__ == '__main__':

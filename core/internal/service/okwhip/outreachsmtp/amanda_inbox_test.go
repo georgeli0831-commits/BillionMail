@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
 )
 
 const (
@@ -35,6 +36,12 @@ func TestAmandaThreadHeaders(t *testing.T) {
 		msg.Header.Get("Message-ID") != "<"+m.Reference+"@"+Domain+">" || msg.Header.Get("List-Unsubscribe") == "" {
 		t.Fatal("missing or altered thread and envelope headers")
 	}
+	m.AutoReply = true
+	auto, e := renderEnvelope(m, true)
+	if e != nil || !bytes.Contains(auto, []byte("Auto-Submitted: auto-replied\r\n")) || msg.Header.Get("Auto-Submitted") != "" {
+		t.Fatal("automatic marker missing or leaked to manual reply")
+	}
+	m.AutoReply = false
 	if _, err = renderEnvelope(m, false); err != ErrMessage {
 		t.Fatal("ordinary route accepted Amanda headers")
 	}
@@ -57,6 +64,37 @@ func TestAmandaThreadHeaders(t *testing.T) {
 		}, m); err != ErrMessage {
 			t.Fatal("expected refusal before dialing")
 		}
+	}
+}
+
+func TestAmandaAliHeaderSubset(t *testing.T) {
+	req := imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: []string{"From", "In-Reply-To", "References", "Auto-Submitted", "Message-ID", "Subject"}, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
+	response := req
+	response.HeaderFields = []string{"MESSAGE-ID", "From", "Subject", "References", "In-Reply-To"}
+	match := func() bool { return matchingSection(imapclient.FetchItemDataBodySection{Section: &response}, &req) }
+	if !match() {
+		t.Fatal("AliMail returned only present fields")
+	}
+	for _, fields := range [][]string{nil, {"From", "From"}, {"From", "To"}, {"Bcc"}} {
+		response.HeaderFields = fields
+		if match() {
+			t.Fatal("unexpected fields accepted")
+		}
+	}
+	response.HeaderFields = []string{"From"}
+	response.Partial = &imap.SectionPartial{Offset: 1}
+	if match() {
+		t.Fatal("changed offset")
+	}
+	response.Partial = req.Partial
+	response.Part = []int{1}
+	if match() {
+		t.Fatal("changed part")
+	}
+	response.Part = nil
+	response.Specifier = imap.PartSpecifierText
+	if match() {
+		t.Fatal("body instead of headers")
 	}
 }
 
@@ -154,7 +192,11 @@ func amandaMailboxFixture(raw net.Conn, cert tls.Certificate) string {
 				customerHeaders,
 				strings.Replace(customerHeaders, "BUYER@", "OTHER@", 1),
 			} {
-				send("* %d FETCH (UID %d BODY[HEADER.FIELDS (%s)]<0> {%d}\r\n%s)", 31+i, 100+i, fields, len(data), data)
+				actual := fields
+				if i == 1 {
+					actual = "From In-Reply-To Message-ID Subject"
+				}
+				send("* %d FETCH (UID %d BODY[HEADER.FIELDS (%s)]<0> {%d}\r\n%s)", 31+i, 100+i, actual, len(data), data)
 			}
 			send("%s OK headers", tag)
 		case 3:

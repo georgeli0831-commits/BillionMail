@@ -43,10 +43,20 @@ function groupResult(input, recipients = [thread.recipient]) {
 		recipients: input.group_id ? recipients : [],
 	}
 }
-async function fixture({ list, preview, dispatch, group = groupResult } = {}) {
+const status = {
+	unread: 2,
+	revision: 'a',
+	last_sync: 1700000000,
+	sync_error: false,
+	auto_sync: true,
+	ai_enabled: true,
+}
+async function fixture({ list, preview, dispatch, group = groupResult, read } = {}) {
 	const user = vue.reactive({ isLogin: true, login: { token: 'fixture' } })
 	const calls = []
 	const groupCalls = []
+	const inbox = vue.shallowRef({ ...status })
+	const inboxCalls = []
 	let unmount, leave
 	const page = await componentAt(
 		'mail-replies/index.vue',
@@ -69,6 +79,14 @@ async function fixture({ list, preview, dispatch, group = groupResult } = {}) {
 			'@/views/mail-groups/GroupManager.vue': {},
 			'@/views/mail-groups/groups': groups,
 			'./thread': model,
+			'./ReplySettings.vue': {},
+			'./inbox': {
+				inbox,
+				async refreshInbox(input) {
+					inboxCalls.push(input ? JSON.parse(JSON.stringify(input)) : 'status')
+					return read ? read(input) : true
+				},
+			},
 			'@/views/overview/mail-health': {
 				...health,
 				requestHealth: async (action, input, token, signal) => {
@@ -89,8 +107,237 @@ async function fixture({ list, preview, dispatch, group = groupResult } = {}) {
 		{ window: { setTimeout, clearTimeout }, TextEncoder, AbortController }
 	)
 	await page.load(false)
-	return { calls, groupCalls, page, user, unmount, leave }
+	return { calls, groupCalls, page, user, unmount, leave, inbox, inboxCalls }
 }
+const settle = () => new Promise(resolve => setImmediate(resolve))
+
+const prefs = await moduleAt('mail-replies/preferences.ts', {})
+const manual = { mode: 'manual', version: 0, presets: [], selected: 0, instruction: '' }
+const greeting = { name: 'Greeting', body: 'Hello' }
+async function preferencesFixture(save) {
+	const user = vue.reactive({ isLogin: true, login: { token: 'test' } })
+	const requests = []
+	const inbox = vue.shallowRef({ ...status })
+	const page = await componentAt(
+		'mail-replies/ReplySettings.vue',
+		{ disabled: false },
+		{
+			vue: { ...vue, onBeforeUnmount() {} },
+			'./preferences': prefs,
+			'./inbox': { inbox, refreshInbox() {} },
+			'@/store': { useUserStore: () => user },
+			'@/views/overview/mail-health': {
+				...health,
+				requestHealth: async (action, input) => {
+					assert.equal(action, 'amanda_preferences')
+					if (input.action === 'get') return manual
+					requests.push(JSON.parse(JSON.stringify(input)))
+					return save ? save(input) : { ...input, version: 1 }
+				},
+			},
+		},
+		{ window: { setTimeout, clearTimeout }, AbortController }
+	)
+	await settle()
+	await page.open()
+	return { page, requests, user, inbox }
+}
+test('settings validate limits, unique names, selected index and availability', () => {
+	for (const patch of [
+		{ version: -1 },
+		{ mode: 'invalid' },
+		{ presets: null },
+		{ mode: 'preset' },
+		{ selected: 1 },
+		{ presets: [greeting, { name: 'GREETING', body: 'hello' }] },
+		{ presets: [{ name: 'x'.repeat(31), body: 'hi' }] },
+		{ presets: [{ name: 'a', body: 'x'.repeat(2001) }] },
+		{ presets: Array.from({ length: 11 }, (_, i) => ({ name: String(i), body: 'x' })) },
+		{ instruction: 'a'.repeat(1001) },
+	])
+		assert.throws(() => prefs.readPreferences({ ...manual, ...patch }))
+	assert.equal(prefs.availability('manual'), '')
+	assert.match(prefs.availability('preset', { ...status, auto_sync: false }), /自动同步/)
+	assert.equal(prefs.availability('ai', { ...status, ai_enabled: false }), 'AI 回复未启用')
+})
+test('manual mode remains usable when AI is disabled, even with a stale suggestion', async () => {
+	const { page, requests, inbox } = await preferencesFixture()
+	inbox.value = { ...status, ai_enabled: false }
+	assert.equal(page.modes.value.join(','), 'manual,preset')
+	assert.equal(page.form.value.mode, 'manual')
+	page.form.value.mode = 'ai'
+	await page.submit()
+	assert.equal(requests.length, 0)
+	page.form.value.mode = 'manual'
+	await page.submit()
+	assert.equal(requests[0].mode, 'manual')
+	const editor = await fixture({
+		list: () => ({
+			...settings,
+			threads: [{ ...thread, draft: 'Old AI text', draft_state: 'ready' }],
+		}),
+	})
+	editor.inbox.value = { ...status, ai_enabled: false }
+	assert.equal(editor.page.draft.value, '')
+	editor.page.draft.value = 'Manual response'
+	assert.equal(editor.page.canPreview.value, true)
+})
+test('automatic modes require two confirmations, editing invalidates review, logout discards a delayed save', async () => {
+	for (const mode of ['preset', 'ai']) {
+		const pending = Promise.withResolvers()
+		const { page, requests, user } = await preferencesFixture(() => pending.promise)
+		assert.equal(page.form.value.mode, 'manual')
+		page.add()
+		Object.assign(page.preset.value, greeting)
+		page.form.value.mode = mode
+		await page.submit()
+		assert.equal(requests.length, 0)
+		page.form.value.instruction = 'Be concise'
+		await page.submit()
+		assert.equal(requests.length, 0)
+		const task = page.submit()
+		await page.submit()
+		assert.deepEqual(requests, [
+			{
+				...manual,
+				mode,
+				action: 'save',
+				confirmed: true,
+				presets: [greeting],
+				instruction: 'Be concise',
+			},
+		])
+		user.isLogin = false
+		pending.resolve({ ...requests[0], version: 1 })
+		await task
+		assert.equal(page.current.value, undefined)
+		assert.equal(page.form.value, undefined)
+	}
+})
+test('inserting a preset requires explicit replacement and stays scoped to the same customer', async () => {
+	const { page, calls } = await fixture()
+	page.preferences.value = { ...manual, presets: [greeting] }
+	page.draft.value = 'old'
+	page.selectPreset({ target: { value: '0' } })
+	assert.equal(page.draft.value, 'old')
+	assert.equal(page.canPreview.value, false)
+	page.choose(other.id)
+	page.replaceDraft()
+	assert.equal(page.draft.value, '')
+	page.choose(thread.id)
+	page.selectPreset({ target: { value: '0' } })
+	page.replaceDraft()
+	assert.equal(page.draft.value, 'Hello')
+	assert.equal(calls.length, 1)
+})
+
+test('only explicit selection marks the displayed incoming high-water ID and never auto-reads new mail', async () => {
+	const last = '9007199254740993'
+	const message = (id, direction = 'in') => ({ ...thread.messages[0], direction, id })
+	const row = {
+		...thread,
+		unread: 2,
+		messages: [message(last), message('9007199254740992'), message('9007199254740994', 'out')],
+	}
+	const { page, inboxCalls, inbox, calls } = await fixture({
+		list: () => ({ ...settings, threads: [row, other] }),
+	})
+	assert.equal(page.active.value.id, thread.id)
+	assert.deepEqual(inboxCalls, [])
+	await page.choose(thread.id)
+	assert.deepEqual(inboxCalls, [{ thread_id: thread.id, through_id: last }])
+	await settle()
+	inbox.value = { ...status, revision: 'new' }
+	await settle()
+	assert.equal(inboxCalls.length, 1)
+	assert.ok(calls.every(([kind, args]) => kind === 'amanda_threads' && args.sync === false))
+	const failed = await fixture({ list: () => ({ ...settings, threads: [row] }), read: () => false })
+	await failed.page.markRead()
+	assert.match(failed.page.problem.value, /未能标记已读/)
+	assert.equal(failed.page.active.value.unread, 2)
+})
+
+test('ready drafts appear only for the latest inbound message and never overwrite manual edits', async () => {
+	let row = { ...thread, draft: 'not ready', draft_state: 'pending' }
+	const { page, inbox, calls, inboxCalls, user } = await fixture({
+		list: () => ({ ...settings, threads: [row, other] }),
+	})
+	assert.equal(page.draft.value, '')
+	assert.match(page.draftHint.value, /正在拟写/)
+	row = { ...row, draft: 'AI generated', draft_state: 'ready' }
+	inbox.value = { ...status, revision: 'b' }
+	await settle()
+	assert.equal(page.draft.value, 'AI generated')
+	page.discardSuggestion()
+	await page.load(false)
+	assert.equal(page.draft.value, '')
+	assert.equal(page.canPreview.value, false)
+	row = {
+		...row,
+		draft: 'New suggestion',
+		messages: [...row.messages, { ...row.messages[0], id: '13' }],
+	}
+	inbox.value = { ...status, revision: 'c' }
+	await settle()
+	assert.equal(page.draft.value, 'New suggestion')
+	page.draft.value = 'My own text'
+	row = {
+		...row,
+		draft: 'Another suggestion',
+		messages: [...row.messages, { ...row.messages[0], id: '14' }],
+	}
+	inbox.value = { ...status, revision: 'd' }
+	await settle()
+	assert.equal(page.draft.value, 'My own text')
+	page.choose(other.id)
+	assert.equal(page.draft.value, '')
+	page.choose(thread.id)
+	assert.equal(page.draft.value, 'My own text')
+	assert.deepEqual(inboxCalls, [])
+	assert.ok(calls.every(([kind, args]) => kind === 'amanda_threads' && !args.sync))
+	user.isLogin = false
+	assert.equal(page.draft.value, '')
+	assert.equal(page.dismissed.value.size, 0)
+})
+
+test('an inbox change during preview requires a new review, preserves text and never dispatches', async () => {
+	let row = { ...thread, draft: 'Suggested text', draft_state: 'ready' }
+	const { page, inbox, calls } = await fixture({ list: () => ({ ...settings, threads: [row] }) })
+	await page.preview()
+	row = { ...row, draft: 'New suggestion' }
+	inbox.value = { ...status, revision: 'b' }
+	await settle()
+	await page.send()
+	assert.equal(page.prepared.value.body, 'Suggested text')
+	assert.equal(calls.length, 2)
+	assert.equal(page.needsRefresh.value, true)
+	page.edit()
+	await settle()
+	assert.equal(page.draft.value, 'Suggested text')
+	assert.equal(page.prepared.value, undefined)
+	assert.equal(page.canPreview.value, true)
+	assert.equal(page.active.value.draft, 'New suggestion')
+	assert.ok(calls.every(([a]) => a !== 'amanda_reply_dispatch'))
+})
+
+test('malformed draft metadata fails closed and an older automatic refresh cannot replace a newer one', async () => {
+	for (const extra of [{ unread: -1 }, { draft: 42 }, { draft_state: 'sent' }]) {
+		assert.throws(() => model.readThreads({ ...settings, threads: [{ ...thread, ...extra }] }))
+	}
+	const pending = Promise.withResolvers()
+	let count = 0
+	const { page, inbox } = await fixture({
+		list: () => (++count === 2 ? pending.promise : settings),
+	})
+	inbox.value = { ...status, revision: 'second' }
+	await settle()
+	inbox.value = { ...status, revision: 'third' }
+	await settle()
+	pending.resolve({ ...settings, remaining: 0 })
+	await settle()
+	assert.equal(page.list.value.remaining, settings.remaining)
+	assert.equal(count, 3)
+})
 
 test('group filter and search intersect without switching drafts, syncing or sending', async () => {
 	let addresses = ['FIRST@example.invalid']

@@ -73,7 +73,7 @@ type amandaScan struct {
 	scanned int
 }
 
-// ReadAmandaReplies runs on explicit request. The supplied dialer is
+// ReadAmandaReplies runs for owner-initiated and scheduled checks. The supplied dialer is
 // brokerhttp.DialMailbox. Match must require an accepted Amanda receipt for
 // the exact sender and reference before this session requests a body.
 func ReadAmandaReplies(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), credential string, match func(reference, sender string) bool) ([]AmandaInbound, int, error) {
@@ -102,7 +102,7 @@ var autoSubject = regexp.MustCompile("(?i)^(?:fwd?|转发|自动回复|auto[ -]?
 
 func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
 	var empty AmandaInbound
-	if len(raw) == 0 || len(raw) > maxHeaderBytes || !bytes.HasSuffix(raw, []byte("\r\n\r\n")) {
+	if len(raw) == 0 || len(raw) >= maxHeaderBytes || !bytes.HasSuffix(raw, []byte("\r\n\r\n")) {
 		return empty, false
 	}
 	msg, err := mail.ReadMessage(bytes.NewReader(raw))
@@ -219,6 +219,31 @@ func scanAmanda(c *imapclient.Client, seq imap.SeqSet, match func(string, string
 	return result, nil
 }
 
+// AliMail can echo just the header names that were present, and in message
+// order. Keep strict section, part, partial and literal checks for all FETCHes.
+func matchingSection(v imapclient.FetchItemDataBodySection, req *imap.FetchItemBodySection) bool {
+	if v.Section == nil {
+		return false
+	}
+	if v.MatchCommand(req) {
+		return true
+	}
+	if req.Specifier != imap.PartSpecifierHeader || len(req.HeaderFields) == 0 || len(v.Section.HeaderFields) == 0 {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, name := range v.Section.HeaderFields {
+		k := textproto.CanonicalMIMEHeaderKey(name)
+		if seen[k] || !slices.ContainsFunc(req.HeaderFields, func(allowed string) bool { return strings.EqualFold(allowed, name) }) {
+			return false
+		}
+		seen[k] = true
+	}
+	copyReq := *req
+	copyReq.HeaderFields = v.Section.HeaderFields
+	return v.MatchCommand(&copyReq)
+}
+
 // Enforce a bound locally even if the server ignores the requested byte range.
 func readSections(c *imapclient.Client, ids imap.NumSet, section *imap.FetchItemBodySection) (map[imap.UID][]byte, error) {
 	cmd := c.Fetch(ids, &imap.FetchOptions{UID: true, BodySection: []*imap.FetchItemBodySection{section}})
@@ -235,7 +260,7 @@ func readSections(c *imapclient.Client, ids imap.NumSet, section *imap.FetchItem
 				}
 				uid = v.UID
 			case imapclient.FetchItemDataBodySection:
-				if block != nil || v.Literal == nil || !v.MatchCommand(section) || v.Literal.Size() > section.Partial.Size {
+				if block != nil || v.Literal == nil || !matchingSection(v, section) || v.Literal.Size() > section.Partial.Size {
 					return nil, ErrTransport
 				}
 				var err error

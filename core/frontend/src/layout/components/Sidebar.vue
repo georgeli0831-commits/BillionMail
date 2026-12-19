@@ -65,6 +65,7 @@ import useSuppressionStore from '@/store/modules/suppression'
 import useAICenterStore from '@/store/modules/ai-center'
 import useWhatsAppStore from '@/store/modules/whatsapp'
 import { resolveAdminReturnUrl } from '@/utils/admin-return'
+import { inbox, startInbox } from '@/views/mail-replies/inbox'
 
 const { t } = useI18n()
 const adminReturnUrl = resolveAdminReturnUrl(
@@ -105,7 +106,7 @@ const menuOptions = computed(() => {
 		const title = titleKey ? t(titleKey) : String(route.meta?.title || '')
 		return {
 			key,
-			label: () => renderLabel(name, title),
+			label: () => renderLabel(name, title, key),
 			icon: () => renderIcon(key),
 		}
 	})
@@ -119,10 +120,20 @@ const logoutOptions = ref<MenuOption[]>([
 	},
 ])
 
-const renderLabel = (name: string, title: string) => {
+const unreadBadge = () => {
+	const count = inbox.value?.unread
+	if (!count) return null
+	return (
+		<span class="mail-unread" aria-label={count + ' 封未读邮件'} title={count + ' 封未读邮件'}>
+			{count > 999 ? '999+' : count}
+		</span>
+	)
+}
+const renderLabel = (name: string, title: string, key: string) => {
 	return (
 		<RouterLink class="flex items-center" to={{ name }}>
 			<span>{title}</span>
+			{key === 'mail-replies' && !isCollapse.value && unreadBadge()}
 		</RouterLink>
 	)
 }
@@ -146,6 +157,8 @@ const iconMap: Record<string, VNodeChild> = {
 }
 
 const renderIcon = (key: string) => {
+	if (key === 'mail-replies' && isCollapse.value)
+		return <span class="mail-icon">{iconMap[key]}{unreadBadge()}</span>
 	return iconMap[key]
 }
 
@@ -162,9 +175,12 @@ const handleUpdateMenu = (key: string) => {
 	}
 }
 
+let stopInbox: (() => void) | undefined
 onMounted(() => {
 	menuStore.setMenuList(menuList)
+	stopInbox = startInbox(() => userStore.isLogin ? userStore.login.token : '')
 })
+onUnmounted(() => stopInbox?.())
 </script>
 
 <style lang="scss" scoped>
@@ -222,6 +238,29 @@ onMounted(() => {
 .nav-section {
 	flex: 1;
 	overflow: auto;
+}
+
+.nav-section :deep(.mail-unread) {
+	display: inline-block;
+	margin-left: 8px;
+	padding: 0 5px;
+	min-width: 18px;
+	line-height: 18px;
+	border-radius: 12px;
+	font-size: 11px;
+	font-weight: 700;
+	text-align: center;
+	color: white;
+	background-color: #c62439;
+}
+.nav-section :deep(.mail-icon) {
+	display: inline-flex;
+	position: relative;
+	.mail-unread {
+		position: absolute;
+		top: -10px;
+		right: -12px;
+	}
 }
 
 .footer-section {

@@ -33,6 +33,18 @@ func SchemaStatements() []string {
  event_key TEXT NOT NULL, stamp BIGINT NOT NULL, content TEXT NOT NULL,
  UNIQUE(actor,event_key))`,
 		`CREATE INDEX IF NOT EXISTS okwhip_amanda_thread_history ON okwhip_amanda_messages(actor,thread_ref,stamp DESC,id DESC)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_reads (
+ actor BIGINT NOT NULL CHECK(actor>0), thread_ref TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference),
+ through_id BIGINT NOT NULL CHECK(through_id>0), PRIMARY KEY(actor,thread_ref))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_preferences (
+ actor BIGINT PRIMARY KEY CHECK(actor>0), version BIGINT NOT NULL CHECK(version>0),
+ since BIGINT NOT NULL CHECK(since>0), through_id BIGINT NOT NULL CHECK(through_id>=0), content TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_inbox (
+ actor BIGINT PRIMARY KEY CHECK(actor>0), last_sync BIGINT NOT NULL DEFAULT 0, sync_error BOOLEAN NOT NULL DEFAULT false,
+ next_sync BIGINT NOT NULL DEFAULT 0, draft_revision BIGINT NOT NULL DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_preset_queue (
+ actor BIGINT NOT NULL CHECK(actor>0), message_id BIGINT NOT NULL REFERENCES okwhip_amanda_messages(id),
+ version BIGINT NOT NULL CHECK(version>0), expires BIGINT NOT NULL CHECK(expires>0), PRIMARY KEY(actor,message_id))`,
 		`CREATE INDEX IF NOT EXISTS okwhip_outreach_domain_time ON okwhip_outreach_deliveries(company_domain,scheduled_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS okwhip_mail_feedback (
  id BIGSERIAL PRIMARY KEY,line TEXT NOT NULL, reference TEXT NOT NULL,kind TEXT NOT NULL,
