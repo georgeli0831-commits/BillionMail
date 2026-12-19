@@ -17,6 +17,7 @@ from attest import guard, private  # noqa: E402
 AMANDA = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
 AMANDA_REVISION = "BILLIONMAIL_OKWHIP_AMANDA_REVISION"
 AMANDA_OWNER = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
+AMANDA_TEST = "BILLIONMAIL_OKWHIP_AMANDA_TEST_SCOPE"
 AMANDA_HOST = "console.okwhipwholesale.com"
 CORE_BINARY = Path("/opt/billionmail/core/billionmail")
 AB_SCOPE = "OKWHIP_AB_TEST_RECIPIENTS"
@@ -48,7 +49,7 @@ def amanda_mode(values):
     """Check the same mail scope on the host and before releasing core secrets."""
     enabled = values.get(AMANDA, "false")
     if enabled == "false":
-        if AMANDA_OWNER in values or AMANDA_REVISION in values:
+        if AMANDA_OWNER in values or AMANDA_REVISION in values or AMANDA_TEST in values:
             raise ValueError("remove Amanda owner and revision when disabling submission")
         return False
     required = {
@@ -67,6 +68,8 @@ def amanda_mode(values):
     if (enabled != "true" or any(values.get(k) != v for k, v in required.items()) or
             "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED" in values or values.get(AB_SCOPE)):
         raise ValueError("Amanda submission requires the production AliMail and U2 profile without a test cohort")
+    if AMANDA_TEST in values and (not re.fullmatch("[0-9a-f]{64}", values[AMANDA_TEST]) or values[AMANDA_TEST] == "0" * 64):
+        raise ValueError("expected private self-test scope digest")
     owner = values.get(AMANDA_OWNER, "")
     if not re.fullmatch("[1-9][0-9]{0,18}", owner) or int(owner) > (1 << 63) - 1:
         raise ValueError("Amanda submission requires a positive owner account ID")
@@ -85,6 +88,8 @@ def require_amanda_binary():
         for marker in (AMANDA.encode("ascii"), AMANDA_OWNER.encode("ascii"), b"mail_amanda_dispatch"):
             if image.find(marker) < 0:
                 raise ValueError("core lacks Amanda submission support")
+        if AMANDA_TEST in os.environ and image.find(b"mail_amanda_self_test") < 0:
+            raise ValueError("core lacks owner self-test support")
 
 
 def configure_alimail(directory, ai_token, ai_master):

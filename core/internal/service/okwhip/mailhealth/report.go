@@ -62,11 +62,15 @@ type Box struct {
 	Name      string `json:"name"`
 	Limits    []int  `json:"limits"`
 	Active    bool   `json:"active"`
+	custom    int
 	activated int64
 }
 
 func (b Box) limit(now time.Time) int {
 	if b.Provider == outreachsmtp.ProviderAliyun && !b.Active && b.Name == "Amanda" && b.Email == outreachsmtp.AmandaEmail && outreachsmtp.AmandaEnabled() {
+		if b.custom > 0 {
+			return b.custom
+		}
 		return outreachpolicy.AmandaLimit(b.activated, now, b.Limits)
 	}
 	if !b.Active || b.activated <= 0 {
@@ -75,7 +79,7 @@ func (b Box) limit(now time.Time) int {
 	return outreachpolicy.DailyLimit(time.Unix(b.activated, 0), now, b.Limits)
 }
 func boxes(ctx context.Context, tx gdb.TX) ([]Box, error) {
-	list, err := tx.Ctx(ctx).GetAll(`SELECT email,name,limits,active,activated,credential, (SELECT MIN(scheduled_at) FROM okwhip_outreach_deliveries d WHERE d.mailbox=b.email) AS first_at FROM okwhip_outreach_mailboxes b ORDER BY email`)
+	list, err := tx.Ctx(ctx).GetAll(`SELECT email,name,limits,active,activated,credential, (SELECT daily_limit FROM okwhip_amanda_limits ORDER BY id DESC LIMIT 1) AS custom, (SELECT MIN(scheduled_at) FROM okwhip_outreach_deliveries d WHERE d.mailbox=b.email) AS first_at FROM okwhip_outreach_mailboxes b ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +88,7 @@ func boxes(ctx context.Context, tx gdb.TX) ([]Box, error) {
 		b := Box{Provider: outreachsmtp.ProviderOf(r["credential"].String()), Email: r["email"].String(), Name: r["name"].String(), Active: r["active"].Bool(), activated: r["activated"].Int64()}
 		if b.Provider == outreachsmtp.ProviderAliyun {
 			b.activated = r["first_at"].Int64()
+			b.custom = r["custom"].Int()
 		}
 		if json.Unmarshal(r["limits"].Bytes(), &b.Limits) != nil || outreachpolicy.ValidateLimits(b.Limits) != nil {
 			return nil, ErrInvalid

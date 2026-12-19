@@ -21,11 +21,12 @@ import (
 const amandaOwnerEnv = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
 
 type amandaSnapshot struct {
-	now    time.Time
-	actor  int64
-	status AmandaStatus
-	review bulkmail.Review
-	box    mailbox
+	limitVersion int64
+	now          time.Time
+	actor        int64
+	status       AmandaStatus
+	review       bulkmail.Review
+	box          mailbox
 }
 
 func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, id int64) error {
@@ -69,6 +70,16 @@ func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, id int64) error {
 		return err
 	}
 	st.DailyLimit = outreachpolicy.AmandaLimit(usage["first_at"].Int64(), a.now, box.limits)
+	policy, err := tx.Ctx(ctx).GetOne("SELECT id,daily_limit FROM okwhip_amanda_limits ORDER BY id DESC LIMIT 1")
+	if err != nil {
+		return err
+	}
+	a.limitVersion = policy["id"].Int64()
+	st.CustomLimit = policy["daily_limit"].Int()
+	if st.CustomLimit > 0 {
+		st.DailyLimit = st.CustomLimit
+	}
+	st.CanSetLimit = outreachsmtp.AmandaEnabled() && os.Getenv(amandaOwnerEnv) == strconv.FormatInt(a.actor, 10)
 	st.Remaining = max(0, st.DailyLimit-usage["used"].Int())
 	ab, err := tx.Ctx(ctx).GetOne("SELECT id FROM okwhip_bulk_ab_runs WHERE closed_at=0 LIMIT 1")
 	if err != nil {

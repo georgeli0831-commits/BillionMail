@@ -123,6 +123,14 @@ class AliMailProfileTests(unittest.TestCase):
             with patch.dict(os.environ, {**ON, **override}, clear=True), self.assertRaises(ValueError):
                 core_entry.configure_alimail(*args)
 
+    def test_amanda_scope_is_optional_and_core_only(self):
+        key = core_entry.AMANDA_TEST
+        self.assertNotIn(key, self.configure(AMANDA_ON))
+        self.assertEqual(self.configure({**AMANDA_ON, key:"d"*64})[key], "d"*64)
+        for bad in ({**ON,key:"d"*64},{**AMANDA_ON,key:"0"*64},{**AMANDA_ON,key:"not-a-scope"}):
+            with self.assertRaises(ValueError):
+                self.configure(bad)
+
     def test_amanda_mode_requires_explicit_owner_reviewed_revision_and_u2(self):
         self.assertEqual(self.configure({**ON, AMANDA: "false"})[AB], cohort(5))
         for key in (OWNER, REVISION):

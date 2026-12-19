@@ -8,6 +8,12 @@ import (
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
+func (c *ControllerV1) MailAmandaSelfTest(ctx context.Context, _ *v1.MailAmandaSelfTestReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.DispatchAmandaSelfTest)
+}
+func (c *ControllerV1) MailAmandaLimit(ctx context.Context, _ *v1.MailAmandaLimitReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.SetAmandaLimit)
+}
 func (c *ControllerV1) MailAmandaStatus(ctx context.Context, _ *v1.MailAmandaStatusReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaStatusFor)
 }

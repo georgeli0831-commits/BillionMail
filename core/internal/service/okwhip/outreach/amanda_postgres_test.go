@@ -177,6 +177,26 @@ func TestAmandaPostgres(t *testing.T) {
 		t.Fatal("reviewed Amanda identity, company, postal address or initial allowance incorrect")
 	}
 	c := confirm(in, p, 0)
+	limit := 2000
+	change := AmandaLimitChange{DailyLimit: &limit, Confirmed: true}
+	if ok, _ := SetAmandaLimit(ctx, db, actor+1, change); ok {
+		t.Fatal("non-owner set limit")
+	}
+	if ok, err := SetAmandaLimit(ctx, db, actor, change); !ok || err != nil || status().Remaining != 2000 || !status().CanSetLimit {
+		t.Fatalf("owner limit not applied: %v", err)
+	}
+	blocked("limit changed", actor, c)
+	limit = 2001
+	if ok, _ := SetAmandaLimit(ctx, db, actor, change); ok {
+		t.Fatal("above plan limit")
+	}
+	limit = 0
+	if ok, err := SetAmandaLimit(ctx, db, actor, change); !ok || err != nil || status().Remaining != 5 {
+		t.Fatalf("could not restore weekly limits: %v", err)
+	}
+	blocked("changed and restored limit invalidates old preview", actor, c)
+	p = preview(in)
+	c = confirm(in, p, 0)
 	blocked("another operator", actor+1, c)
 	if _, err := s.status(ctx, db, actor+1, AmandaLookup{ReviewID: review.ID}); err == nil {
 		t.Fatal("review visible to a different operator")
