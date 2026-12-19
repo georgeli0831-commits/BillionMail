@@ -5,6 +5,7 @@ export const MAX_MAIL_PREVIEW_COMPANIES = 50
 
 export interface BulkMailPreviewRow {
 	company_ids: number[]
+	delivery_address?: string
 	email: string
 	status: string
 	reason: string
@@ -70,6 +71,12 @@ export const listBulkMailReviews = (batchId: number) =>
 		batch_id: batchId,
 	})
 
+export const listMyDirectReviews = () =>
+	instance.post<BulkMailReviewList, BulkMailReviewList>(`${base}/mail_review_list`, {
+		batch_id: 0,
+		my_manual: true,
+	})
+
 export const getBulkMailReview = (id: number) =>
 	instance.post<BulkMailReview, BulkMailReview>(`${base}/mail_review_get`, { id })
 
@@ -82,6 +89,8 @@ export interface BulkMailCampaignInput {
 }
 
 export interface BulkMailCampaignPreview {
+	queue_allowed: boolean
+	queue_block_reason: string
 	body_text: string
 	review_id: number
 	template_name: string

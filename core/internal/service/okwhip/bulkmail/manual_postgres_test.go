@@ -67,6 +67,22 @@ func verifyManualCampaign(t *testing.T, ctx context.Context, db gdb.DB) {
 	if err != nil || saved.ID <= 0 || saved.BatchID != 0 || !reflect.DeepEqual(saved.Snapshot, preview) {
 		t.Fatalf("saved manual review got %#v, %v", saved, err)
 	}
+	mine, err := ListDirectReviews(ctx, db, 9)
+	if err != nil || len(mine.List) == 0 || mine.List[0].ID != saved.ID {
+		t.Fatalf("manual review not found by its creator: %v, %v", mine, err)
+	}
+	for _, row := range mine.List {
+		if row.BatchID != 0 || row.CreatedBy != 9 {
+			t.Fatal("non-direct or foreign review in direct review list")
+		}
+	}
+	other, err := ListDirectReviews(ctx, db, 91919)
+	if err != nil || len(other.List) != 0 {
+		t.Fatalf("cross-actor review listing: %v, %v", other, err)
+	}
+	if _, err := ListDirectReviews(ctx, db, 0); err == nil {
+		t.Fatal("anonymous review listing")
+	}
 	request.Addresses = strings.Replace(request.Addresses, "；", ";", 1)
 	if replay, err := SubmitManualReview(ctx, db, 9, request); err != nil || !reflect.DeepEqual(replay, saved) {
 		t.Fatalf("manual review replay got %#v, %v", replay, err)

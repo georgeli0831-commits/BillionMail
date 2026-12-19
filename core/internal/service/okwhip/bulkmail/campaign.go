@@ -53,14 +53,16 @@ type CampaignConfirm struct {
 }
 
 type CampaignPreview struct {
-	BodyText      string                      `json:"body_text,omitempty"`
-	ReviewID      int64                       `json:"review_id"`
-	TemplateName  string                      `json:"template_name"`
-	Sender        mailprovider.SenderIdentity `json:"sender"`
-	Subject       string                      `json:"subject"`
-	PostalAddress string                      `json:"postal_address"`
-	Recipients    []string                    `json:"recipients"`
-	Fingerprint   string                      `json:"fingerprint"`
+	BodyText         string                      `json:"body_text,omitempty"`
+	QueueAllowed     bool                        `json:"queue_allowed"`
+	QueueBlockReason string                      `json:"queue_block_reason"`
+	ReviewID         int64                       `json:"review_id"`
+	TemplateName     string                      `json:"template_name"`
+	Sender           mailprovider.SenderIdentity `json:"sender"`
+	Subject          string                      `json:"subject"`
+	PostalAddress    string                      `json:"postal_address"`
+	Recipients       []string                    `json:"recipients"`
+	Fingerprint      string                      `json:"fingerprint"`
 }
 
 type CampaignResult struct {
@@ -117,7 +119,21 @@ func CampaignDetails(ctx context.Context, db gdb.DB, in CampaignInput) (out Camp
 		if err := mailprovider.CampaignLimit(ctx, db); err != nil {
 			return err
 		}
-		preview, frozen, err := buildCampaign(ctx, tx, in)
+		// Read the same gate in the same lock order as queue admission. Only
+		// its two known A/B holds allow review to proceed without admission.
+		var blockReason string
+		switch err := abOrdinaryCampaignAllowed(ctx, tx); err {
+		case nil:
+		case ErrCampaignPolicy:
+			if mailprovider.ABTestRestricted() {
+				blockReason = "test_scope"
+			} else {
+				blockReason = "test_open"
+			}
+		default:
+			return err
+		}
+		preview, frozen, err := buildCampaignContent(ctx, tx, in)
 		if err != nil {
 			return err
 		}
@@ -125,10 +141,15 @@ func CampaignDetails(ctx context.Context, db gdb.DB, in CampaignInput) (out Camp
 		// is only for human review and is never taken back from the client.
 		preview.BodyText, err = campaignBodyText(frozen.HTML)
 		if err == nil {
+			preview.QueueAllowed = blockReason == ""
+			preview.QueueBlockReason = blockReason
 			out = preview
 		}
 		return err
 	})
+	if err != nil {
+		return CampaignPreview{}, err
+	}
 	return
 }
 
@@ -191,11 +212,17 @@ func QueueCampaign(ctx context.Context, db gdb.DB, actor int64, in CampaignConfi
 }
 
 func buildCampaign(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
+	if err := abOrdinaryCampaignAllowed(ctx, tx); err != nil {
+		return CampaignPreview{}, FrozenCampaign{}, err
+	}
+	return buildCampaignContent(ctx, tx, in)
+}
+
+// buildCampaignContent validates the review and its recipients. QueueCampaign
+// must still use buildCampaign and enforce the live gate, including on replay.
+func buildCampaignContent(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
 	var out CampaignPreview
 	var frozen FrozenCampaign
-	if err := abOrdinaryCampaignAllowed(ctx, tx); err != nil {
-		return out, frozen, err
-	}
 	subject := strings.TrimSpace(in.Subject)
 	postal := strings.TrimSpace(in.PostalAddress)
 	if in.ReviewID <= 0 || in.TemplateID <= 0 || !validCampaignText(subject, 1, 220) ||
@@ -262,11 +289,25 @@ func buildCampaign(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPr
 		ReviewID: review.ID, TemplateName: tpl["temp_name"].String(), Sender: sender,
 		Subject: subject, PostalAddress: postal, Recipients: delivery,
 	}
+	// Keep the original digest wire format, including the empty fingerprint.
+	// Neither rendered text nor transient admission status is frozen content.
+	type digestDetails struct {
+		ReviewID      int64                       `json:"review_id"`
+		TemplateName  string                      `json:"template_name"`
+		Sender        mailprovider.SenderIdentity `json:"sender"`
+		Subject       string                      `json:"subject"`
+		PostalAddress string                      `json:"postal_address"`
+		Recipients    []string                    `json:"recipients"`
+		Fingerprint   string                      `json:"fingerprint"`
+	}
 	digest, err := json.Marshal(struct {
 		Input   CampaignInput
-		Details CampaignPreview
+		Details digestDetails
 		Content FrozenCampaign
-	}{in, out, frozen})
+	}{in, digestDetails{
+		ReviewID: out.ReviewID, TemplateName: out.TemplateName, Sender: out.Sender,
+		Subject: out.Subject, PostalAddress: out.PostalAddress, Recipients: out.Recipients,
+	}, frozen})
 	if err != nil {
 		return CampaignPreview{}, FrozenCampaign{}, err
 	}

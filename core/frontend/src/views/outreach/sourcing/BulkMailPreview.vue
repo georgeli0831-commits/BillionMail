@@ -1,10 +1,15 @@
 <template>
 	<section class="mt-16px" aria-label="群发预检">
 		<n-flex align="center">
-			<n-button type="primary" :disabled="disabled || !canPreview" :loading="busy" @click="preview">
+			<n-button
+				v-if="!savedDirect"
+				type="primary"
+				:disabled="disabled || !canPreview"
+				:loading="busy"
+				@click="preview">
 				群发预检
 			</n-button>
-			<template v-if="!isManual && !separateCampaign">
+			<template v-if="!isManual && !separateCampaign && !savedDirect">
 				<span v-if="companyIds.length">已选 {{ companyIds.length }} 家公司</span>
 				<span v-else>勾选要检查的公司</span>
 			</template>
@@ -16,6 +21,10 @@
 				{{ reviews ? '刷新审核名单' : '查看已提交名单' }}
 			</n-button>
 		</n-flex>
+		<span v-if="fromSheet && manualRecipients" class="text-secondary">
+			预检会将已勾选的
+			{{ manualRecipients.split('\n').length }} 个邮箱交给本后台核查，不会发送邮件。
+		</span>
 		<n-alert v-if="error" class="mt-12px" type="error" role="alert">{{ error }}</n-alert>
 		<n-alert v-if="listError" class="mt-12px" type="error" role="alert">{{ listError }}</n-alert>
 		<n-alert v-if="consentNotice" class="mt-12px" type="info">{{ consentNotice }}</n-alert>
@@ -26,17 +35,21 @@
 				:disabled="disabled || busy || listBusy"
 				placeholder="选择已提交名单"
 				aria-label="选择本批次已提交名单"
-				style="min-width: 280px" />
+				style="width: min(100%, 360px)" />
 			<n-button :disabled="disabled || busy || listBusy || !selectedReviewId" @click="openReview">
 				打开审核名单
 			</n-button>
 		</n-flex>
-		<p v-else-if="reviews" class="text-secondary mt-12px">本批次暂无已提交的审核名单。</p>
+		<p v-else-if="reviews" class="text-secondary mt-12px">暂无已提交的审核名单。</p>
 		<template v-if="rows">
 			<n-alert v-if="activeReview" class="mt-12px" type="info">
 				名单 #{{ activeReview.id }} · {{ activeReview.campaign ? '已提交营销任务' : '待审核' }} ·
 				{{ formatDate(activeReview.created_at) }}（新加坡时间）。此处显示提交时的记录。
 			</n-alert>
+			<p class="mt-12px" role="status">
+				共 {{ rows.length }} 个邮箱，可进入最终预览 {{ eligibleRecipients.length }} 个， 其余
+				{{ rows.length - eligibleRecipients.length }} 个已排除或待核实。
+			</p>
 			<p class="text-secondary mt-12px mb-8px">
 				预检按邮箱去重，只查后台能核实的记录。其他系统或已经删除的历史需要人工核对。
 			</p>
@@ -57,7 +70,7 @@
 				:columns="columns"
 				:data="visibleRows"
 				:row-key="row => row.key"
-				:scroll-x="790"
+				:scroll-x="fromSheet || savedDirect ? 730 : 790"
 				:max-height="360"
 				size="small" />
 			<bulk-mail-campaign
@@ -68,6 +81,7 @@
 				"
 				:key="activeReview.id"
 				:review-id="activeReview.id"
+				:expected-recipients="eligibleRecipients"
 				:disabled="disabled || busy"
 				:existing-receipt="activeReview.campaign"
 				@busy="setCampaignBusy"
@@ -90,13 +104,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, type DataTableColumns } from 'naive-ui'
 import type { BatchCompany } from '@/types/customer-batches'
 import {
 	MAX_MAIL_PREVIEW_COMPANIES,
 	getBulkMailReview,
 	listBulkMailReviews,
+	listMyDirectReviews,
 	previewBulkMail,
 	previewManualBulkMail,
 	submitBulkMailReview,
@@ -117,6 +132,8 @@ const props = defineProps<{
 	disabled: boolean
 	manualRecipients?: string
 	separateCampaign?: boolean
+	fromSheet?: boolean
+	savedDirect?: boolean
 }>()
 const emit = defineEmits<{ busy: [value: boolean]; review: [value: BulkMailReview | null] }>()
 
@@ -168,6 +185,9 @@ const isManual = computed(() => props.manualRecipients !== undefined)
 const reviewSelection = ref<number[] | string | null>(null)
 type PreviewTableRow = BulkMailPreviewRow & { key: number }
 const rows = ref<PreviewTableRow[] | null>(null)
+const eligibleRecipients = computed(() =>
+	(rows.value ?? []).filter(row => row.status === 'eligible').map(row => row.delivery_address ?? '')
+)
 const filter = ref('all')
 const reviewOptions = computed(() =>
 	(reviews.value ?? []).map(review => ({
@@ -193,6 +213,7 @@ const statusOptions = computed(() => {
 })
 const canPreview = computed(
 	() =>
+		!props.savedDirect &&
 		!busy.value &&
 		!campaignBusy.value &&
 		(isManual.value
@@ -204,13 +225,17 @@ const canPreview = computed(
 const companyNames = computed(() => new Map(props.companies.map(row => [row.id, row.name])))
 const columns: DataTableColumns<PreviewTableRow> = [
 	{
-		title: '公司',
+		title: props.fromSheet || props.savedDirect ? '来源' : '公司',
 		key: 'company_ids',
-		minWidth: 160,
+		minWidth: props.fromSheet || props.savedDirect ? 100 : 160,
 		render: row =>
-			isManual.value
-				? '手动录入'
-				: row.company_ids.map(id => companyNames.value.get(id) || `公司 #${id}`).join('、'),
+			props.fromSheet
+				? '表格选择'
+				: props.savedDirect
+					? '表格或手动'
+					: isManual.value
+						? '手动录入'
+						: row.company_ids.map(id => companyNames.value.get(id) || `公司 #${id}`).join('、'),
 	},
 	{ title: '邮箱', key: 'email', minWidth: 180, render: row => row.email || '—' },
 	{
@@ -327,10 +352,40 @@ watch(
 	{ flush: 'sync' }
 )
 
+watch(
+	selectedReviewId,
+	id => {
+		if (props.savedDirect && activeReview.value && id !== activeReview.value.id) resetResult()
+	},
+	{ flush: 'sync' }
+)
+
+onMounted(() => {
+	if (props.savedDirect) void loadReviews()
+})
 onBeforeUnmount(() => {
 	requestId++
 	listRequestId++
 })
+
+// A spreadsheet uses the same server checks as manual entry. Never accept
+// extra addresses, lost rows or a changed delivery address in either response.
+function matchesSheet(result: BulkMailPreviewRow[]) {
+	if (!props.fromSheet) return true
+	const selected = props.manualRecipients?.split('\n') ?? []
+	if (!selected.length || selected.length > 50 || selected.length !== result.length) return false
+	const unique = new Set(selected.map(email => email.toLowerCase()))
+	return (
+		unique.size === selected.length &&
+		result.every(
+			(row, index) =>
+				Array.isArray(row?.company_ids) &&
+				row.company_ids.length === 0 &&
+				row.email === selected[index].toLowerCase() &&
+				row.delivery_address === selected[index]
+		)
+	)
+}
 
 async function preview() {
 	if (props.disabled || !canPreview.value) return
@@ -350,6 +405,7 @@ async function preview() {
 		if (
 			result?.batch_id !== batchId ||
 			!Array.isArray(result.rows) ||
+			!matchesSheet(result.rows) ||
 			result.rows.some(
 				row =>
 					!Array.isArray(row?.company_ids) ||
@@ -373,13 +429,15 @@ async function preview() {
 }
 
 async function loadReviews() {
-	if (props.disabled || listBusy.value || props.batchId <= 0) return
+	if (props.disabled || listBusy.value || (!props.savedDirect && props.batchId <= 0)) return
 	const ticket = ++listRequestId
 	const batchId = props.batchId
 	listBusy.value = true
 	listError.value = ''
 	try {
-		const result = await listBulkMailReviews(batchId)
+		const result = props.savedDirect
+			? await listMyDirectReviews()
+			: await listBulkMailReviews(batchId)
 		if (ticket !== listRequestId) return
 		if (!Array.isArray(result?.list) || result.list.some(row => row.batch_id !== batchId)) {
 			throw new Error('Invalid review list')
@@ -398,7 +456,11 @@ function showSavedReview(record: BulkMailReview) {
 		record?.batch_id !== props.batchId ||
 		record.status !== 'pending_review' ||
 		record.snapshot?.batch_id !== props.batchId ||
-		!Array.isArray(record.snapshot.rows)
+		!Array.isArray(record.snapshot.rows) ||
+		!matchesSheet(record.snapshot.rows) ||
+		!Number.isSafeInteger(record.id) ||
+		record.id <= 0 ||
+		record.recipient_count !== record.snapshot.rows.length
 	) {
 		throw new Error('Invalid saved review')
 	}
@@ -417,7 +479,8 @@ async function openReview() {
 	try {
 		const record = await getBulkMailReview(id)
 		if (ticket !== requestId) return
-		if (record?.id !== id) throw new Error('Unexpected review ID')
+		if (record?.id !== id || (props.savedDirect && !reviews.value?.some(row => row.id === id)))
+			throw new Error('Unexpected review ID')
 		showSavedReview(record)
 	} catch {
 		if (ticket === requestId) error.value = '无法打开这份审核名单，请重试。'

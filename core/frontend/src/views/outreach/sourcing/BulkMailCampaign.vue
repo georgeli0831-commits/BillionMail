@@ -32,6 +32,9 @@
 				</n-button>
 			</n-alert>
 			<n-form label-placement="top" :disabled="disabled || loading || busy || uncertain">
+				<p class="text-secondary mb-12px">
+					群发使用已核验的 HTTPS 营销发件身份。阿里企业邮箱只用于连接验证和手动同步回复。
+				</p>
 				<n-form-item label="发件身份">
 					<n-select v-model:value="sender" :options="senders" placeholder="选择已确认的发件身份" />
 				</n-form-item>
@@ -65,7 +68,7 @@
 				@click="preview">
 				核对最终发送名单和正文
 			</n-button>
-			<n-alert v-if="prepared" type="info" class="mt-12px" title="最终发送预览">
+			<n-alert v-if="prepared" type="info" class="mt-12px campaign-final" title="最终发送预览">
 				<div>
 					发件人 {{ prepared.result.sender.display_name }} &lt;{{
 						prepared.result.sender.email
@@ -86,7 +89,10 @@
 					</ul>
 				</n-scrollbar>
 			</n-alert>
-			<n-popconfirm v-if="prepared" @positive-click="queue">
+			<n-alert v-if="prepared && blockMessage" role="status" type="warning" class="mt-12px">
+				{{ blockMessage }}
+			</n-alert>
+			<n-popconfirm v-if="prepared && !blockMessage" @positive-click="queue">
 				<template #trigger>
 					<n-button type="primary" class="mt-12px" :loading="busy" :disabled="disabled || busy">
 						{{ uncertain ? '重试确认同一任务' : '确认并加入发送队列' }}
@@ -114,6 +120,7 @@ import {
 
 const props = defineProps<{
 	reviewId?: number
+	expectedRecipients: string[]
 	disabled: boolean
 	existingReceipt?: BulkMailCampaignReceipt
 }>()
@@ -144,6 +151,30 @@ const error = ref('')
 const prepared = ref<{ input: BulkMailCampaignInput; result: BulkMailCampaignPreview } | null>(null)
 const queued = ref<BulkMailCampaignReceipt | null>(null)
 const receipt = computed(() => props.existingReceipt ?? queued.value)
+const blockMessage = computed(() => {
+	const policy = prepared.value?.result
+	if (policy?.queue_allowed === true && policy.queue_block_reason === '') return ''
+	if (policy?.queue_block_reason === 'test_scope')
+		return '客户发送已锁定。当前仅允许指定的测试地址，可核对预览，不能加入发送队列。'
+	if (policy?.queue_block_reason === 'test_open')
+		return '客户发送已锁定。还有未结束的投递测试，本名单暂不能加入发送队列。'
+	return '无法确认后台是否允许客户发送。请刷新后重新预览。'
+})
+
+function matchesRecipients(actual: string[]) {
+	const expected = props.expectedRecipients
+	return (
+		Array.isArray(expected) &&
+		expected.length > 0 &&
+		expected.length <= 50 &&
+		actual.length === expected.length &&
+		actual.every(
+			(email, index) => typeof email === 'string' && email.length > 0 && email === expected[index]
+		) &&
+		new Set(actual.map(email => email.toLowerCase())).size === actual.length
+	)
+}
+
 let generation = 0
 
 const complete = computed(
@@ -254,7 +285,7 @@ async function preview() {
 			result.postal_address !== input.postal_address ||
 			!Array.isArray(result.recipients) ||
 			!result.recipients.length ||
-			result.recipients.some(email => typeof email !== 'string' || !email.trim()) ||
+			!matchesRecipients(result.recipients) ||
 			!/^[a-f0-9]{64}$/.test(result.fingerprint)
 		) {
 			throw new Error('Invalid campaign preview')
@@ -272,6 +303,8 @@ async function queue() {
 	const selection = prepared.value
 	if (
 		!selection ||
+		blockMessage.value ||
+		!matchesRecipients(selection.result.recipients) ||
 		receipt.value ||
 		props.disabled ||
 		busy.value ||
@@ -315,6 +348,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.campaign-final {
+	overflow-wrap: anywhere;
+}
 .mail-review {
 	max-height: 320px;
 	overflow: auto;

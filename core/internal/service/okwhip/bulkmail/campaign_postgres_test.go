@@ -2,7 +2,9 @@ package bulkmail
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -59,6 +61,7 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	}
 	confirm := CampaignConfirm{ReviewID: in.ReviewID, TemplateID: in.TemplateID, Subject: in.Subject,
 		Sender: in.Sender, PostalAddress: in.PostalAddress, Fingerprint: preview.Fingerprint, Confirmed: true}
+	verifyCampaignPreviewGate(t, ctx, db, in, preview, confirm)
 	if _, err = db.Exec(ctx, "UPDATE email_templates SET content='<p>Updated before confirmation</p>' WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +114,14 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if a.err != nil || b.err != nil || a.campaign != b.campaign || a.campaign.TaskID <= 0 {
 		t.Fatalf("confirmation replay: %#v, %#v", a, b)
 	}
+	t.Setenv(abCohortEnv, "malformed")
+	if _, err = QueueCampaign(ctx, db, 9, confirm); !errors.Is(err, ErrCampaignPolicy) {
+		t.Fatalf("scope allowed an existing confirmation replay: %v", err)
+	}
+	t.Setenv(abCohortEnv, "")
+	if replay, err := QueueCampaign(ctx, db, 9, confirm); err != nil || replay != a.campaign {
+		t.Fatalf("original replay was lost after the hold: %#v, %v", replay, err)
+	}
 	duplicate := confirm
 	duplicate.ReviewID = duplicateReview.ID
 	duplicate.Fingerprint = duplicatePreview.Fingerprint
@@ -143,11 +154,105 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if err = check(); err != nil {
 		t.Fatalf("eligible dispatch blocked: %v", err)
 	}
+	t.Setenv(abCohortEnv, "malformed")
+	if err = check(); !errors.Is(err, ErrCampaignPolicy) {
+		t.Fatalf("test scope did not stop an already queued recipient: %v", err)
+	}
+	t.Setenv(abCohortEnv, "")
+	clearHold := holdOrdinaryCampaign(t, ctx, db)
+	if err = check(); !errors.Is(err, ErrCampaignPolicy) {
+		t.Fatalf("open experiment did not stop an already queued recipient: %v", err)
+	}
+	clearHold()
 	revocation.OccurredAt = point + 3
 	if _, err = RevokeConsent(ctx, db, 9, revocation); err != nil {
 		t.Fatal(err)
 	}
 	if err = check(); !suppression.IsSuppressed(err) {
 		t.Fatalf("late withdrawal did not block: %v", err)
+	}
+}
+
+func holdOrdinaryCampaign(t *testing.T, ctx context.Context, db gdb.DB) func() {
+	t.Helper()
+	if _, err := db.Exec(ctx, `INSERT INTO okwhip_bulk_ab_runs
+ (id,owner_id,idempotency_key,request_hash,consent_reference,created_at,expires_at,content)
+ VALUES (-1,9,'preview-hold','fixture','fixture',1,2,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if _, err := db.Exec(ctx, "DELETE FROM okwhip_bulk_ab_runs WHERE id=-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func verifyCampaignPreviewGate(t *testing.T, ctx context.Context, db gdb.DB, in CampaignInput, preview CampaignPreview, confirm CampaignConfirm) {
+	t.Helper()
+	// Exact pre-admission-UI digest layout for the existing synthetic fixture.
+	legacyDetails := fmt.Sprintf(`{"review_id":%d,"template_name":"Synthetic template","sender":{"email":"sales@fixture.invalid","display_name":"Synthetic Sender","reply_to":"sales@fixture.invalid","reply_confirmed":true},"subject":"Synthetic subject","postal_address":"100 Fictional Fixture Lane","recipients":["RSVP@fixture.invalid"],"fingerprint":""}`, in.ReviewID)
+	body, err := campaignHTML("<p>Original body</p>", in.PostalAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(struct {
+		Input   CampaignInput
+		Details json.RawMessage
+		Content FrozenCampaign
+	}{in, json.RawMessage(legacyDetails), FrozenCampaign{HTML: body, Subject: in.Subject, Sender: preview.Sender}})
+	if err != nil || preview.Fingerprint != abHash(raw) {
+		t.Fatalf("pre-existing campaign digest format changed: %v", err)
+	}
+	check := func(reason string) {
+		t.Helper()
+		got, err := CampaignDetails(ctx, db, in)
+		want := preview
+		want.QueueAllowed, want.QueueBlockReason = reason == "", reason
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("preview for hold %q: %#v, %v", reason, got, err)
+		}
+		if reason != "" {
+			if queued, err := QueueCampaign(ctx, db, 9, confirm); !errors.Is(err, ErrCampaignPolicy) || queued.TaskID != 0 {
+				t.Fatalf("hold %q admitted valid confirmation: %#v, %v", reason, queued, err)
+			}
+		}
+	}
+	check("")
+	t.Setenv(abCohortEnv, "one@fixture.invalid,two@fixture.invalid,three@fixture.invalid,four@fixture.invalid,five@fixture.invalid")
+	check("test_scope")
+	t.Setenv(abCohortEnv, "malformed")
+	check("test_scope")
+	invalid := in
+	invalid.Subject = ""
+	if got, err := CampaignDetails(ctx, db, invalid); !errors.Is(err, ErrCampaignChanged) || got.QueueAllowed || got.Fingerprint != "" {
+		t.Fatalf("test scope bypassed normal validation: %#v, %v", got, err)
+	}
+	ready := campaignAvailable
+	campaignAvailable = func() bool { return false }
+	unavailable, err := CampaignDetails(ctx, db, in)
+	campaignAvailable = ready
+	if !errors.Is(err, ErrCampaignPolicy) || unavailable.QueueAllowed || unavailable.Fingerprint != "" {
+		t.Fatalf("test scope bypassed unavailable provider: %#v, %v", unavailable, err)
+	}
+	clearHold := holdOrdinaryCampaign(t, ctx, db)
+	check("test_scope")
+	t.Setenv(abCohortEnv, "")
+	check("test_open")
+	clearHold()
+	check("")
+}
+
+func TestCampaignPreviewQueueFieldsAlwaysPresent(t *testing.T) {
+	for _, reason := range []string{"", "test_scope", "test_open"} {
+		raw, err := json.Marshal(CampaignPreview{QueueAllowed: reason == "", QueueBlockReason: reason})
+		var fields map[string]any
+		if err != nil || json.Unmarshal(raw, &fields) != nil || fields["queue_allowed"] != (reason == "") || fields["queue_block_reason"] != reason {
+			t.Fatalf("missing or invalid preview queue state: %s, %v", raw, err)
+		}
+	}
+	raw, err := json.Marshal(ABPreview{})
+	if err != nil || strings.Contains(string(raw), "queue_") {
+		t.Fatalf("A/B preview contract changed: %s, %v", raw, err)
 	}
 }

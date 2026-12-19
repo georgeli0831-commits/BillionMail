@@ -33,7 +33,7 @@ test('700 trade contacts import as candidates with no inferred permission', () =
 	}
 })
 
-async function mount(changes = {}) {
+async function mount(changes = {}, expectedRecipients = ['buyer@example.invalid']) {
 	const queued = []
 	const sender = {
 		email: 'sales@example.invalid',
@@ -49,7 +49,7 @@ async function mount(changes = {}) {
 	const defaults = await moduleAt('market/task/compose-defaults.ts', {})
 	const page = await componentAt(
 		'outreach/sourcing/BulkMailCampaign.vue',
-		{ reviewId: 12, disabled: false },
+		{ reviewId: 12, disabled: false, expectedRecipients },
 		{
 			'@/api/modules/mail-provider': { getMailProviderSettings: async () => settings },
 			'@/api/modules/market/template': {
@@ -59,6 +59,8 @@ async function mount(changes = {}) {
 			'@/api/modules/bulk-mail-preview': {
 				previewBulkMailCampaign: async input => ({
 					...input,
+					queue_allowed: true,
+					queue_block_reason: '',
 					sender,
 					body_text: 'Review\nUnsubscribe',
 					recipients: ['buyer@example.invalid'],
@@ -93,6 +95,44 @@ test('mail preview requires a body, binds all recipients and never queues on its
 	assert.equal(queued[0][0].subject, 'AD Updated sheet')
 	assert.equal(queued[0][1], 'a'.repeat(64))
 	assert.equal('body_text' in queued[0][0], false)
+})
+
+test('blocked and incomplete policies allow review only, never queue', async () => {
+	for (const [queue_allowed, queue_block_reason] of [
+		[false, 'test_scope'],
+		[false, 'test_open'],
+		[true, 'test_open'],
+		[true, undefined],
+		[undefined, undefined],
+		[false, ''],
+		['true', ''],
+	]) {
+		const { page, queued } = await mount({ queue_allowed, queue_block_reason })
+		await page.preview()
+		assert.ok(page.prepared.value?.result?.body_text)
+		assert.ok(page.blockMessage.value)
+		await page.queue()
+		assert.equal(queued.length, 0)
+	}
+})
+
+test('the final preview and enqueue must match the reviewed delivery addresses', async () => {
+	for (const recipients of [
+		['other@example.invalid'],
+		['buyer@example.invalid', 'extra@example.invalid'],
+	]) {
+		const { page, queued } = await mount({ recipients })
+		await page.preview()
+		assert.equal(page.prepared.value, null)
+		await page.queue()
+		assert.equal(queued.length, 0)
+	}
+	const expected = ['buyer@example.invalid']
+	const { page, queued } = await mount({}, expected)
+	await page.preview()
+	expected[0] = 'changed@example.invalid'
+	await page.queue()
+	assert.equal(queued.length, 0)
 })
 
 test('missing final text or a selection changed mid-preview cannot be confirmed', async () => {

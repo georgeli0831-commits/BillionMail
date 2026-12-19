@@ -1,11 +1,30 @@
 <template>
 	<n-card size="small" title="群发收件人">
-		<n-radio-group v-model:value="source" :disabled="locked" aria-label="群发收件人来源">
+		<n-radio-group
+			v-model:value="source"
+			:disabled="locked || queuedSheet"
+			aria-label="群发收件人来源">
 			<n-space>
+				<n-radio value="sheet">从表格选择</n-radio>
 				<n-radio value="customer">从客户开发选择</n-radio>
 				<n-radio value="manual">手动输入邮箱</n-radio>
+				<n-radio value="saved">已提交名单</n-radio>
 			</n-space>
 		</n-radio-group>
+		<sheet-recipients
+			v-show="source === 'sheet'"
+			:disabled="previewBusy || campaignBusy || campaignLocked || queuedSheet"
+			:processed="processed"
+			:reviewed="reviewed"
+			@busy="sheetBusy = $event"
+			@change="sheetChanged" />
+		<p v-if="source === 'saved'" class="mt-12px">
+			可重开你最近提交的 30 份表格或手动输入名单。客户批次的名单请在原批次中查看。
+		</p>
+		<p v-if="source === 'sheet' && reviewed.length" class="text-secondary mt-12px">
+			本页已提交审核 {{ reviewed.length }} 个不同邮箱，已加入队列
+			{{ processed.length }} 个。刷新后可在「已提交名单」查看记录。
+		</p>
 		<n-flex v-if="source === 'customer'" class="mt-12px" align="center">
 			<n-button type="primary" :disabled="locked" @click="pickerOpen = true">选择客户</n-button>
 			<span v-if="selection"
@@ -33,20 +52,31 @@
 			aria-label="手动输入群发邮箱"
 			placeholder="每行一个邮箱，也可用逗号或分号分隔。最多 50 个地址。" />
 		<bulk-mail-preview
-			v-if="source === 'manual' || selection"
+			v-if="source !== 'customer' || selection"
 			:key="source"
 			:batch-id="source === 'customer' ? (selection?.batchId ?? 0) : 0"
 			:company-ids="source === 'customer' ? (selection?.companyIds ?? emptyIds) : emptyIds"
 			:companies="selection?.companies ?? emptyCompanies"
-			:manual-recipients="source === 'manual' ? addresses : undefined"
-			:disabled="campaignBusy || campaignLocked || !!review?.campaign"
+			:manual-recipients="
+				source === 'manual' ? addresses : source === 'sheet' ? sheetAddresses : undefined
+			"
+			:from-sheet="source === 'sheet'"
+			:saved-direct="source === 'saved'"
+			:disabled="
+				sheetBusy || campaignBusy || campaignLocked || (source !== 'saved' && !!review?.campaign)
+			"
 			separate-campaign
 			@busy="previewBusy = $event"
 			@review="review = $event" />
+		<n-flex v-if="source === 'sheet' && review" align="center" class="mt-12px">
+			<n-button :disabled="locked" @click="nextGroup">继续选下一组</n-button>
+			<span>已保留名单 #{{ review.id }}。换组不会发送邮件，下一组需重新勾选。</span>
+		</n-flex>
 	</n-card>
 	<bulk-mail-campaign
 		:review-id="readyReview?.id"
-		:disabled="previewBusy"
+		:disabled="previewBusy || sheetBusy"
+		:expected-recipients="eligibleRecipients"
 		:existing-receipt="review?.campaign"
 		@busy="campaignBusy = $event"
 		@locked="campaignLocked = $event"
@@ -61,6 +91,7 @@ import type { BatchCompany } from '@/types/customer-batches'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
 import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
 import BulkRecipientPicker from './BulkRecipientPicker.vue'
+import SheetRecipients from './SheetRecipients.vue'
 
 type CustomerSelection = {
 	batchId: number
@@ -69,7 +100,12 @@ type CustomerSelection = {
 	companies?: BatchCompany[]
 }
 const emit = defineEmits<{ busy: [value: boolean] }>()
-const source = ref<'customer' | 'manual'>('customer')
+const source = ref<'customer' | 'manual' | 'sheet' | 'saved'>('sheet')
+const sheetAddresses = ref('')
+const sheetBusy = ref(false)
+const reviewed = ref<string[]>([])
+const processed = ref<string[]>([])
+const queuedSheet = ref(false)
 const selection = ref<CustomerSelection | null>(null)
 const addresses = ref('')
 const pickerOpen = ref(false)
@@ -79,7 +115,14 @@ const campaignLocked = ref(false)
 const review = ref<BulkMailReview | null>(null)
 const emptyIds: number[] = []
 const emptyCompanies: BatchCompany[] = []
-const locked = computed(() => previewBusy.value || campaignBusy.value || campaignLocked.value)
+const locked = computed(
+	() => sheetBusy.value || previewBusy.value || campaignBusy.value || campaignLocked.value
+)
+const eligibleRecipients = computed(() =>
+	(review.value?.snapshot.rows ?? [])
+		.filter(row => row.status === 'eligible')
+		.map(row => row.delivery_address ?? '')
+)
 const selectedCustomers = computed(() => {
 	const current = selection.value
 	if (!current) return []
@@ -106,8 +149,33 @@ function choose(next: CustomerSelection) {
 	selection.value = { ...next, companyIds }
 }
 
+function sheetChanged(addresses: string) {
+	if (source.value === 'sheet' && addresses !== sheetAddresses.value) review.value = null
+	sheetAddresses.value = addresses
+}
+
 function saveReceipt(receipt: BulkMailCampaignReceipt) {
-	if (review.value) review.value.campaign = receipt
+	if (!review.value) return
+	review.value.campaign = receipt
+	if (source.value === 'sheet') queuedSheet.value = true
+}
+
+function nextGroup() {
+	if (locked.value || source.value !== 'sheet' || !review.value) return
+	reviewed.value = [
+		...new Set([...reviewed.value, ...review.value.snapshot.rows.map(row => row.email)]),
+	]
+	if (queuedSheet.value && review.value.campaign) {
+		processed.value = [
+			...new Set([
+				...processed.value,
+				...eligibleRecipients.value.map(email => email.toLowerCase()),
+			]),
+		]
+	}
+	queuedSheet.value = false
+	review.value = null
+	sheetAddresses.value = ''
 }
 </script>
 

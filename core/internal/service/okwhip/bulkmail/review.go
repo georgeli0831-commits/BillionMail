@@ -139,6 +139,26 @@ func ListReviews(ctx context.Context, db gdb.DB, batchID int64) (ReviewPage, err
 	return page, nil
 }
 
+// ListDirectReviews exposes only the caller's table and hand-entered reviews.
+// Customer batches retain their separate membership and listing rules.
+func ListDirectReviews(ctx context.Context, db gdb.DB, actorID int64) (ReviewPage, error) {
+	page := ReviewPage{List: []ReviewSummary{}}
+	if db == nil || actorID <= 0 {
+		return page, customerbatch.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	rows, err := db.GetAll(ctx, "SELECT "+reviewSummaryColumns+
+		" FROM okwhip_bulk_mail_reviews WHERE batch_id IS NULL AND created_by=? ORDER BY id DESC LIMIT 30", actorID)
+	if err != nil {
+		return page, err
+	}
+	for _, row := range rows {
+		page.List = append(page.List, reviewSummary(row))
+	}
+	return page, nil
+}
+
 func GetReview(ctx context.Context, db gdb.DB, id int64) (Review, error) {
 	if db == nil || id <= 0 {
 		return Review{}, customerbatch.ErrInvalid

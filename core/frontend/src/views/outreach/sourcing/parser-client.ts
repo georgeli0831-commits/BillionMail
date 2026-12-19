@@ -4,7 +4,8 @@ import type { ParsedSheet } from './parser-core'
 let sequence = 0
 export async function parseLocalFile(
 	file: File,
-	selected?: number
+	selected?: number,
+	mode?: 'recipients'
 ): Promise<ParsedSheet | string[]> {
 	if (!file.size || file.size > LIMITS.file) throw new Error('文件须大于 0 且不超过 5 MiB。')
 	const buffer = await file.arrayBuffer()
@@ -36,7 +37,7 @@ export async function parseLocalFile(
 			if (event.data.ok) resolve(event.data.result)
 			else reject(new Error(event.data.message))
 		}
-		worker.postMessage({ id, filename: file.name, buffer, selected }, [buffer])
+		worker.postMessage({ id, filename: file.name, buffer, selected, mode }, [buffer])
 	})
 }
 export async function declaredFileHash(file: File): Promise<string> {

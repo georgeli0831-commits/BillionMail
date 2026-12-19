@@ -7,6 +7,9 @@ export interface ParsedSheet {
 	columns: string[]
 	rows: string[][]
 	sheet: string
+	/** Local recipient picker only. Physical row and column indices start at zero. */
+	firstRow?: string[]
+	formulaCells?: [number, number][]
 }
 const invalid = (message = '文件格式损坏或不受支持，请检查工作表。'): never => {
 	throw new Error(message)
@@ -147,7 +150,13 @@ export function workbookNames(buffer: ArrayBuffer, filename: string): string[] {
 	return workbook.SheetNames
 }
 
-export function parseSheet(buffer: ArrayBuffer, filename: string, selected: number): ParsedSheet {
+export function parseSheet(
+	buffer: ArrayBuffer,
+	filename: string,
+	selected: number,
+	mode?: 'recipients'
+): ParsedSheet {
+	const recipients = mode === 'recipients'
 	const names = workbookNames(buffer, filename)
 	if (!Number.isInteger(selected) || selected < 0 || selected >= names.length)
 		invalid('请选择有效工作表。')
@@ -159,7 +168,7 @@ export function parseSheet(buffer: ArrayBuffer, filename: string, selected: numb
 		sheetRows: LIMITS.rows + 2,
 		raw: true,
 		cellHTML: false,
-		cellFormula: false,
+		cellFormula: recipients,
 		cellNF: true,
 		cellDates: false,
 		cellStyles: false,
@@ -174,9 +183,15 @@ export function parseSheet(buffer: ArrayBuffer, filename: string, selected: numb
 		invalid(`工作表 ${selected + 1} 须从首行开始，最多 1000 行数据、60 列。`)
 	const dense = sheet['!data'] as CellObject[][] | undefined
 	const date1904 = workbook.Workbook?.WBProps?.date1904 === true
+	const formulaCells: [number, number][] = []
 	const readCell = (r: number, c: number): string => {
 		const cell =
 			dense?.[r]?.[c] || (sheet[XLSX.utils.encode_cell({ r, c })] as CellObject | undefined)
+		// Skip even a plausible cached result. Never pass a formula to the UI.
+		if (recipients && (cell?.f !== undefined || cell?.F !== undefined)) {
+			formulaCells.push([r, c])
+			return ''
+		}
 		const date =
 			cell && !filename.toLowerCase().endsWith('.csv')
 				? calendarDate(cell, date1904, selected + 1, r + 1)
@@ -184,14 +199,14 @@ export function parseSheet(buffer: ArrayBuffer, filename: string, selected: numb
 		const value = date ?? (cell?.v === undefined || cell?.v === null ? '' : String(cell.v))
 		if ([...value].length > LIMITS.cell)
 			invalid(`工作表 ${selected + 1} 第 ${r + 1} 行字段超过 2000 字。`)
-		return value.trim()
+		// Let the recipient validator see control characters before trimming.
+		return recipients ? value : value.trim()
 	}
-	const columns = Array.from(
-		{ length: range.e.c + 1 },
-		(_, c) => readCell(0, c) || `未命名列 ${c + 1}`
-	)
+	const firstRow = Array.from({ length: range.e.c + 1 }, (_, c) => readCell(0, c))
+	const columns = firstRow.map((text, c) => text || `未命名列 ${c + 1}`)
 	const rows: string[][] = []
 	for (let r = 1; r <= range.e.r; r++) rows.push(columns.map((_, c) => readCell(r, c)))
+	if (recipients) return { columns, rows, sheet: names[selected], firstRow, formulaCells }
 	if (!rows.length) invalid(`工作表 ${selected + 1} 只有表头，没有数据。`)
 	// Preserve empty physical rows so client-declared row numbers stay stable.
 	return { columns, rows, sheet: names[selected] }
