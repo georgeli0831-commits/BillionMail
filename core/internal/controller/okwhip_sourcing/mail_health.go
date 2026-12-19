@@ -77,7 +77,12 @@ func saveMailbox(ctx context.Context, db gdb.DB, actor int64, in mailboxRequest)
 }
 
 func decodeHealth[I any](body []byte, input *I) error {
-	if len(body) > 48<<10 || strictjson.Decode(body, input) != nil {
+	limit := 48 << 10
+	switch any(input).(type) {
+	case *outreach.AmandaDraft, *amandaConfirmRequest:
+		limit = 384 << 10
+	}
+	if len(body) > limit || strictjson.Decode(body, input) != nil {
 		return strictjson.ErrInvalid
 	}
 	if message, ok := any(input).(*outreach.Input); ok {
@@ -124,7 +129,7 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 	result, err := operation(ctx, db, actor, input)
 	if err != nil {
 		switch any(input).(type) {
-		case outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
+		case outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
 			return fail(1006, outreach.PublicError(err))
 		}
 		if receipt, ok := any(result).(outreach.Receipt); ok {

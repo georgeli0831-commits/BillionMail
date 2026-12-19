@@ -24,7 +24,7 @@ import (
 
 // Run only against a new disposable local fixture. SMTP is replaced by a
 // recording sink. A preview must not reserve a row, sign a link or dial.
-func TestAmandaPostgres(t *testing.T) {
+func amandaFixture(t *testing.T) (gdb.DB, func(string, ...any), func(string, int)) {
 	if os.Getenv("OKWHIP_OUTREACH_TEST_POSTGRES") != "true" {
 		t.Skip("isolated PostgreSQL fixture required")
 	}
@@ -99,6 +99,16 @@ func TestAmandaPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return db, exec, count
+}
+
+func TestAmandaPostgres(t *testing.T) {
+	db, exec, count := amandaFixture(t)
+	ctx := context.Background()
+	const actor int64 = 7
+	const ownerEnv = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
+	const enabledEnv = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
+	const box = "amanda@okwhiptrade.com"
 	// The review is created through the same entry point as table selection.
 	// Only two members of the reviewed list are selected for actual dispatch.
 	requested := []string{"Buyer@east.invalid", "chef@west.invalid", "hold@third.invalid", "next@fourth.invalid", "stop@fifth.invalid"}
@@ -117,7 +127,7 @@ func TestAmandaPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := AmandaDraft{ReviewID: review.ID, Recipients: requested[:2:2], Requested: true,
+	in := AmandaDraft{ReviewID: review.ID, Recipients: requested[:2:2], BatchReviewed: true,
 		Subject: "Requested culinary product information",
 		Body:    "Thank you for requesting our culinary product information. Please confirm which packaging specifications you need."}
 	now := time.Date(2030, 1, 7, 15, 0, 0, 0, time.UTC)
@@ -206,7 +216,7 @@ func TestAmandaPostgres(t *testing.T) {
 		edit  func(*AmandaConfirm)
 	}{
 		{"missing confirmation", func(c *AmandaConfirm) { c.Confirmed = false }},
-		{"missing request", func(c *AmandaConfirm) { c.Requested = false }},
+		{"missing batch review", func(c *AmandaConfirm) { c.BatchReviewed = false }},
 		{"changed subject", func(c *AmandaConfirm) { c.Subject += " changed" }},
 		{"changed body", func(c *AmandaConfirm) { c.Body += " changed" }},
 		{"wrong proof", func(c *AmandaConfirm) { c.Fingerprint += "x" }},
@@ -222,7 +232,7 @@ func TestAmandaPostgres(t *testing.T) {
 	for _, index := range []int{-1, 1, 2} {
 		blocked("out of sequence", actor, confirm(in, p, index))
 	}
-	for _, members := range [][]string{{outside}, {noGrant}, {requested[0], requested[0]}} {
+	for _, members := range [][]string{{outside}, {requested[0], requested[0]}} {
 		bad := in
 		bad.Recipients = members
 		if b, err := s.preview(ctx, db, actor, bad); err == nil && b.Enabled {

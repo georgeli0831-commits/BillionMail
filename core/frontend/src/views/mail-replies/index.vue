@@ -1,0 +1,551 @@
+<template>
+	<main class="reply-workspace">
+		<header class="reply-head">
+			<div>
+				<h1>邮件回复</h1>
+				<p class="identity">
+					<strong>{{ displayName }}</strong> · <bdi>{{ mailbox }}</bdi>
+				</p>
+			</div>
+			<div class="actions">
+				<span v-if="list"
+					>今日剩余 <strong>{{ list.remaining }}</strong> / {{ list.daily_limit }} 封</span
+				>
+				<n-button :loading="stage === 'loading'" :disabled="locked" @click="load(false)"
+					>刷新记录</n-button
+				>
+				<n-button
+					type="primary"
+					:loading="stage === 'syncing'"
+					:disabled="locked"
+					@click="load(true)">
+					同步 Amanda 来信
+				</n-button>
+			</div>
+		</header>
+		<p class="note">
+			默认显示后台已保存的最近 100 个会话。手动同步时，只读检查最近 50 封来信，仅保留与 Amanda
+			已发邮件编号匹配的客户回复。
+		</p>
+		<p v-if="notice" role="status" class="notice">{{ notice }}</p>
+		<n-alert v-if="problem" type="warning" role="alert" class="mb-12px">{{ problem }}</n-alert>
+		<div v-if="list?.threads.length" class="reply-grid">
+			<aside class="panel" aria-label="客户会话">
+				<div class="search">
+					<h2>客户会话 · {{ filtered.length }}</h2>
+					<n-input
+						v-model:value="search"
+						:disabled="locked"
+						clearable
+						aria-label="搜索客户邮箱或主题"
+						placeholder="搜索客户邮箱或主题" />
+				</div>
+				<ul class="thread-list">
+					<li v-for="row in filtered" :key="row.id">
+						<button
+							type="button"
+							:aria-pressed="row.id === selectedId"
+							:disabled="locked"
+							@click="choose(row.id)">
+							<strong
+								><bdi>{{ row.recipient }}</bdi></strong
+							>
+							<span>{{ row.subject || '无主题' }}</span>
+							<small>
+								{{ format(row.updated_at) }} · {{ row.messages.length }} 条
+								{{ drafts.has(row.id) ? ' · 草稿' : '' }}
+							</small>
+						</button>
+					</li>
+				</ul>
+				<p v-if="!filtered.length" class="empty">未找到匹配的客户或主题。</p>
+			</aside>
+			<section v-if="active" class="panel thread" aria-label="邮件往来">
+				<div class="thread-head">
+					<h2>
+						<bdi>{{ active.subject || '无主题' }}</bdi>
+					</h2>
+					<p>
+						收件人 · <bdi>{{ active.recipient }}</bdi>
+					</p>
+				</div>
+				<ol ref="history" class="history" tabindex="0" aria-label="往来记录">
+					<li v-for="message in active.messages" :key="message.id" :class="message.direction">
+						<small>
+							{{ message.direction === 'in' ? '客户来信' : 'Amanda' }}
+							· {{ format(message.at) }}
+							<span v-if="message.direction === 'out'">{{ deliveryState(message.state) }}</span>
+						</small>
+						<pre dir="auto">{{ message.body || '旧版未留存原文或无可显示的纯文本。' }}</pre>
+					</li>
+				</ol>
+				<div class="compose">
+					<n-alert v-if="reason" type="warning" role="status">{{ reason }}</n-alert>
+					<template v-else-if="!prepared">
+						<h2>回复客户</h2>
+						<n-input
+							v-model:value="draft"
+							type="textarea"
+							aria-label="回复正文"
+							placeholder="输入纯文本回复，系统会自动附上签名和退订信息。"
+							:disabled="locked"
+							:maxlength="32000"
+							:autosize="{ minRows: 4, maxRows: 12 }" />
+						<div class="actions">
+							<small>{{
+								bytes > 32000
+									? '正文超过 32,000 字节，请缩短。'
+									: '收件人和主题固定。草稿仅在本页保留。'
+							}}</small>
+							<n-button
+								type="primary"
+								:loading="stage === 'preview'"
+								:disabled="!canPreview"
+								@click="preview">
+								预览回复
+							</n-button>
+						</div>
+					</template>
+					<template v-else>
+						<h2>确认本次回复</h2>
+						<p>发件人 · {{ displayName }} &lt;{{ prepared.sender }}&gt;</p>
+						<p>
+							收件人 · <bdi>{{ prepared.recipient }}</bdi>
+						</p>
+						<p>
+							主题 · <bdi>{{ prepared.subject }}</bdi>
+						</p>
+						<pre dir="auto">{{ prepared.body }}</pre>
+						<pre class="signature">{{ prepared.footer }}</pre>
+						<div class="actions">
+							<n-button :disabled="busy" @click="edit">返回修改</n-button>
+							<n-button
+								type="primary"
+								:loading="stage === 'sending'"
+								:disabled="busy"
+								@click="send">
+								确认发送 1 封回复
+							</n-button>
+						</div>
+					</template>
+				</div>
+			</section>
+			<p v-else class="panel empty">选择客户查看往来邮件。</p>
+		</div>
+		<section v-else-if="list" class="panel empty">
+			<h2>暂无客户回复</h2>
+			<p>点击「同步 Amanda 来信」检查新回复。刷新记录只会读取已保存的会话。</p>
+		</section>
+		<p v-else-if="busy" role="status">正在读取会话…</p>
+	</main>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { useGlobalStore, useUserStore } from '@/store'
+import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
+import { displayName, dispositions, mailbox, matchesReceipt } from '../market/task/amanda'
+import { readThreads, replyHold, validPreview, type ThreadList, type ReplyPreview } from './thread'
+
+const user = useUserStore()
+const layout = useGlobalStore()
+const list = shallowRef<ThreadList>()
+const stage = ref<'idle' | 'loading' | 'syncing' | 'preview' | 'sending'>('idle')
+const busy = computed(() => stage.value !== 'idle')
+const locked = computed(() => busy.value || !!prepared.value)
+const search = ref('')
+const selectedId = ref('')
+const prepared = shallowRef<ReplyPreview>()
+const notice = ref('')
+const problem = ref('')
+const history = ref<HTMLOListElement>()
+const drafts = ref(new Map<string, string>())
+const unresolved = ref(new Set<string>())
+const filtered = computed(() => {
+	const query = search.value.trim().toLowerCase()
+	return (list.value?.threads ?? []).filter(
+		t =>
+			!query || t.recipient.toLowerCase().includes(query) || t.subject.toLowerCase().includes(query)
+	)
+})
+const active = computed(() => filtered.value.find(t => t.id === selectedId.value))
+const draft = computed({
+	get: () => drafts.value.get(selectedId.value) || '',
+	set: (value: string) => {
+		if (busy.value || !active.value) return
+		prepared.value = undefined
+		if (value) drafts.value.set(selectedId.value, value)
+		else drafts.value.delete(selectedId.value)
+	},
+})
+const body = computed(() => draft.value.replace(/\r\n?/g, '\n').trim())
+const bytes = computed(() => new TextEncoder().encode(body.value).length)
+const reason = computed(() => {
+	if (!active.value || !list.value) return '请先选择会话。'
+	if (unresolved.value.has(active.value.id))
+		return '上一次提交结果待核实，请检查已发送记录，避免重复发送。'
+	return replyHold(active.value, list.value)
+})
+const canPreview = computed(
+	() => !locked.value && !reason.value && !!body.value && bytes.value <= 32000
+)
+const date = new Intl.DateTimeFormat('zh-CN', {
+	month: '2-digit',
+	day: '2-digit',
+	hour: '2-digit',
+	minute: '2-digit',
+	hour12: false,
+})
+const format = (seconds: number) => date.format(seconds * 1000)
+function deliveryState(state: string) {
+	return Object.hasOwn(dispositions, state) ? dispositions[state as keyof typeof dispositions] : ''
+}
+function choose(id: string) {
+	if (locked.value || !filtered.value.some(t => t.id === id)) return
+	selectedId.value = id
+	problem.value = ''
+}
+watch(active, async () => {
+	await nextTick()
+	if (history.value) history.value.scrollTop = history.value.scrollHeight
+})
+let revision = 0
+let controller: AbortController | undefined
+type Action = 'amanda_threads' | 'amanda_reply_preview' | 'amanda_reply_dispatch'
+async function request(action: Action, input: object) {
+	if (!user.isLogin || !user.login.token) throw new NoAccess()
+	const task = new AbortController()
+	controller = task
+	const timer = window.setTimeout(() => task.abort(), 60000)
+	try {
+		const data = await requestHealth(action, input, user.login.token, task.signal)
+		task.signal.throwIfAborted()
+		return data
+	} finally {
+		window.clearTimeout(timer)
+		if (controller === task) controller = undefined
+	}
+}
+function failure(error: unknown, fallback: string) {
+	if (error instanceof NoAccess) return '请用负责人账号登录后查看邮件回复。'
+	if (error instanceof ReviewRefused && error.message) return error.message
+	return fallback
+}
+async function load(sync: boolean, afterSend = false) {
+	if (locked.value) return
+	const version = ++revision
+	stage.value = sync ? 'syncing' : 'loading'
+	problem.value = ''
+	if (!afterSend) notice.value = ''
+	try {
+		const next = readThreads(await request('amanda_threads', { sync }))
+		if (version !== revision) return
+		list.value = next
+		if (!next.threads.some(t => t.id === selectedId.value))
+			selectedId.value = filtered.value[0]?.id ?? ''
+		if (sync)
+			notice.value =
+				'已检查 ' + next.scanned + ' 封来信，新增 ' + next.synced + ' 封匹配的客户回复。'
+	} catch (error) {
+		if (version !== revision) return
+		list.value = undefined
+		problem.value = failure(
+			error,
+			sync ? '同步未完成，请刷新后台记录核对。' : '暂时无法读取邮件回复，请刷新记录。'
+		)
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+function edit() {
+	if (!busy.value) prepared.value = undefined
+}
+async function preview() {
+	const thread = active.value
+	if (!thread || !canPreview.value) return
+	const version = ++revision
+	const input = { thread_id: thread.id, body: body.value }
+	stage.value = 'preview'
+	problem.value = ''
+	notice.value = ''
+	try {
+		const value = await request('amanda_reply_preview', input)
+		if (version !== revision || active.value !== thread || body.value !== input.body) return
+		if (!validPreview(value, thread, input.body, Date.now() / 1000))
+			throw new Error('Preview changed')
+		prepared.value = value
+	} catch (error) {
+		if (version === revision)
+			problem.value = failure(error, '预览失败，请刷新记录后重新核对收件人和正文。')
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+async function send() {
+	const thread = active.value
+	const reviewed = prepared.value
+	if (!thread || !reviewed || busy.value || reason.value) return
+	if (!validPreview(reviewed, thread, body.value, Date.now() / 1000)) {
+		edit()
+		problem.value = '预览已过期或内容有变，请重新预览。'
+		return
+	}
+	const version = ++revision
+	stage.value = 'sending'
+	problem.value = ''
+	notice.value = ''
+	try {
+		const receipt = await request('amanda_reply_dispatch', {
+			thread_id: thread.id,
+			body: reviewed.body,
+			fingerprint: reviewed.fingerprint,
+			confirmed: true,
+		})
+		if (version !== revision) return
+		if (!matchesReceipt(receipt, thread.recipient)) throw new Error('Receipt mismatch')
+		if (receipt.state === 'unknown' || receipt.state === 'sending') unresolved.value.add(thread.id)
+		notice.value =
+			dispositions[receipt.state as keyof typeof dispositions] + ' · ' + receipt.reference
+	} catch (error) {
+		if (version !== revision) return
+		unresolved.value.add(thread.id)
+		notice.value = failure(error, '未能核实本封回执，请核对已发送记录。系统不会重发。')
+	}
+	if (version !== revision) return
+	drafts.value.delete(thread.id)
+	prepared.value = undefined
+	stage.value = 'idle'
+	await load(false, true)
+}
+function clearSession() {
+	revision++
+	controller?.abort()
+	stage.value = 'idle'
+	list.value = undefined
+	prepared.value = undefined
+	selectedId.value = ''
+	notice.value = ''
+	problem.value = ''
+	search.value = ''
+	drafts.value.clear()
+	unresolved.value.clear()
+}
+watch(
+	() => [user.isLogin, user.login.token],
+	() => {
+		clearSession()
+		if (user.isLogin) void load(false)
+	},
+	{ flush: 'sync' }
+)
+onMounted(() => {
+	if (window.matchMedia('(max-width: 640px)').matches && !layout.isCollapse) layout.setCollapse()
+	void load(false)
+})
+onBeforeRouteLeave(() => stage.value !== 'sending')
+onUnmounted(clearSession)
+</script>
+
+<style scoped>
+:global(body:has(.reply-workspace)) {
+	min-width: 0;
+}
+.reply-workspace {
+	padding: 22px;
+	line-height: 1.55;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+h1,
+h2 {
+	margin: 0;
+	font-weight: 600;
+}
+h1 {
+	font-size: 22px;
+}
+h2 {
+	font-size: 16px;
+}
+.reply-head,
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+.reply-head,
+.compose .actions {
+	justify-content: space-between;
+}
+.identity,
+.note,
+small,
+.thread-head p,
+.thread-list span,
+.empty p {
+	color: var(--color-text-2);
+}
+.note,
+.notice {
+	margin: 12px 0;
+}
+.notice {
+	color: var(--color-primary-hover-1);
+}
+.reply-grid {
+	display: grid;
+	grid-template-columns: minmax(232px, 30%) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+.panel {
+	min-width: 0;
+	border: 1px solid var(--color-border-1);
+	border-radius: 10px;
+	background: var(--color-bg-1);
+}
+.empty {
+	text-align: center;
+	padding: 38px 14px;
+}
+.thread-head,
+.search,
+.compose {
+	padding: 16px;
+}
+.thread-head,
+.search {
+	border-bottom: 1px solid var(--color-border-1);
+}
+.search h2 {
+	margin-bottom: 10px;
+}
+.thread-list,
+.history {
+	list-style: none;
+	overflow: auto;
+}
+.thread-list {
+	max-height: 62vh;
+}
+.thread-list button {
+	background: transparent;
+	border: 0;
+	text-align: left;
+	cursor: pointer;
+	display: grid;
+	gap: 5px;
+	width: 100%;
+	padding: 14px 16px;
+	color: inherit;
+	line-height: 1.5;
+	border-bottom: 1px solid var(--color-border-1);
+}
+.thread-list button:hover {
+	background: var(--color-bg-2);
+}
+.thread-list button[aria-pressed='true'] {
+	background: var(--color-primary-2);
+	box-shadow: inset 3px 0 var(--color-primary-1);
+}
+.thread-list button:focus-visible {
+	outline: 2px solid var(--color-primary-1);
+	outline-offset: -3px;
+}
+.thread-list button:disabled {
+	cursor: default;
+}
+.thread-list span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.history {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	max-height: 40vh;
+	padding: 16px;
+	margin: 0;
+}
+.history li {
+	max-width: 92%;
+	align-self: flex-start;
+}
+.history li.out {
+	align-self: flex-end;
+}
+.history li.out small {
+	display: block;
+	text-align: right;
+}
+pre {
+	font: inherit;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	unicode-bidi: plaintext;
+}
+.history pre {
+	background: var(--color-bg-2);
+	border-radius: 10px;
+	padding: 12px 14px;
+	margin-top: 4px;
+}
+.history .out pre {
+	background: var(--color-primary-2);
+}
+.compose {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+	border-top: 1px solid var(--color-border-1);
+}
+.signature {
+	padding-top: 10px;
+	color: var(--color-text-2);
+	border-top: 1px solid var(--color-border-1);
+}
+@media (max-width: 960px) {
+	.reply-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.thread-list {
+		max-height: 175px;
+	}
+	.thread-list button {
+		gap: 2px;
+		padding: 9px 14px;
+	}
+}
+@media (max-width: 640px) {
+	.reply-workspace {
+		padding: 12px;
+	}
+	.actions {
+		gap: 8px;
+	}
+	.thread-head,
+	.search,
+	.compose,
+	.history {
+		padding: 12px;
+	}
+	.history li {
+		max-width: 100%;
+	}
+	:global(body:has(.reply-workspace) .n-layout-header) {
+		padding-inline: 6px;
+	}
+	:global(body:has(.reply-workspace) .header-left > :not(:first-child)) {
+		display: none;
+	}
+	:global(body:has(.reply-workspace) .header-right) {
+		gap: 2px;
+	}
+	:global(body:has(.reply-workspace) .n-layout-header .icon-btn) {
+		width: 32px;
+	}
+}
+</style>

@@ -26,26 +26,17 @@ type amandaSnapshot struct {
 	actor        int64
 	status       AmandaStatus
 	review       bulkmail.Review
+	sources      map[string]int64
 	box          mailbox
 }
 
-func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, id int64) error {
+func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, in AmandaLookup) error {
 	st := &a.status
 	*st = AmandaStatus{Sender: outreachsmtp.AmandaEmail, DisplayName: outreachsmtp.AmandaDisplayName, ReplyTo: outreachsmtp.AmandaEmail,
 		Company: outreachsmtp.AmandaCompany, PostalAddress: outreachsmtp.AmandaPostal, Receipts: []AmandaReceipt{}}
-	if id > 0 {
-		review, err := bulkmail.DirectReviewTx(ctx, tx, a.actor, id)
-		if err != nil {
-			return ErrSelection
-		}
-		a.review = review
-		rows, err := tx.Ctx(ctx).GetAll(`SELECT reference,state,evidence->>'delivery_address' AS recipient
-  FROM okwhip_outreach_deliveries WHERE mailbox=? AND actor=? AND evidence->>'amanda_review_id'=? ORDER BY id`, st.Sender, a.actor, strconv.FormatInt(id, 10))
-		if err != nil {
+	if in.ReviewID > 0 {
+		if err := a.loadSelections(ctx, tx, in); err != nil {
 			return err
-		}
-		for _, r := range rows {
-			st.Receipts = append(st.Receipts, AmandaReceipt{Recipient: r["recipient"].String(), State: r["state"].String(), Reference: r["reference"].String()})
 		}
 	}
 

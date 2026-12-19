@@ -13,28 +13,32 @@ import (
 
 	"billionmail-core/internal/service/brokerhttp"
 	"billionmail-core/internal/service/okwhip/bulkmail"
-	"billionmail-core/internal/service/okwhip/outreachpolicy"
 	"billionmail-core/internal/service/okwhip/outreachsmtp"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
-const amandaTTL = 10 * time.Minute
+const (
+	amandaTTL = 10 * time.Minute
+	amandaRun = 4 * time.Hour
+)
 
 var (
-	ErrSelection = errors.New("请重新核对审核单、所选收件人、许可和已发送记录")
-	ErrRequest   = errors.New("请确认每位收件人都明确索取了这份商务资料")
+	ErrSelection = errors.New("名单状态已变化，请核对退订、禁联、已发送或待确认的记录，再重新审核")
+	ErrRequest   = errors.New("请先核对本批收件人和邮件内容")
 )
 
 type AmandaLookup struct {
-	ReviewID int64 `json:"review_id"`
+	ReviewIDs []int64 `json:"review_ids,omitempty"`
+	ReviewID  int64   `json:"review_id"`
 }
 type AmandaDraft struct {
-	ReviewID   int64    `json:"review_id"`
-	Recipients []string `json:"recipients"`
-	Subject    string   `json:"subject"`
-	Body       string   `json:"body"`
-	Requested  bool     `json:"requested"`
+	ReviewIDs     []int64  `json:"review_ids,omitempty"`
+	ReviewID      int64    `json:"review_id"`
+	Recipients    []string `json:"recipients"`
+	Subject       string   `json:"subject"`
+	Body          string   `json:"body"`
+	BatchReviewed bool     `json:"batch_reviewed"`
 }
 
 type AmandaConfirm struct {
@@ -66,6 +70,7 @@ type AmandaStatus struct {
 }
 
 type AmandaPreview struct {
+	ReviewIDs []int64 `json:"review_ids,omitempty"`
 	AmandaStatus
 	ReviewID    int64    `json:"review_id"`
 	Fingerprint string   `json:"fingerprint"`
@@ -99,7 +104,7 @@ func DispatchAmanda(ctx context.Context, db gdb.DB, actor int64, in AmandaConfir
 
 func (s amandaService) status(ctx context.Context, db gdb.DB, actor int64, in AmandaLookup) (AmandaStatus, error) {
 	var out AmandaStatus
-	err := s.transaction(ctx, db, actor, in.ReviewID, func(_ context.Context, _ gdb.TX, a amandaSnapshot) error {
+	err := s.transaction(ctx, db, actor, in, func(_ context.Context, _ gdb.TX, a amandaSnapshot) error {
 		out = a.status
 		return nil
 	})
@@ -108,7 +113,7 @@ func (s amandaService) status(ctx context.Context, db gdb.DB, actor int64, in Am
 
 func (s amandaService) preview(ctx context.Context, db gdb.DB, actor int64, in AmandaDraft) (AmandaPreview, error) {
 	var p AmandaPreview
-	err := s.transaction(ctx, db, actor, in.ReviewID, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+	err := s.transaction(ctx, db, actor, in.lookup(), func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		var e error
 		p, _, _, e = a.reviewDraft(ctx, tx, in, 0, a.now.Add(amandaTTL).Unix())
 		return e
@@ -120,10 +125,10 @@ func (s amandaService) preview(ctx context.Context, db gdb.DB, actor int64, in A
 }
 
 func validateDraft(in AmandaDraft) error {
-	if in.ReviewID <= 0 || len(in.Recipients) < 1 || len(in.Recipients) > outreachpolicy.MaxDaily {
+	if in.ReviewID <= 0 || len(in.Recipients) < 1 || len(in.Recipients) > bulkmail.MaxAmandaRecipients {
 		return ErrSelection
 	}
-	if !in.Requested {
+	if !in.BatchReviewed {
 		return ErrRequest
 	}
 	if !validText(in.Subject, 1, 160, false) || !validText(in.Body, 1, 32000, true) || len(in.Body) > 32000 ||
@@ -159,19 +164,19 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 			return empty, nil, nil, ErrStopped
 		}
 	}
-	current, err := bulkmail.LookupConsentTx(ctx, tx, emails)
+	current, err := amandaConsentSnapshot(ctx, tx, emails)
 	if err != nil {
 		return empty, nil, nil, err
 	}
 	grants := make([]bulkmail.Consent, len(emails))
 	for i, address := range emails {
-		grant := current[address]
-		if !grant.Granted() || grant.Reference == "" || grant.RecordedBy <= 0 || grant.OccurredAt <= 0 || grant.OccurredAt > a.now.Unix() {
-			return empty, nil, nil, ErrPermission
+		grant, recorded := current[address]
+		if recorded && (!grant.Granted() || grant.Reference == "" || grant.RecordedBy <= 0 || grant.OccurredAt <= 0 || grant.OccurredAt > a.now.Unix()) {
+			return empty, nil, nil, ErrSelection
 		}
 		grants[i] = grant
 	}
-	p := AmandaPreview{AmandaStatus: a.status, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
+	p := AmandaPreview{AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
 	if p.Enabled && len(emails)-index > p.Remaining {
 		p.Enabled = false
@@ -181,7 +186,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 	if err != nil {
 		return empty, nil, nil, ErrPreview
 	}
-	p.Fingerprint = signReview(raw, "amanda", expiry)
+	p.Fingerprint = signReview(raw, "amanda-owner-batch", expiry)
 	if p.Fingerprint == "" {
 		return empty, nil, nil, outreachsmtp.ErrCredential
 	}
@@ -203,15 +208,21 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 	index := *c.Index
 	var msg outreachsmtp.Message
 	var r Receipt
-	err := s.transaction(ctx, db, actor, c.ReviewID, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
-		expiry, err := checkExpiry(c.Fingerprint, a.now, amandaTTL)
+	err := s.transaction(ctx, db, actor, c.lookup(), func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+		// The first submission needs a fresh preview. Later positions also
+		// require a contiguous accepted prefix bound to that exact preview.
+		grace := time.Duration(0)
+		if index > 0 {
+			grace = amandaRun - amandaTTL
+		}
+		expiry, err := checkExpiry(c.Fingerprint, a.now.Add(-grace), amandaTTL+grace)
 		if err != nil {
 			return err
 		}
 		if !a.status.Enabled {
 			return ErrPaused
 		}
-		p, emails, grants, err := a.reviewDraft(ctx, tx, c.AmandaDraft, index, expiry)
+		p, emails, _, err := a.reviewDraft(ctx, tx, c.AmandaDraft, index, expiry)
 		if err != nil {
 			return err
 		}
@@ -230,12 +241,16 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 			}
 		}
 		r = Receipt{Reference: amandaReference(p.Fingerprint, index), Mailbox: p.Sender, Name: a.box.name, Company: p.Company, PostalAddress: p.PostalAddress}
-		evidence, err := json.Marshal(map[string]any{"amanda_review_id": p.ReviewID, "delivery_address": p.Recipients[index], "position": index, "requested": true, "consent_at": grants[index].OccurredAt, "step": 1})
+		sourceID := a.sources[emails[index]]
+		if sourceID < 1 {
+			return ErrSelection
+		}
+		evidence, err := json.Marshal(map[string]any{"amanda_review_id": sourceID, "delivery_address": p.Recipients[index], "position": index, "batch_reviewed": true, "confirmed": true, "batch_size": len(emails), "step": 1})
 		if err != nil {
 			return err
 		}
 		now := s.now().UTC()
-		if now.Unix() >= expiry || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
+		if now.Unix() >= expiry+int64(grace/time.Second) || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
 			return ErrPreview
 		}
 		email := emails[index]
@@ -245,7 +260,7 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 			return err
 		}
 		msg = outreachsmtp.Message{Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: p.Subject, Body: p.Body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
-		return nil
+		return recordOutbound(ctx, tx, actor, r.Reference, msg, now.Unix())
 	})
 	if err != nil {
 		return empty, safe(err)
@@ -255,8 +270,8 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 	return AmandaReceipt{Recipient: msg.To, Reference: done.Reference, State: done.State}, nil
 }
 
-func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor, id int64, fn func(context.Context, gdb.TX, amandaSnapshot) error) error {
-	if actor <= 0 || db == nil || id < 0 || gdb.TXFromCtx(ctx, db.GetGroup()) != nil {
+func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor int64, lookup AmandaLookup, fn func(context.Context, gdb.TX, amandaSnapshot) error) error {
+	if actor <= 0 || db == nil || !lookup.valid() || gdb.TXFromCtx(ctx, db.GetGroup()) != nil {
 		return ErrUnavailable
 	}
 	if !suppression.Enabled() || suppression.ValidateConfig() != nil {
@@ -269,7 +284,7 @@ func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor, id int
 			return err
 		}
 		a := amandaSnapshot{now: s.now().UTC(), actor: actor}
-		if err := a.load(ctx, tx, id); err != nil {
+		if err := a.load(ctx, tx, lookup); err != nil {
 			return err
 		}
 		return fn(ctx, tx, a)

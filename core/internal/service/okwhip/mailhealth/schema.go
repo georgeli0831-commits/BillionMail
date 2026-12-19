@@ -15,6 +15,14 @@ func SchemaStatements() []string {
  mailbox TEXT NOT NULL REFERENCES okwhip_outreach_mailboxes(email), scheduled_at BIGINT NOT NULL, next_at BIGINT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('sending','accepted','rejected','unknown')), sent_at BIGINT NOT NULL DEFAULT 0,
  evidence JSONB NOT NULL, actor BIGINT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_messages (
+ id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0),
+ thread_ref TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference),
+ delivery_ref TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference),
+ direction TEXT NOT NULL CHECK(direction IN ('in','out')),
+ event_key TEXT NOT NULL, stamp BIGINT NOT NULL, content TEXT NOT NULL,
+ UNIQUE(actor,event_key))`,
+		`CREATE INDEX IF NOT EXISTS okwhip_amanda_thread_history ON okwhip_amanda_messages(actor,thread_ref,stamp DESC,id DESC)`,
 		`CREATE INDEX IF NOT EXISTS okwhip_outreach_domain_time ON okwhip_outreach_deliveries(company_domain,scheduled_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS okwhip_mail_feedback (
  id BIGSERIAL PRIMARY KEY,line TEXT NOT NULL, reference TEXT NOT NULL,kind TEXT NOT NULL,

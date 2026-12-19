@@ -130,6 +130,7 @@ const renderLabel = (name: string, title: string) => {
 const iconMap: Record<string, VNodeChild> = {
 	overview: <i class="i-mdi-web"></i>,
 	market: <i class="i-mdi-email-fast-outline"></i>,
+	'mail-replies': <i class="i-mdi-message-reply-outline"></i>,
 	api: <i class="i-mdi-chart-line"></i>,
 	contacts: <i class="i-mdi-user-multiple-outline"></i>,
 	domain: <i class="i-mdi-web"></i>,

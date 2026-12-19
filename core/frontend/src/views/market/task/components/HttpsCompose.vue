@@ -5,7 +5,7 @@
 			<n-button text type="primary" :disabled="busy" @click="load">重试</n-button>
 		</n-alert>
 		<n-tabs v-model:value="mode" type="line" :on-before-leave="canLeave">
-			<n-tab-pane name="amanda" tab="Amanda · 批量商务回复" display-directive="show:lazy">
+			<n-tab-pane name="amanda" tab="Amanda · 批量直发" display-directive="show:lazy">
 				<bulk-composer amanda :inactive="mode !== 'amanda'" @busy="amandaBusy = $event" />
 			</n-tab-pane>
 			<n-tab-pane name="single" tab="单发测试">

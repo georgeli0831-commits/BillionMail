@@ -2,6 +2,16 @@ package v1
 
 import "github.com/gogf/gf/v2/frame/g"
 
+type MailAmandaThreadsReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_threads" method:"post" tags:"邮件回复" summary:"负责人查看会话或手动同步匹配来信"`
+}
+type MailAmandaReplyPreviewReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_reply_preview" method:"post" tags:"邮件回复" summary:"核对当前会话回复"`
+}
+type MailAmandaReplyDispatchReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_reply_dispatch" method:"post" tags:"邮件回复" summary:"负责人确认回复一封"`
+}
+
 type MailAmandaSelfTestReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_self_test" method:"post" tags:"邮件营销" summary:"负责人按本次获准的五址自测范围逐封验证"`
 }
@@ -10,10 +20,10 @@ type MailAmandaLimitReq struct {
 }
 
 type MailAmandaStatusReq struct {
-	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_status" method:"post" tags:"邮件营销" summary:"核对 Amanda 商务回复额度和回执"`
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_status" method:"post" tags:"邮件营销" summary:"核对 Amanda 直发额度和回执"`
 }
 type MailAmandaPreviewReq struct {
-	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_preview" method:"post" tags:"邮件营销" summary:"预览客户已索取的商务资料"`
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_preview" method:"post" tags:"邮件营销" summary:"负责人按名单审核 Amanda 批量直发"`
 }
 type MailAmandaDispatchReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_dispatch" method:"post" tags:"邮件营销" summary:"负责人确认后用 Amanda 提交本批中的一封"`

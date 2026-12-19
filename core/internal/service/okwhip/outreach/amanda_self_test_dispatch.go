@@ -163,7 +163,7 @@ func (s amandaService) dispatchSelfTest(ctx context.Context, db gdb.DB, actor in
 	index := *in.Index
 	var msg outreachsmtp.Message
 	var r Receipt
-	err = s.transaction(ctx, db, actor, 0, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+	err = s.transaction(ctx, db, actor, AmandaLookup{}, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		if !a.status.Enabled {
 			return ErrPaused
 		}

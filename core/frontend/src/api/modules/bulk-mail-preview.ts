@@ -28,6 +28,8 @@ export interface BulkMailReviewSummary {
 }
 
 export interface BulkMailReview extends BulkMailReviewSummary {
+	/** Local Amanda sheet only. Include the first ID and preserve sheet order. */
+	review_ids?: number[]
 	snapshot: BulkMailPreviewResult
 	campaign?: BulkMailCampaignReceipt
 }

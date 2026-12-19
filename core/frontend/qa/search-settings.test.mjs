@@ -6,7 +6,7 @@ import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 import { keyUpdate } from '../src/views/settings/ai-model/providers.ts'
 import { providerLabel, searchProviders } from '../src/views/settings/search/providers.ts'
 
-test('sidebar puts AI Center, Settings and Customer Development after WhatsApp and preserves the remaining order', async () => {
+test('sidebar keeps WhatsApp first and places Mail Replies directly after Email Marketing', async () => {
 	const file = ts.createSourceFile(
 		'router.ts',
 		await fs.readFile(new URL('../src/router/router.ts', import.meta.url), 'utf8'),
@@ -27,6 +27,7 @@ test('sidebar puts AI Center, Settings and Customer Development after WhatsApp a
 		'Customer Development',
 		'Overview',
 		'Email Marketing',
+		'Mail Replies',
 		'template',
 		'Send API',
 		'Contacts',

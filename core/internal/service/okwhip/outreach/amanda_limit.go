@@ -17,7 +17,7 @@ func SetAmandaLimit(ctx context.Context, db gdb.DB, actor int64, in AmandaLimitC
 	if !in.Confirmed || in.DailyLimit == nil || *in.DailyLimit < 0 || *in.DailyLimit > 2000 {
 		return false, ErrPreview
 	}
-	err := liveAmanda().transaction(ctx, db, actor, 0, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+	err := liveAmanda().transaction(ctx, db, actor, AmandaLookup{}, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		if !a.status.CanSetLimit {
 			return ErrPaused
 		}

@@ -7,7 +7,7 @@
 				:disabled="disabled || !canPreview"
 				:loading="busy"
 				@click="preview">
-				群发预检
+				{{ amandaSheet ? '核对并保存所选名单' : '群发预检' }}
 			</n-button>
 			<template v-if="!isManual && !separateCampaign && !savedDirect">
 				<span v-if="companyIds.length">已选 {{ companyIds.length }} 家公司</span>
@@ -22,9 +22,14 @@
 			</n-button>
 		</n-flex>
 		<span v-if="fromSheet && manualRecipients" class="text-secondary">
-			预检会将已勾选的
-			{{ manualRecipients.split('\n').length }} 个邮箱交给本后台核查，不会发送邮件。
+			仅提交勾选的 {{ manualRecipients.split('\n').length }} 个邮箱到本后台核查，<template
+				v-if="amandaSheet"
+				>保存名单后还需审核邮件并确认发送。</template
+			><template v-else>不会发送邮件。</template>
 		</span>
+		<p v-if="amandaSheet && busy" role="status">
+			已核对 {{ checkedCount }} 个邮箱，请保持页面打开。
+		</p>
 		<n-alert v-if="error" class="mt-12px" type="error" role="alert">{{ error }}</n-alert>
 		<n-alert v-if="listError" class="mt-12px" type="error" role="alert">{{ listError }}</n-alert>
 		<n-alert v-if="consentNotice" class="mt-12px" type="info">{{ consentNotice }}</n-alert>
@@ -43,12 +48,21 @@
 		<p v-else-if="reviews" class="text-secondary mt-12px">暂无已提交的审核名单。</p>
 		<template v-if="rows">
 			<n-alert v-if="activeReview" class="mt-12px" type="info">
-				名单 #{{ activeReview.id }} · {{ activeReview.campaign ? '已提交营销任务' : '待审核' }} ·
-				{{ formatDate(activeReview.created_at) }}（新加坡时间）。此处显示提交时的记录。
+				<template v-if="activeReview.review_ids"
+					>已分 {{ activeReview.review_ids.length }} 组保存，可一起审核</template
+				>
+				<template v-else
+					>名单 #{{ activeReview.id }} ·
+					{{ activeReview.campaign ? '已提交营销任务' : '待审核' }}</template
+				>
+				· {{ formatDate(activeReview.created_at) }}（新加坡时间）。此处显示提交时的记录。
 			</n-alert>
 			<p class="mt-12px" role="status">
-				共 {{ rows.length }} 个邮箱，可进入最终预览 {{ eligibleRecipients.length }} 个， 其余
-				{{ rows.length - eligibleRecipients.length }} 个已排除或待核实。
+				共 {{ rows.length }} 个邮箱，{{ amanda ? '可由你审核' : '可进入最终预览' }}
+				{{ eligibleRecipients.length }} 个，已排除
+				{{ rows.length - eligibleRecipients.length }} 个<template v-if="!amanda"
+					>（含待核实）</template
+				>。
 			</p>
 			<p class="text-secondary mt-12px mb-8px">
 				预检按邮箱去重，只查后台能核实的记录。其他系统或已经删除的历史需要人工核对。
@@ -67,14 +81,16 @@
 				</n-popconfirm>
 			</n-flex>
 			<n-data-table
-				:columns="columns"
+				:columns="visibleColumns"
 				:data="visibleRows"
 				:row-key="row => row.key"
-				:scroll-x="fromSheet || savedDirect ? 730 : 790"
+				:scroll-x="amanda ? 630 : fromSheet || savedDirect ? 730 : 790"
 				:max-height="360"
+				:pagination="amandaSheet && visibleRows.length > 50 ? { pageSize: 50, pageSlot: 5 } : false"
 				size="small" />
 			<bulk-mail-campaign
 				v-if="
+					!amanda &&
 					!separateCampaign &&
 					activeReview &&
 					(activeReview.campaign || rows.some(row => row.status === 'eligible'))
@@ -87,15 +103,13 @@
 				@busy="setCampaignBusy"
 				@queued="setQueuedCampaign" />
 			<p
-				v-else-if="
-					activeReview && !activeReview.campaign && !rows.some(row => row.status === 'eligible')
-				"
+				v-else-if="activeReview && !activeReview.campaign && !eligibleRecipients.length"
 				class="mt-12px">
 				这份名单目前没有符合发送条件的邮箱。
 			</p>
 		</template>
 		<bulk-mail-consent
-			v-if="consentEmail"
+			v-if="!amanda && consentEmail"
 			:key="consentEmail"
 			:email="consentEmail"
 			@close="consentEmail = ''"
@@ -122,6 +136,13 @@ import {
 	type BulkMailReviewSummary,
 } from '@/api/modules/bulk-mail-preview'
 import { writeIntent, type Intent } from './state'
+import {
+	canReviewAmanda,
+	matchesSheetRows,
+	newSheetIntent,
+	saveAmandaSheet,
+} from '@/views/market/task/amanda-sheet'
+import { AMANDA_SHEET_LIMIT, RECIPIENT_LIMIT } from '@/views/market/task/sheet-recipients'
 import BulkMailCampaign from './BulkMailCampaign.vue'
 import BulkMailConsent from './BulkMailConsent.vue'
 
@@ -134,6 +155,7 @@ const props = defineProps<{
 	separateCampaign?: boolean
 	fromSheet?: boolean
 	savedDirect?: boolean
+	amanda?: boolean
 }>()
 const emit = defineEmits<{ busy: [value: boolean]; review: [value: BulkMailReview | null] }>()
 
@@ -142,7 +164,7 @@ const labels = {
 	blocked: '禁止联系',
 	already_sent: '已有发送记录',
 	review: '待核实',
-	eligible: '符合预检条件',
+	eligible: props.amanda ? '可由你审核' : '符合预检条件',
 }
 const reasons: Record<string, string> = {
 	invalid_email: '邮箱格式无效',
@@ -183,11 +205,15 @@ const reviews = ref<BulkMailReviewSummary[] | null>(null)
 const activeReview = ref<BulkMailReview | null>(null)
 const selectedReviewId = ref<number | null>(null)
 const isManual = computed(() => props.manualRecipients !== undefined)
+const amandaSheet = computed(() => !!props.amanda && !!props.fromSheet)
+const checkedCount = ref(0)
 const reviewSelection = ref<number[] | string | null>(null)
 type PreviewTableRow = BulkMailPreviewRow & { key: number }
 const rows = ref<PreviewTableRow[] | null>(null)
 const eligibleRecipients = computed(() =>
-	(rows.value ?? []).filter(row => row.status === 'eligible').map(row => row.delivery_address ?? '')
+	(rows.value ?? [])
+		.filter(row => statusOf(row) === 'eligible')
+		.map(row => row.delivery_address ?? '')
 )
 const filter = ref('all')
 const reviewOptions = computed(() =>
@@ -215,6 +241,7 @@ const statusOptions = computed(() => {
 const canPreview = computed(
 	() =>
 		!props.savedDirect &&
+		!(amandaSheet.value && activeReview.value) &&
 		!busy.value &&
 		!campaignBusy.value &&
 		(isManual.value
@@ -245,6 +272,7 @@ const columns: DataTableColumns<PreviewTableRow> = [
 		minWidth: 170,
 		render: row => {
 			const label = labels[statusOf(row)]
+			if (props.amanda && canReviewAmanda(row)) return label
 			const detail = lookup(reasons, row.reason) || '请核对原始记录'
 			return `${label} · ${detail}`
 		},
@@ -278,6 +306,9 @@ const columns: DataTableColumns<PreviewTableRow> = [
 				: '—',
 	},
 ]
+const visibleColumns = computed(() =>
+	props.amanda ? columns.filter(c => !('key' in c && c.key === 'permission')) : columns
+)
 
 function lookup(values: Record<string, string>, key?: string) {
 	return key && Object.hasOwn(values, key) ? values[key] : ''
@@ -289,12 +320,17 @@ function formatDate(seconds?: number) {
 }
 
 function statusOf(row: BulkMailPreviewRow): keyof typeof labels {
+	if (props.amanda) {
+		if (canReviewAmanda(row)) return 'eligible'
+		if (row.status === 'eligible') return 'review'
+	}
 	return Object.hasOwn(labels, row.status) ? (row.status as keyof typeof labels) : 'review'
 }
 
 let requestId = 0
 let listRequestId = 0
 let submitIntent: Intent | null = null
+let sheetIntent: ReturnType<typeof newSheetIntent> | null = null
 function setBusy(value: boolean) {
 	busy.value = value
 	emit('busy', value || campaignBusy.value)
@@ -337,16 +373,18 @@ watch(
 		listError.value = ''
 		listBusy.value = false
 		submitIntent = null
+		sheetIntent = null
 		if (busy.value) setBusy(false)
 	},
 	{ flush: 'sync' }
 )
 
 watch(
-	[() => props.companyIds, () => props.manualRecipients],
+	[() => props.companyIds, () => props.manualRecipients, amandaSheet],
 	() => {
 		if (!props.separateCampaign && activeReview.value) return
 		requestId++
+		sheetIntent = null
 		resetResult()
 		if (busy.value) setBusy(false)
 	},
@@ -374,17 +412,10 @@ onBeforeUnmount(() => {
 function matchesSheet(result: BulkMailPreviewRow[]) {
 	if (!props.fromSheet) return true
 	const selected = props.manualRecipients?.split('\n') ?? []
-	if (!selected.length || selected.length > 50 || selected.length !== result.length) return false
-	const unique = new Set(selected.map(email => email.toLowerCase()))
-	return (
-		unique.size === selected.length &&
-		result.every(
-			(row, index) =>
-				Array.isArray(row?.company_ids) &&
-				row.company_ids.length === 0 &&
-				row.email === selected[index].toLowerCase() &&
-				row.delivery_address === selected[index]
-		)
+	return matchesSheetRows(
+		selected,
+		result,
+		amandaSheet.value ? AMANDA_SHEET_LIMIT : RECIPIENT_LIMIT
 	)
 }
 
@@ -396,7 +427,24 @@ async function preview() {
 	const addresses = props.manualRecipients?.trim()
 	setBusy(true)
 	resetResult()
+	checkedCount.value = 0
 	try {
+		if (amandaSheet.value && addresses) {
+			if (sheetIntent?.selection !== addresses) sheetIntent = newSheetIntent(addresses)
+			const current = () =>
+				ticket === requestId &&
+				props.manualRecipients === addresses &&
+				amandaSheet.value &&
+				!props.disabled
+			const combined = await saveAmandaSheet(sheetIntent, submitManualBulkMail, current, count => {
+				checkedCount.value = count
+			})
+			if (ticket !== requestId) return
+			if (!current() || !combined) throw new Error('Selection no longer active')
+			showSavedReview(combined)
+			sheetIntent = null
+			return
+		}
 		const result =
 			addresses === undefined
 				? await previewBulkMail(batchId, companyIds)
@@ -420,8 +468,9 @@ async function preview() {
 		reviewSelection.value = addresses ?? companyIds
 	} catch {
 		if (ticket === requestId)
-			error.value =
-				addresses === undefined
+			error.value = amandaSheet.value
+				? `核对未完成，已确认保存 ${checkedCount.value} 个邮箱。整批尚未发信，请保留当前选择重试。`
+				: addresses === undefined
 					? '群发预检失败，请重试。'
 					: '无法预检。请检查邮箱格式，单次最多 50 个地址。'
 	} finally {
@@ -454,6 +503,7 @@ async function loadReviews() {
 
 function showSavedReview(record: BulkMailReview) {
 	if (
+		(!amandaSheet.value && record?.review_ids !== undefined) ||
 		record?.batch_id !== props.batchId ||
 		record.status !== 'pending_review' ||
 		record.snapshot?.batch_id !== props.batchId ||

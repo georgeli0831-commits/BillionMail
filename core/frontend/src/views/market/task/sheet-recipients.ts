@@ -1,9 +1,12 @@
 import type { ParsedSheet } from '../../outreach/sourcing/parser-core'
 import { LIMITS } from '../../outreach/sourcing/parser-limits.ts'
+import { maxBatchSize } from './amanda.ts'
 
 // Mirrors bulkmail.parseManualRecipients. The server still makes the final
 // decision about eligibility, permission, suppression and prior deliveries.
 export const RECIPIENT_LIMIT = 50
+// Other consumers still submit a single manual review, capped at 50 rows.
+export const AMANDA_SHEET_LIMIT = Math.min(LIMITS.rows, maxBatchSize)
 export const PAGE_SIZE = 20
 export const ROW_LABELS = {
 	available: '可选择',
@@ -194,8 +197,10 @@ export function filterRecipients(
 // The address column is the sole field allowed to cross the component boundary.
 export function selectedAddresses(
 	rows: SheetRecipient[],
-	selected?: ReadonlySet<string>
+	selected?: ReadonlySet<string>,
+	limit = RECIPIENT_LIMIT
 ): string[] {
+	if (!Number.isSafeInteger(limit) || limit < 1 || limit > LIMITS.rows) return []
 	const out: string[] = []
 	const seen = new Set<string>()
 	for (const row of rows) {
@@ -204,7 +209,7 @@ export function selectedAddresses(
 		if (!address || address.toLowerCase() !== row.key) continue
 		seen.add(row.key)
 		out.push(address)
-		if (out.length === RECIPIENT_LIMIT) break
+		if (out.length === limit) break
 	}
 	return out
 }

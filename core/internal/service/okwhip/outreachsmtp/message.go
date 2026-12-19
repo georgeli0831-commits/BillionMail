@@ -41,6 +41,7 @@ type Message struct {
 	To, Subject, Body      string
 	Company, PostalAddress string
 	UnsubscribeURL         string `json:"-"`
+	InReplyTo, References  string `json:"-"`
 }
 
 // A diagnostic must not expose the envelope, ciphertext or one-click token.
@@ -137,6 +138,12 @@ func renderEnvelope(m Message, amanda bool) ([]byte, error) {
 	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, from, m.To)
 	fmt.Fprintf(&out, "Subject: %s\r\n", mime.BEncoding.Encode("utf-8", m.Subject))
 	fmt.Fprintf(&out, "Date: %s\r\nMessage-ID: <%s@%s>\r\n", time.Now().UTC().Format(time.RFC1123Z), id, Domain)
+	if m.InReplyTo != "" || m.References != "" {
+		if !amanda || !validAmandaThread(m.InReplyTo, m.References) {
+			return nil, ErrMessage
+		}
+		fmt.Fprintf(&out, "In-Reply-To: %s\r\nReferences: %s\r\n", m.InReplyTo, m.References)
+	}
 	fmt.Fprintf(&out, "List-Unsubscribe: <%s>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", m.UnsubscribeURL)
 	out.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	w := quotedprintable.NewWriter(&out)
