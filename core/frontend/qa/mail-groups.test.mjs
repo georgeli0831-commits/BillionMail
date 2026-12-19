@@ -15,6 +15,17 @@ function data(recipients = [a, b], version = 1, name = '展会', id = 17) {
 const list = (...items) => ({ ...empty(), groups: items.flatMap(item => item.groups) })
 const plain = x => JSON.parse(JSON.stringify(x))
 
+test('shared shortcuts keep order, reject stale saves and missing, duplicate or excess groups', () => {
+	const all = Array.from({length: 9}, (_, i) => data([], 1, '客户' + i, i + 1))
+	const result = { ...list(...all), pin_ids: [2, 1], pin_version: 3 }
+	assert.deepEqual(groups.readShortcuts(result, { pin_ids: [2, 1], pin_version: 2 }).pin_ids, [2, 1])
+	for (const pin_ids of [[1, 1], [10], [1,2,3,4,5,6,7,8,9]]) {
+		assert.throws(() => groups.readShortcuts({...result, pin_ids}))
+	}
+	assert.throws(() => groups.readShortcuts(result, {pin_ids: [2, 1], pin_version: 3}))
+	assert.throws(() => groups.readShortcuts(result, {pin_ids: [1, 2], pin_version: 2}))
+})
+
 async function setup(handler, overrides = {}) {
 	const props = vue.reactive({ recipients: [a, b], disabled: false, allowPick: true, ...overrides })
 	const user = vue.reactive({ isLogin: true, login: { token: 'fixture' } })

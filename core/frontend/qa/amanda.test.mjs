@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { nextTick, reactive } from 'vue'
 import * as vue from 'vue'
+import * as sheet from '../src/views/market/task/sheet-recipients.ts'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 
 const health = await moduleAt('overview/mail-health.ts', {})
@@ -80,6 +82,7 @@ async function mount({
 			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
+			'./ComposeDraft.vue': {},
 		},
 		{
 			window: { setTimeout, clearTimeout },
@@ -313,51 +316,127 @@ test('stop, leaving the form or changing review prevents subsequent requests whi
 	}
 })
 
+test('marketing sidebar goes directly to compose and preserves history, old tasks and template routes', async () => {
+	const routes = (
+		await moduleAt('../router/modules/market.ts', { '@/router/constant': { Layout: {} } })
+	).default
+	const stub = ({ children, ...record }) => ({
+		...record,
+		component: {},
+		children: children?.map(stub),
+	})
+	const router = createRouter({ history: createMemoryHistory(), routes: [stub(routes)] })
+	await router.push({ name: routes.children[0].name })
+	assert.equal(router.currentRoute.value.fullPath, '/market')
+	for (const [url, name] of [
+		['/market/task', 'MarketTask'],
+		['/market', 'Market'],
+		['/market?mode=amanda', 'Market'],
+		['/market/task/edit?mode=ab', 'MarketTaskEdit'],
+		['/market/task/edit?task_id=5&type=edit', 'MarketTaskEdit'],
+		['/market/task/edit?task_id=5', 'MarketTaskEdit'],
+		['/market/task/analytics/5', 'MarketTaskAnalytics'],
+		['/market/template', 'MarketTemplate'],
+	]) {
+		await router.push(url)
+		assert.equal(router.currentRoute.value.name, name)
+		assert.equal(router.currentRoute.value.fullPath, url)
+	}
+})
+
+async function composeFixture(mode, online = false) {
+	const user = reactive({ login: { token: 'fixture' }, isLogin: true })
+	let mounted
+	let loads = 0
+	const page = await componentAt(
+		'market/task/components/HttpsCompose.vue',
+		{},
+		{
+			vue: {
+				...vue,
+				onMounted(fn) {
+					mounted = fn
+				},
+			},
+			'vue-router': {
+				useRoute: () => ({ name: 'Market', query: mode ? { mode } : {} }),
+				useRouter: () => ({}),
+			},
+			'@/api/modules/mail-provider': {
+				getMailProviderSettings() {
+					loads++
+					if (online) return {}
+					throw new Error('offline')
+				},
+			},
+			'@/api/modules/ab-mail-experiment': { getABMailStatus: async () => ({ enabled: true }) },
+			'@/api/modules/market/task': {},
+			'@/api/modules/market/template': { getTemplateAll: async () => [] },
+			'@/store': { useGlobalStore: () => ({}), useUserStore: () => user },
+			'../compose-defaults': { selectSender: () => null },
+			'../sheet-recipients': sheet,
+			'@/views/mail-groups/QuickGroups.vue': {},
+			'@/views/mail-groups/GroupManager.vue': {},
+			'./BulkComposer.vue': {},
+			'./ComposeDraft.vue': {},
+			'./BatchTestCompose.vue': {},
+			'./ABMailExperiment.vue': {},
+		}
+	)
+	mounted()
+	await new Promise(resolve => setImmediate(resolve))
+	return { page, user, loads: () => loads }
+}
+
+test('single test is the default, and selecting from a group requires an explicit recipient change', async () => {
+	const { page, user } = await composeFixture(undefined, true)
+	assert.equal(page.mode.value, 'single')
+	assert.equal(page.recipient.value, '')
+	page.pickTestRecipient([recipients[0]])
+	assert.equal(page.recipient.value, '')
+	assert.equal(page.pendingRecipient.value, recipients[0])
+	page.fillRecipient()
+	assert.equal(page.recipient.value, recipients[0])
+	assert.equal(page.prepared.value, null)
+	page.pickTestRecipient(recipients)
+	assert.match(page.pickError.value, /Amanda/)
+	page.fillRecipient()
+	assert.equal(page.recipient.value, recipients[0])
+	page.pickTestRecipient([recipients[1]])
+	assert.equal(page.recipient.value, recipients[0])
+	page.clearPick()
+	page.fillRecipient()
+	assert.equal(page.recipient.value, recipients[0])
+	page.pickTestRecipient([recipients[1]])
+	page.recipient.value = 'manual@example.invalid'
+	page.fillRecipient()
+	assert.equal(page.recipient.value, 'manual@example.invalid')
+	page.pickTestRecipient([recipients[1]])
+	user.login.token = 'other'
+	assert.equal(page.pendingRecipient.value, '')
+	page.pickTestRecipient([recipients[1]])
+	page.mode.value = 'amanda'
+	assert.equal(page.pendingRecipient.value, '')
+	assert.equal(page.groupsDisabled.value, true)
+	assert.equal((await composeFixture('ab', true)).page.mode.value, 'ab')
+})
+
 test('both bulk links open Amanda without fetching marketing settings, even when Resend is down', async () => {
 	for (const mode of ['bulk', 'amanda']) {
-		let mounted
-		let loads = 0
-		const page = await componentAt(
-			'market/task/components/HttpsCompose.vue',
-			{},
-			{
-				vue: {
-					...vue,
-					onMounted(fn) {
-						mounted = fn
-					},
-				},
-				'vue-router': { useRoute: () => ({ query: { mode } }), useRouter: () => ({}) },
-				'@/api/modules/mail-provider': {
-					getMailProviderSettings() {
-						loads++
-						throw new Error('offline')
-					},
-				},
-				'@/api/modules/ab-mail-experiment': {},
-				'@/api/modules/market/task': {},
-				'@/api/modules/market/template': {},
-				'@/store': { useGlobalStore: () => ({}) },
-				'../compose-defaults': {},
-				'./BulkComposer.vue': {},
-				'./BatchTestCompose.vue': {},
-				'./ABMailExperiment.vue': {},
-			}
-		)
-		mounted()
+		const { page, loads } = await composeFixture(mode)
 		assert.equal(page.mode.value, 'amanda')
-		assert.equal(loads, 0)
+		assert.equal(loads(), 0)
 		page.amandaBusy.value = true
 		assert.equal(page.canLeave(), false)
 		page.amandaBusy.value = false
 		assert.equal(page.canLeave(), true)
 		page.mode.value = 'bulk'
 		await nextTick()
-		assert.equal(loads, 1)
+		assert.equal(loads(), 1)
 		assert.ok(page.loadError.value)
 		page.mode.value = 'amanda'
 		await nextTick()
-		assert.equal(loads, 1)
+		assert.equal(loads(), 1)
 		assert.equal(page.mode.value, 'amanda')
 	}
 })

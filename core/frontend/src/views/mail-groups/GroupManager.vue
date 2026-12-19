@@ -370,7 +370,12 @@ function openFor(address: string) {
 	single.value = address
 	return open()
 }
-defineExpose({ open, openFor })
+function openGroup(id: number) {
+	if (visible.value || locked.value || !Number.isSafeInteger(id) || id <= 0) return
+	visible.value = true
+	return request({ action: 'members', group_id: id })
+}
+defineExpose({ open, openFor, openGroup })
 function refresh() {
 	if (!pending.value) return request({ action: 'list' })
 }

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
+import { createHash } from 'node:crypto'
+import * as sendHistory from '../src/views/market/task/send-history.ts'
 import { componentAt } from './local-ai-fixtures.mjs'
 import * as groups from '../src/views/mail-groups/groups.ts'
 import * as sheet from '../src/views/market/task/sheet-recipients.ts'
@@ -12,6 +14,7 @@ const composer = (props = {}) =>
 		'../amanda-sheet': amandaSheet,
 		'../sheet-recipients': sheet,
 		'@/views/mail-groups/GroupManager.vue': {},
+		'@/views/mail-groups/QuickGroups.vue': {},
 		'@/views/mail-groups/groups': groups,
 		'@/views/outreach/sourcing/BulkMailCampaign.vue': {},
 		'@/views/outreach/sourcing/BulkMailPreview.vue': {},
@@ -34,6 +37,42 @@ const saved = (items, id) => ({
 	recipient_count: items.length,
 	status: 'pending_review',
 	snapshot: { batch_id: 0, rows: items },
+})
+
+test('Amanda quick groups respect inactive tabs and refresh the shortcuts without changing the selected sheet', async () => {
+	const props = reactive({ amanda: true, inactive: false })
+	const page = await composer(props)
+	let refreshes = 0
+	page.quickGroups.value = {
+		refresh() {
+			refreshes++
+		},
+	}
+	page.sheetChanged(addresses(rows))
+	page.review.value = saved(rows, 1)
+	page.groupsChanged(0)
+	assert.equal(refreshes, 1)
+	assert.equal(page.reviewInput.value, addresses(rows))
+	assert.equal(page.readyReview.value.id, 1)
+	for (const flag of [
+		page.sheetBusy,
+		page.previewBusy,
+		page.campaignBusy,
+		page.campaignLocked,
+		page.queuedSheet,
+	]) {
+		flag.value = true
+		assert.equal(page.groupsDisabled.value, true)
+		page.pickGroup(['customer@example.invalid'], 13)
+		assert.equal(page.source.value, 'sheet')
+		flag.value = false
+	}
+	props.inactive = true
+	assert.equal(page.groupsDisabled.value, true)
+	page.pickGroup(['customer@example.invalid'], 13)
+	assert.equal(page.source.value, 'sheet')
+	props.inactive = false
+	assert.equal(page.groupsDisabled.value, false)
 })
 
 test('group picks are local, use the checked sheet pipeline and invalidate earlier reviews on changes', async () => {
@@ -202,15 +241,45 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 	for (const isAmanda of [true, false]) {
 		const props = reactive({ disabled: false, amanda: isAmanda })
 		const changes = []
+		const calls = []
+		const checked = Promise.withResolvers()
+		const user = reactive({ isLogin: true, login: { token: 'synthetic' } })
 		const page = await componentAt(
 			'market/task/components/SheetRecipients.vue',
 			props,
 			{
 				'../sheet-recipients': sheet,
 				'../amanda': amanda,
+				'@/store': { useUserStore: () => user },
+				'../send-history': {
+					async matchHistory(...args) {
+						try {
+							return await sendHistory.matchHistory(...args)
+						} finally {
+							checked.resolve()
+						}
+					},
+				},
+				'@/views/overview/mail-health': {
+					async requestHealth(action, payload) {
+						calls.push([action, JSON.parse(JSON.stringify(payload))])
+						const salt = 'a'.repeat(32)
+						const key = n =>
+							createHash('sha256')
+								.update(salt + ':' + reviewRows[n].email)
+								.digest('hex')
+						return {
+							salt,
+							rows: [
+								{ key: key(0), sent_at: 1700000000, pending: false },
+								{ key: key(1), sent_at: 0, pending: true },
+							],
+						}
+					},
+				},
 				'@/views/outreach/sourcing/parser-client': {},
 			},
-			{},
+			{ AbortController, window: { setTimeout, clearTimeout } },
 			{
 				expose() {},
 				emit(name, payload) {
@@ -224,6 +293,16 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 			columns: ['email'],
 			rows: [input[0], ['invalid'], ...input],
 			formulaCells: [],
+		}
+		await nextTick()
+		assert.deepEqual(calls, isAmanda ? [['amanda_send_index', {}]] : [])
+		if (isAmanda) {
+			await checked.promise
+			await new Promise(resolve => setImmediate(resolve))
+			assert.equal(page.historyState.value, 'ready')
+			assert.equal(page.sentCount.value, 1)
+			assert.equal(page.pendingCount.value, 1)
+			assert.equal(page.unmatched.value.length, 698)
 		}
 		for (const invalid of ['701', '1001', '0', '-1', '1.5']) {
 			page.pickCount.value = invalid
@@ -248,6 +327,9 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 			changes.at(-1),
 			addresses(reviewRows.filter(r => r.delivery_address.includes('Account10')))
 		)
+		user.isLogin = false
+		assert.equal(page.sheet.value, undefined)
+		assert.equal(page.selected.value.size, 0)
 	}
 })
 

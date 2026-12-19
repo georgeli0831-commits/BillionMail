@@ -25,6 +25,43 @@ export type GroupRequest =
 	| { action: 'members'; group_id: number }
 	| GroupChange
 export const maxMembers = 1000
+export const maxPins = 8
+
+export interface QuickGroupData {
+	groups: GroupInfo[]
+	pin_ids: number[]
+	pin_version: number
+}
+
+export function readShortcuts(
+	value: unknown,
+	saved?: { pin_ids: number[]; pin_version: number }
+): QuickGroupData {
+	const { groups, group_id } = readGroups(value)
+	if (
+		!record(value) ||
+		group_id !== 0 ||
+		!positive(value.pin_version) ||
+		!Array.isArray(value.pin_ids)
+	)
+		throw new Error('Invalid shortcut data')
+	const ids = value.pin_ids
+	const own = new Set(groups.map(g => g.id))
+	if (
+		ids.length > maxPins ||
+		new Set(ids).size !== ids.length ||
+		ids.some(id => !positive(id) || !own.has(id))
+	)
+		throw new Error('Invalid shortcut references')
+	if (
+		saved &&
+		(value.pin_version !== saved.pin_version + 1 ||
+			ids.length !== saved.pin_ids.length ||
+			ids.some((id, i) => id !== saved.pin_ids[i]))
+	)
+		throw new Error('Shortcut update not confirmed')
+	return { groups, pin_ids: [...ids], pin_version: value.pin_version }
+}
 
 export function validName(value: unknown): value is string {
 	return (

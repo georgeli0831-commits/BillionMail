@@ -1,10 +1,21 @@
 <template>
 	<div>
+		<div class="mb-16px">
+			<p>下表展示营销任务历史。Amanda 直发和单发测试不计入任务列表。</p>
+			<n-flex align="center" class="mt-8px">
+				<router-link to="/market?mode=amanda">Amanda 回执</router-link>
+				<span class="text-secondary">在「已提交名单」中打开名单，再点「刷新额度和回执」。</span>
+			</n-flex>
+			<n-flex align="center" class="mt-8px">
+				<router-link to="/overview">最近回执</router-link>
+				<span class="text-secondary"
+					>管理员可在「回执与反馈」中查看最近 20 条企业邮箱及营销活动回执。</span
+				>
+			</n-flex>
+		</div>
 		<bt-table-layout>
 			<template #toolsLeft>
-				<n-button type="primary" @click="handleAdd">
-					{{ t('market.task.actions.add') }}
-				</n-button>
+				<n-button type="primary" @click="handleAdd"> 写邮件 </n-button>
 			</template>
 			<template #toolsRight>
 				<bt-search
@@ -280,9 +291,9 @@ const columns = computed<DataTableColumns<Task>>(() => {
 
 const router = useRouter()
 
-// 添加任务
+// 返回 Amanda 写邮件
 const handleAdd = () => {
-	router.push('/market/task/edit')
+	router.push('/market')
 }
 
 // 前往分析

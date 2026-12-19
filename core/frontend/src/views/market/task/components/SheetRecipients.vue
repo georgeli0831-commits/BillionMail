@@ -12,12 +12,22 @@
 			<n-button :disabled="locked" :loading="loading" @click="input?.click()">
 				{{ file ? '更换表格' : '选择表格' }}
 			</n-button>
+			<n-button
+				class="download-template"
+				type="primary"
+				secondary
+				:disabled="locked"
+				:loading="downloading"
+				@click="template"
+				>下载模板</n-button
+			>
 			<span v-if="file" class="sheet-file">{{ file.name }}</span>
 			<n-button v-if="file" text :disabled="locked" @click="removeFile">移除表格</n-button>
 			<span v-else class="text-secondary">CSV、XLS、XLSX · 5 MiB 以内 · 最多 1000 行数据</span>
 		</n-flex>
+		<p v-if="downloadError" role="alert">模板下载失败，请重试。</p>
 		<p class="text-secondary">
-			表格只在浏览器中读取。点击下方“{{
+			模板每行填写一个邮箱，联系人和公司为选填。表格只在浏览器中读取。点击下方“{{
 				amanda ? '核对并保存所选名单' : '群发预检'
 			}}”后，才会把勾选的邮箱提交到自有后台。不会上传原表和公司名，也不会发信。
 		</p>
@@ -78,6 +88,25 @@
 					>本次已排队 {{ report.counts.processed }}</n-tag
 				>
 			</n-flex>
+			<div v-if="amanda" class="history-check" role="status">
+				<strong>发送记录核对</strong>
+				<template v-if="historyState === 'ready'">
+					<span>已发过 {{ sentCount }}</span>
+					<span>结果待核实 {{ pendingCount }}</span>
+					<span>未查到 {{ unmatched.length }}</span>
+				</template>
+				<span v-else-if="historyState === 'checking'">正在核对…</span>
+				<span v-else-if="historyState === 'error'">核对失败，不能判断是否发过。</span>
+				<span v-else>没有可核对的邮箱</span>
+				<n-button
+					v-if="allValid.length"
+					size="small"
+					:disabled="locked || historyState === 'checking'"
+					@click="checkHistory"
+					>重新核对</n-button
+				>
+				<small>按后台回执匹配，已发过指邮件服务已受理。未查到不代表从未联系。</small>
+			</div>
 			<div class="sheet-filters">
 				<n-select
 					aria-label="筛选收件人"
@@ -88,7 +117,7 @@
 				<n-input
 					v-model:value="search"
 					aria-label="搜索邮箱或公司"
-					placeholder="搜索邮箱或公司"
+					placeholder="搜索邮箱、联系人或公司"
 					clearable
 					:disabled="locked"
 					:maxlength="320"
@@ -97,6 +126,17 @@
 			<n-flex align="center">
 				<strong aria-live="polite">已选 {{ selected.size }} / {{ selectionLimit }}</strong>
 				<template v-if="amanda">
+					<n-button :disabled="locked || !allValid.length" @click="update(processedKeys(allValid))"
+						>全选本次导入（{{ allValid.length }}）</n-button
+					>
+					<n-button
+						v-if="historyState === 'ready'"
+						type="primary"
+						secondary
+						:disabled="locked || historyState !== 'ready' || !unmatched.length"
+						@click="update(processedKeys(unmatched))"
+						>只选未查到记录（{{ unmatched.length }}）</n-button
+					>
 					<n-input
 						v-model:value="pickCount"
 						placeholder="输入数量"
@@ -120,7 +160,7 @@
 				<n-button :disabled="locked || !selected.size" @click="clearSelection">清空选择</n-button>
 			</n-flex>
 			<p v-if="amanda" class="text-secondary">
-				当前可选 {{ first.length }} 个，按筛选后的表格顺序选择，翻页保留勾选。
+				全选本次导入包括本表所有有效去重邮箱，忽略筛选并替换勾选。可逐个取消，翻页保留勾选。发送前仍会复查。
 				<template v-if="selected.size">可手动增减，重新按数量选择前请清空。</template>
 				<template v-else-if="pickCount && !validCount">请输入不超过当前可选数量的正整数。</template>
 			</p>
@@ -143,11 +183,18 @@
 						"
 						@update:checked="toggle(row, $event)">
 						<span class="sheet-address" dir="auto">{{ row.address || '—' }}</span>
+						<span v-if="row.contact" class="sheet-company">{{ row.contact }}</span>
 						<span v-if="row.company" class="sheet-company text-secondary" dir="auto">{{
 							row.company
 						}}</span>
 					</n-checkbox>
 					<span class="text-secondary sheet-status">
+						<strong
+							v-if="amanda && canSelect(row)"
+							class="row-history"
+							:class="{ prior: matches.has(row.key) }"
+							>{{ historyLabel(row.key) }}</strong
+						>
 						第 {{ row.line }} 行<template v-if="row.status !== 'available'">
 							· {{ row.reason || ROW_LABELS[row.status] }}</template
 						>
@@ -169,6 +216,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useUserStore } from '@/store'
+import { requestHealth } from '@/views/overview/mail-health'
+import { matchHistory, type HistoryEntry } from '../send-history'
 import { parseLocalFile } from '@/views/outreach/sourcing/parser-client'
 import type { ParsedSheet } from '@/views/outreach/sourcing/parser-core'
 import { parseBatchCount } from '../amanda'
@@ -206,7 +256,7 @@ const sheetIndex = ref<number | null>(null)
 const sheet = shallowRef<ParsedSheet>()
 const columns = ref<ColumnChoice>({ header: true, email: null, company: null })
 const search = ref('')
-const filter = ref<RecipientFilter>('available')
+const filter = ref<RecipientFilter | 'sent' | 'unknown' | 'unmatched'>('available')
 const page = ref(1)
 const selected = shallowRef(new Set<string>())
 const processed = computed(() => processedKeys(props.processed))
@@ -228,14 +278,29 @@ const companyOptions = computed(() =>
 	columnOptions.value.filter(option => option.value !== columns.value.email)
 )
 const filters = computed(() => [
+	...(props.amanda && historyState.value === 'ready'
+		? [
+				{ label: '已发过', value: 'sent' },
+				{ label: '结果待核实', value: 'unknown' },
+				{ label: '未查到发送记录', value: 'unmatched' },
+			]
+		: []),
 	{ label: '未提交审核', value: 'unreviewed' },
 	{ label: '全部记录', value: 'all' },
 	{ label: '已选择', value: 'selected' },
 	...Object.entries(ROW_LABELS).map(([value, label]) => ({ value, label })),
 ])
-const filtered = computed(() =>
-	filterRecipients(report.value?.rows ?? [], filter.value, search.value, selected.value)
-)
+const filtered = computed(() => {
+	const kind = filter.value
+	const rows = report.value?.rows ?? []
+	if (kind !== 'sent' && kind !== 'unknown' && kind !== 'unmatched')
+		return filterRecipients(rows, kind, search.value, selected.value)
+	if (historyState.value !== 'ready') return []
+	return filterRecipients(rows, 'available', search.value, selected.value).filter(row => {
+		const item = matches.value.get(row.key)
+		return kind === 'sent' ? !!item?.sent_at : kind === 'unknown' ? !!item && !item.sent_at : !item
+	})
+})
 const selectionLimit = computed(() => (props.amanda ? AMANDA_SHEET_LIMIT : RECIPIENT_LIMIT))
 const first = computed(() => selectedAddresses(filtered.value, undefined, selectionLimit.value))
 const pickCount = ref('')
@@ -244,6 +309,106 @@ const pageRows = computed(() =>
 	filtered.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
 )
 let version = 0
+const user = useUserStore()
+const downloading = ref(false)
+const downloadError = ref(false)
+async function template() {
+	if (downloading.value || locked.value) return
+	downloading.value = true
+	downloadError.value = false
+	try {
+		const { default: XLSX } = await import('xlsx/dist/xlsx.full.min.js')
+		const wb = XLSX.utils.book_new()
+		const ws = XLSX.utils.aoa_to_sheet([['邮箱', '联系人', '公司', '来源', '备注']])
+		ws['!cols'] = [{ wch: 38 }, { wch: 22 }, { wch: 32 }, { wch: 20 }, { wch: 40 }]
+		ws['!autofilter'] = { ref: 'A1:E1' }
+		XLSX.utils.book_append_sheet(wb, ws, '收件人')
+		const file = new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], {
+			type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		})
+		const url = URL.createObjectURL(file)
+		const a = document.createElement('a')
+		a.href = url
+		a.download = 'OK-Whip-收件人导入模板.xlsx'
+		document.body.appendChild(a)
+		a.click()
+		a.remove()
+		window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+	} catch {
+		downloadError.value = true
+	} finally {
+		downloading.value = false
+	}
+}
+const historyState = ref<'empty' | 'checking' | 'ready' | 'error'>('empty')
+const matches = shallowRef(new Map<string, HistoryEntry>())
+const allValid = computed(() =>
+	selectedAddresses(report.value?.rows ?? [], undefined, selectionLimit.value)
+)
+const sentCount = computed(
+	() => Array.from(matches.value.values()).filter(r => r.sent_at > 0).length
+)
+const pendingCount = computed(() => matches.value.size - sentCount.value)
+const unmatched = computed(() =>
+	allValid.value.filter(email => !matches.value.has(email.toLowerCase()))
+)
+const historyLabel = (key: string) => {
+	if (historyState.value === 'checking') return '核对中'
+	if (historyState.value !== 'ready') return '未核实'
+	const row = matches.value.get(key)
+	if (!row) return '未查到发送记录'
+	if (!row.sent_at) return '结果待核实'
+	return (
+		'已发过 · ' +
+		new Date(row.sent_at * 1000).toLocaleDateString('zh-CN') +
+		(row.pending ? ' · 另有待核实' : '')
+	)
+}
+let checking: AbortController | undefined
+async function checkHistory() {
+	checking?.abort()
+	checking = undefined
+	matches.value = new Map()
+	historyState.value = 'empty'
+	if (!props.amanda || !allValid.value.length) return
+	const task = new AbortController()
+	checking = task
+	const keys = allValid.value.map(a => a.toLowerCase())
+	const timeout = window.setTimeout(() => task.abort(), 20000)
+	historyState.value = 'checking'
+	try {
+		const result = await requestHealth('amanda_send_index', {}, user.login.token, task.signal)
+		const hits = await matchHistory(result, keys, task.signal)
+		if (checking !== task) return
+		matches.value = hits
+		historyState.value = 'ready'
+	} catch {
+		if (checking === task) {
+			historyState.value = 'error'
+			if (['sent', 'unknown', 'unmatched'].includes(filter.value)) filter.value = 'available'
+		}
+	} finally {
+		window.clearTimeout(timeout)
+		if (checking === task) checking = undefined
+	}
+}
+watch(
+	[sheet, () => columns.value.email, () => columns.value.header, () => props.amanda],
+	checkHistory
+)
+watch(
+	() => [user.login.token, user.isLogin],
+	() => {
+		version++
+		checking?.abort()
+		checking = undefined
+		setBusy(false)
+		file.value = sheet.value = undefined
+		names.value = []
+		resetSelection()
+	},
+	{ flush: 'sync' }
+)
 
 watch([filter, search], () => {
 	page.value = 1
@@ -266,6 +431,8 @@ watch(
 	}
 )
 onBeforeUnmount(() => {
+	checking?.abort()
+	checking = undefined
 	version++
 	setBusy(false)
 })
@@ -402,6 +569,27 @@ function clearSelection() {
 	grid-template-columns: minmax(0, 1fr);
 	gap: 12px;
 	margin-top: 12px;
+}
+.history-check {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	background: var(--color-bg-2);
+	padding: 10px 12px;
+	border-radius: 6px;
+}
+.history-check small {
+	width: 100%;
+	color: var(--color-text-2);
+}
+.row-history {
+	display: block;
+	font-weight: 500;
+}
+.row-history.prior {
+	color: #b65c05;
+	font-weight: 600;
 }
 .sheet-file {
 	overflow-wrap: anywhere;

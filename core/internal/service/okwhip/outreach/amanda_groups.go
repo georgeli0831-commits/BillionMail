@@ -26,6 +26,8 @@ type AmandaGroupInput struct {
 	Recipients []string `json:"recipients"`
 	Version    int64    `json:"version"`
 	Confirmed  bool     `json:"confirmed"`
+	PinIDs     []int64  `json:"pin_ids"`
+	PinVersion *int64   `json:"pin_version,omitempty"`
 }
 
 type AmandaGroup struct {
@@ -39,6 +41,8 @@ type AmandaGroupData struct {
 	Groups     []AmandaGroup `json:"groups"`
 	GroupID    int64         `json:"group_id"`
 	Recipients []string      `json:"recipients"`
+	PinIDs     []int64       `json:"pin_ids"`
+	PinVersion int64         `json:"pin_version"`
 }
 
 func groupControl(s string) bool {
@@ -81,13 +85,30 @@ func groupMembers(addresses []string) ([]string, error) {
 }
 
 func (in *AmandaGroupInput) validate() error {
+	if in.Action == "set_pins" {
+		if !in.Confirmed || in.GroupID != 0 || in.Name != "" || in.Recipients != nil || in.Version != 0 ||
+			in.PinVersion == nil || *in.PinVersion <= 0 || in.PinIDs == nil || len(in.PinIDs) > 8 {
+			return ErrGroupInput
+		}
+		seen := make(map[int64]bool, len(in.PinIDs))
+		for _, id := range in.PinIDs {
+			if id <= 0 || seen[id] {
+				return ErrGroupInput
+			}
+			seen[id] = true
+		}
+		return nil
+	}
+	if in.PinIDs != nil || in.PinVersion != nil {
+		return ErrGroupInput
+	}
 	switch in.Action {
-	case "list", "members", "create", "rename", "delete", "add", "remove":
+	case "list", "members", "create", "rename", "delete", "add", "remove", "shortcuts":
 	default:
 		return ErrGroupInput
 	}
-	read := in.Action == "list" || in.Action == "members"
-	target := in.Action != "list" && in.Action != "create"
+	read := in.Action == "list" || in.Action == "members" || in.Action == "shortcuts"
+	target := in.Action != "list" && in.Action != "create" && in.Action != "shortcuts"
 	if read == in.Confirmed || target && in.GroupID <= 0 || !target && in.GroupID != 0 {
 		return ErrGroupInput
 	}
@@ -128,7 +149,7 @@ func AmandaGroups(ctx context.Context, db gdb.DB, actor int64, in AmandaGroupInp
 	if err := in.validate(); err != nil {
 		return AmandaGroupData{}, err
 	}
-	out := AmandaGroupData{Groups: []AmandaGroup{}, Recipients: []string{}}
+	out := AmandaGroupData{Groups: []AmandaGroup{}, Recipients: []string{}, PinIDs: []int64{}}
 	err := liveAmanda().transaction(ctx, db, actor, AmandaLookup{}, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		if !a.status.CanSetLimit {
 			return ErrPaused
@@ -138,6 +159,9 @@ func AmandaGroups(ctx context.Context, db gdb.DB, actor int64, in AmandaGroupInp
 			return err
 		}
 		out.GroupID = id
+		if err := out.loadPins(ctx, tx, a.actor); err != nil {
+			return err
+		}
 		return out.load(ctx, tx, a.actor)
 	})
 	if err != nil {
@@ -153,6 +177,8 @@ func (in AmandaGroupInput) apply(ctx context.Context, tx gdb.TX, actor int64) (i
 	switch in.Action {
 	case "list", "members":
 		return in.GroupID, nil
+	case "shortcuts", "set_pins":
+		return 0, in.applyPins(tx, actor)
 	case "create":
 		row, err := tx.GetOne("INSERT INTO okwhip_amanda_groups(actor,name) VALUES(?,?) ON CONFLICT DO NOTHING RETURNING id", actor, in.Name)
 		if err != nil {
@@ -163,6 +189,12 @@ func (in AmandaGroupInput) apply(ctx context.Context, tx gdb.TX, actor int64) (i
 		}
 		return row["id"].Int64(), nil
 	case "delete":
+		// The foreign key removes this slot with its group. A stale delete
+		// rolls back the version change as well.
+		if _, err := tx.Exec(`UPDATE okwhip_amanda_pin_sets h SET version=h.version+1
+ FROM okwhip_amanda_group_pins p WHERE h.actor=? AND p.actor=h.actor AND p.group_id=?`, actor, in.GroupID); err != nil {
+			return 0, err
+		}
 		row, err := tx.GetOne("DELETE FROM okwhip_amanda_groups WHERE id=? AND actor=? AND version=? RETURNING id", in.GroupID, actor, in.Version)
 		if err != nil {
 			return 0, err

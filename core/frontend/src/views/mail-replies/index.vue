@@ -15,7 +15,7 @@
 					ref="groupManager"
 					:recipients="groupRecipients"
 					:disabled="locked && stage !== 'updatingGroups'"
-					@changed="refreshGroups()" />
+					@changed="groupsChanged" />
 				<n-button :loading="stage === 'loading'" :disabled="locked" @click="load(false)"
 					>刷新记录</n-button
 				>
@@ -42,6 +42,15 @@
 			优先显示未读会话，最多 100 个。点击「立即同步」可检查最近 50 封来信，仅保留与 Amanda
 			已发邮件编号匹配的客户回复。
 		</p>
+		<QuickGroups
+			ref="quickGroups"
+			:disabled="locked"
+			:active-id="groupId"
+			:selected-count="groupRecipients.length"
+			@loaded="groups = $event"
+			@choose="chooseQuickGroup"
+			@edit="id => groupManager?.openGroup(id)"
+			@manage="groupManager?.open()" />
 		<p v-if="refreshProblem" role="alert" class="warning">{{ refreshProblem }}</p>
 		<p v-if="notice" role="status" class="notice">{{ notice }}</p>
 		<p v-if="groupProblem" role="alert">{{ groupProblem }}</p>
@@ -263,6 +272,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { onBeforeRouteLeave } from 'vue-router'
 import { useGlobalStore, useUserStore } from '@/store'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
+import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
 import { readGroups, type GroupInfo } from '@/views/mail-groups/groups'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import { displayName, dispositions, mailbox, matchesReceipt } from '../market/task/amanda'
@@ -319,6 +329,16 @@ const active = computed(() => filtered.value.find(t => t.id === selectedId.value
 // Opening a conversation marks it read. Grouping works only on explicit
 // email selections and must never depend on the currently displayed thread.
 const groupManager = ref<InstanceType<typeof GroupManager>>()
+const quickGroups = ref<InstanceType<typeof QuickGroups>>()
+function groupsChanged() {
+	void quickGroups.value?.refresh()
+	void refreshGroups()
+}
+function chooseQuickGroup(id: number) {
+	if (locked.value) return
+	if (id && groupRecipients.value.length) return groupManager.value?.openGroup(id)
+	return refreshGroups(id)
+}
 const checkedCustomers = ref(new Set<string>())
 const visibleCustomers = computed(() => {
 	const byEmail = new Map<string, string>()
@@ -616,6 +636,7 @@ async function load(sync: boolean, afterSend = false) {
 		if (version !== revision) return
 		await readFilter(version, true)
 		if (version !== revision) return
+		if (list.value) void quickGroups.value?.refresh()
 		acceptThreads(next)
 		if (atStart && lastRevision !== atStart) needsRefresh.value = true
 		if (sync || afterSend) void refreshInbox()

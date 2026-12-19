@@ -15,6 +15,14 @@ func SchemaStatements() []string {
  name TEXT NOT NULL CHECK(char_length(name) BETWEEN 1 AND 60),
  version BIGINT NOT NULL DEFAULT 1 CHECK(version>0))`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS okwhip_amanda_group_name ON okwhip_amanda_groups(actor,lower(name))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS okwhip_amanda_group_owner ON okwhip_amanda_groups(actor,id)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_pin_sets (
+ actor BIGINT PRIMARY KEY CHECK(actor>0), version BIGINT NOT NULL CHECK(version>0))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_group_pins (
+ actor BIGINT NOT NULL REFERENCES okwhip_amanda_pin_sets(actor) ON DELETE CASCADE,
+ slot SMALLINT NOT NULL CHECK(slot BETWEEN 1 AND 8), group_id BIGINT NOT NULL,
+ PRIMARY KEY(actor,slot), UNIQUE(actor,group_id),
+ FOREIGN KEY(actor,group_id) REFERENCES okwhip_amanda_groups(actor,id) ON DELETE CASCADE)`,
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_group_members (
  group_id BIGINT NOT NULL REFERENCES okwhip_amanda_groups(id) ON DELETE CASCADE,
  email_key TEXT NOT NULL CHECK(octet_length(email_key) BETWEEN 1 AND 320),
@@ -56,6 +64,10 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_mail_resumes (
  line TEXT NOT NULL, mailbox TEXT NOT NULL, reason TEXT NOT NULL, actor BIGINT NOT NULL, stamp BIGINT NOT NULL,
  feedback_id BIGINT NOT NULL, audit_id BIGINT NOT NULL, PRIMARY KEY(line,mailbox,reason))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_compose_drafts (
+ actor BIGINT NOT NULL CHECK(actor>0), channel TEXT NOT NULL CHECK(channel IN ('single','amanda')),
+ version BIGINT NOT NULL CHECK(version>0), updated_at BIGINT NOT NULL CHECK(updated_at>0),
+ content TEXT NOT NULL, PRIMARY KEY(actor,channel))`,
 	}
 }
 

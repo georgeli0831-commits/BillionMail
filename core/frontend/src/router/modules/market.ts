@@ -3,7 +3,7 @@ import { Layout } from '@/router/constant'
 
 const route: RouteRecordRaw = {
 	path: '/market',
-	redirect: '/market/task',
+	redirect: { name: 'Market' },
 	name: 'MarketLayout',
 	component: Layout,
 	meta: {
@@ -14,14 +14,13 @@ const route: RouteRecordRaw = {
 	children: [
 		{
 			path: '/market',
-			redirect: '/market/task',
 			name: 'Market',
 			component: () => import('@/views/market/index.vue'),
 			children: [
 				{
 					path: 'task',
 					name: 'MarketTask',
-					meta: { title: 'Task', titleKey: 'layout.menu.task' },
+					meta: { title: '发送记录' },
 					component: () => import('@/views/market/task/index.vue'),
 				},
 				{

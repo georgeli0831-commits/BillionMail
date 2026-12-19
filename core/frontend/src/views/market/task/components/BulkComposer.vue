@@ -1,12 +1,20 @@
 <template>
 	<n-card size="small" :title="amanda ? '1 · 选择收件人' : '群发收件人'">
+		<QuickGroups
+			v-if="amanda && !inactive"
+			ref="quickGroups"
+			:disabled="groupsDisabled"
+			@choose="id => manager?.openGroup(id)"
+			@edit="id => manager?.openGroup(id)"
+			@manage="manager?.open()" />
 		<p v-if="amanda" class="text-secondary mb-12px">
 			你选择收件人并审核整批邮件。系统排除已退订、禁止联系、已发送或结果不明的邮箱。最后由你确认发送。
 		</p>
 		<n-flex v-if="amanda" class="mb-12px" align="center">
 			<group-manager
+				ref="manager"
 				:recipients="selectedContacts"
-				:disabled="locked || queuedSheet || !!inactive"
+				:disabled="groupsDisabled"
 				allow-pick
 				@pick="pickGroup"
 				@changed="groupsChanged" />
@@ -140,6 +148,7 @@ import { computed, ref, watch } from 'vue'
 import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk-mail-preview'
 import type { BatchCompany } from '@/types/customer-batches'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
+import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
 import { uniqueAddresses } from '@/views/mail-groups/groups'
 import { recipientAddress } from '../sheet-recipients'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
@@ -171,6 +180,8 @@ const sheetBusy = ref(false)
 const reviewed = ref<string[]>([])
 const processed = ref<string[]>([])
 const queuedSheet = ref(false)
+const manager = ref<InstanceType<typeof GroupManager>>()
+const quickGroups = ref<InstanceType<typeof QuickGroups>>()
 const selection = ref<CustomerSelection | null>(null)
 const addresses = ref('')
 const pickerOpen = ref(false)
@@ -183,6 +194,7 @@ const emptyCompanies: BatchCompany[] = []
 const locked = computed(
 	() => sheetBusy.value || previewBusy.value || campaignBusy.value || campaignLocked.value
 )
+const groupsDisabled = computed(() => locked.value || queuedSheet.value || !!props.inactive)
 const eligibleRecipients = computed(() =>
 	(review.value?.snapshot.rows ?? [])
 		.filter(row => (props.amanda ? canReviewAmanda(row) : row.status === 'eligible'))
@@ -237,6 +249,7 @@ function dropAddress(address: string) {
 }
 
 function groupsChanged(removedFrom: number) {
+	void quickGroups.value?.refresh()
 	// Never silently substitute rows from another source after a removal.
 	if (removedFrom && pickedGroup.value === removedFrom) clearGroup()
 }
