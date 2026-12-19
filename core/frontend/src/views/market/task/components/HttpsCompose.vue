@@ -1,13 +1,13 @@
 <template>
 	<n-card title="新建邮件">
-		<n-alert v-if="loadError" class="mb-16px" type="warning" role="alert">
+		<n-alert v-if="loadError && mode !== 'amanda'" class="mb-16px" type="warning" role="alert">
 			{{ loadError }}
 			<n-button text type="primary" :disabled="busy" @click="load">重试</n-button>
 		</n-alert>
-		<n-tabs
-			v-model:value="mode"
-			type="line"
-			:disabled="busy || bulkBusy || testBatchBusy || abBusy">
+		<n-tabs v-model:value="mode" type="line" :on-before-leave="canLeave">
+			<n-tab-pane name="amanda" tab="Amanda · 批量商务回复" display-directive="show:lazy">
+				<bulk-composer amanda :inactive="mode !== 'amanda'" @busy="amandaBusy = $event" />
+			</n-tab-pane>
 			<n-tab-pane name="single" tab="单发测试">
 				<n-grid cols="1 m:2" responsive="screen" :x-gap="24" :y-gap="16">
 					<n-gi>
@@ -118,7 +118,7 @@
 					:templates="templates"
 					@busy="testBatchBusy = $event" />
 			</n-tab-pane>
-			<n-tab-pane name="bulk" tab="群发营销" display-directive="show:lazy">
+			<n-tab-pane name="bulk" tab="Resend · 群发营销" display-directive="show:lazy">
 				<bulk-composer @busy="bulkBusy = $event" />
 			</n-tab-pane>
 			<n-tab-pane v-if="abEnabled" name="ab" tab="A/B 投递测试" display-directive="show:lazy">
@@ -151,7 +151,11 @@ const emit = defineEmits<{ legacy: [] }>()
 const router = useRouter()
 const route = useRoute()
 const globalStore = useGlobalStore()
-const mode = ref(route.query.mode === 'bulk' ? 'bulk' : 'single')
+const mode = ref(['bulk', 'amanda'].includes(String(route.query.mode)) ? 'amanda' : 'single')
+const amandaBusy = ref(false)
+function canLeave() {
+	return !(busy.value || bulkBusy.value || amandaBusy.value || testBatchBusy.value || abBusy.value)
+}
 const bulkBusy = ref(false)
 const testBatchBusy = ref(false)
 const abBusy = ref(false)
@@ -231,7 +235,7 @@ async function load() {
 	loadError.value = ''
 	try {
 		const settings = await getMailProviderSettings()
-		if (settings.delivery_enabled && !settings.enabled) {
+		if (mode.value === 'single' && settings.delivery_enabled && !settings.enabled) {
 			emit('legacy')
 			return
 		}
@@ -384,5 +388,13 @@ async function send() {
 	}
 }
 
-onMounted(load)
+// Open Amanda without a Resend settings, template or delivery dependency.
+let initialized = false
+function initializeOtherChannels() {
+	if (initialized || mode.value === 'amanda') return
+	initialized = true
+	void load()
+}
+onMounted(initializeOtherChannels)
+watch(mode, initializeOtherChannels, { flush: 'sync' })
 </script>

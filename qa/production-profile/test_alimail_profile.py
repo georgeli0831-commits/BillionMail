@@ -27,6 +27,17 @@ def cohort(size):
 
 
 ON = {ALI: "true", BROKER: "true", **PINS, AB: cohort(5)}
+AMANDA = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
+OWNER = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
+REVISION = "BILLIONMAIL_OKWHIP_AMANDA_REVISION"
+U1 = "BILLIONMAIL_OKWHIP_U1_ENABLED"
+PUBLIC_URL = "BILLIONMAIL_OKWHIP_PUBLIC_URL"
+AMANDA_ON = {
+    ALI: "true", BROKER: "true", **PINS, AMANDA: "true", OWNER: "2718", REVISION: "f" * 40,
+    U1: "true", "BILLIONMAIL_OKWHIP_U3_ENABLED": "true", profile.U2_ISSUANCE: "true", "CONSOLE_HOST": "console.okwhipwholesale.com",
+    profile.U2_ORIGIN: "https://console.okwhipwholesale.com", PUBLIC_URL: "https://console.okwhipwholesale.com",
+}
+MARKERS = (AMANDA.encode("ascii"), OWNER.encode("ascii"), b"mail_amanda_dispatch")
 
 
 class AliMailProfileTests(unittest.TestCase):
@@ -40,7 +51,8 @@ class AliMailProfileTests(unittest.TestCase):
         self.key, self.token = self.path / "outreach-key", self.path / "outreach-broker-token"
 
     def configure(self, extra):
-        self.env.write_text(self.baseline + "".join(f"{k}={v}\n" for k, v in extra.items()))
+        lines = [s for s in self.baseline.splitlines() if s.split("=")[0] not in extra]
+        self.env.write_text("\n".join(lines + [f"{k}={v}" for k, v in extra.items()]) + "\n")
         return profile.load(self.path, check_owner_files=False)[0]
 
     def provision(self):
@@ -111,15 +123,66 @@ class AliMailProfileTests(unittest.TestCase):
             with patch.dict(os.environ, {**ON, **override}, clear=True), self.assertRaises(ValueError):
                 core_entry.configure_alimail(*args)
 
+    def test_amanda_mode_requires_explicit_owner_reviewed_revision_and_u2(self):
+        self.assertEqual(self.configure({**ON, AMANDA: "false"})[AB], cohort(5))
+        for key in (OWNER, REVISION):
+            with self.assertRaises(ValueError):
+                self.configure({**ON, key: AMANDA_ON[key]})
+        values = self.configure(AMANDA_ON)
+        self.assertNotIn(AB, values)
+        self.assertEqual(self.configure({**AMANDA_ON, AB: ""})[AB], "")
+        for key in AMANDA_ON:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                self.configure({k: v for k, v in AMANDA_ON.items() if k != key})
+        bad = [
+            {AB: cohort(5)}, {AB: cohort(10)}, {AB: " "}, {SEND: "true"}, {ALI: "false"}, {BROKER: "false"},
+            {AMANDA: "false"}, {AMANDA: "1"}, {"BILLIONMAIL_OKWHIP_U3_ENABLED": "false"}, {U1: "false"}, {profile.U2_ISSUANCE: "false"},
+            {"BILLIONMAIL_OKWHIP_BM4_ENABLED": "false"}, {"BILLIONMAIL_MAIL_DELIVERY_ENABLED": "true"},
+            {PUBLIC_URL: "https://console.example.org"}, {profile.U2_ORIGIN: "http://console.okwhipwholesale.com"},
+            {"CONSOLE_HOST": "console.example.org", PUBLIC_URL: "https://console.example.org",
+             profile.U2_ORIGIN: "https://console.example.org"},
+            {REVISION: "f" * 39}, {REVISION: "0" * 40}, {REVISION: "latest"},
+            *({OWNER: value} for value in ("", "0", "01", "-1", "+7", "1.0", "7 ", "７", str(1 << 63))),
+        ]
+        for override in bad:
+            with self.subTest(override=override):
+                with self.assertRaises(ValueError):
+                    self.configure({**AMANDA_ON, **override})
+                with patch.dict(os.environ, {**values, **override}, clear=True), self.assertRaises(ValueError):
+                    core_entry.configure_alimail(self.path, None, None)
+
+    def test_core_rejects_pre_amanda_binary_even_with_matching_revision(self):
+        values = self.configure(AMANDA_ON)
+        self.provision()
+        binary = self.root / "billionmail"
+        args = (self.path, (self.path / "ai-broker-token").read_bytes(), (self.path / "ai-master-key").read_bytes())
+        with patch.object(core_entry, "CORE_BINARY", binary):
+            for missing in MARKERS:
+                binary.write_bytes(b"\0".join(marker for marker in MARKERS if marker != missing))
+                with self.subTest(missing=missing), patch.dict(os.environ, values, clear=True):
+                    with self.assertRaisesRegex(ValueError, "lacks Amanda"):
+                        core_entry.configure_alimail(*args)
+                    self.assertNotIn(KEY, os.environ)
+                    self.assertNotIn(TOKEN, os.environ)
+            binary.write_bytes(b"\0".join(MARKERS))
+            with patch.dict(os.environ, values, clear=True):
+                core_entry.configure_alimail(*args)
+                self.assertEqual(os.environ[AMANDA], "true")
+                self.assertEqual(os.environ[OWNER], AMANDA_ON[OWNER])
+                self.assertNotIn(SEND, os.environ)
+                self.assertFalse(set(PINS) & set(os.environ))
+                self.assertEqual(os.environ[KEY], self.key.read_text())
+                self.assertEqual(os.environ[TOKEN], str(self.token))
+
     @unittest.skipUnless(shutil.which("docker"), "needs Docker Compose CLI, no engine")
-    def test_render_both_modes_and_refuse_tampering(self):
+    def test_render_mail_modes_and_refuse_tampering(self):
         for name in ("tunnel-token", "origin-ca.pem"):
             (self.path / name).touch()
         socket_dir = self.root / "mcp"
         socket_dir.mkdir()
         with patch.object(profile, "MCP_SOCKET_DIR", str(socket_dir)):
-            for extra in ({}, ON):
-                if extra:
+            for extra in ({}, ON, AMANDA_ON):
+                if extra and not self.key.exists():
                     self.provision()
                 values = self.configure(extra)
                 env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), **validate.compose_env(values, self.path),
@@ -130,6 +193,24 @@ class AliMailProfileTests(unittest.TestCase):
                 config = json.loads(result.stdout)
                 validate.validate(config, values, self.path, lambda image: METADATA)
                 services = config["services"]
+                self.assertEqual(services["broker"]["environment"][AMANDA], extra.get(AMANDA, "false"))
+                for name, service in services.items():
+                    actual = service.get("environment", {})
+                    if name != "core":
+                        self.assertNotIn(OWNER, actual)
+                        self.assertNotIn(REVISION, actual)
+                    if name not in ("core", "broker"):
+                        self.assertNotIn(AMANDA, actual)
+                for key in (AMANDA, OWNER, REVISION):
+                    injected = copy.deepcopy(METADATA)
+                    injected["Config"]["Env"] = [key + "=" + AMANDA_ON[key]]
+                    with self.assertRaises(ValueError):
+                        validate.validate(config, values, self.path, lambda image: injected)
+                if extra == AMANDA_ON:
+                    stale = copy.deepcopy(METADATA)
+                    stale["Config"]["Labels"]["org.opencontainers.image.revision"] = "b" * 40
+                    with self.assertRaisesRegex(ValueError, "reviewed Amanda revision"):
+                        validate.validate(config, values, self.path, lambda image: stale)
                 for name in ("broker", "broker-guard"):
                     actual = services[name]["environment"]
                     self.assertEqual(actual[ALI], extra.get(ALI, "false"))
@@ -144,7 +225,9 @@ class AliMailProfileTests(unittest.TestCase):
                         self.assertNotIn(file.read_text(), result.stdout)
                         self.assertEqual({name for name, service in services.items()
                                           if any(m["source"] == str(file) for m in service.get("volumes", []))}, names)
+                flip = "false" if extra.get(AMANDA) == "true" else "true"
                 for name, override in (("core", {SEND: "true"}), ("broker", {TOKEN: "/override"}),
+                                       ("core", {AMANDA: flip}), ("broker", {AMANDA: flip}),
                                        ("broker-guard", {"ALIMAIL_IMAP_IPV4": "8.8.8.8"})):
                     bad = copy.deepcopy(config)
                     bad["services"][name]["environment"].update(override)

@@ -77,13 +77,18 @@ test('mail health uses authenticated same-origin POST without logging or followi
 		'resume',
 		'outreach_preview',
 		'outreach_dispatch',
+		'amanda_status',
+		'amanda_preview',
+		'amanda_dispatch',
 	]) {
 		await api.requestHealth(action, {}, 'synthetic', signal)
 		const { url, options } = calls.at(-1)
 		assert.equal(
 			url,
 			'/api/okwhip/v1/sourcing/batches/mail_' +
-				(action.startsWith('outreach_') ? action : 'health_' + action)
+				(action.startsWith('outreach_') || action.startsWith('amanda_')
+					? action
+					: 'health_' + action)
 		)
 		assert.equal(options.method, 'POST')
 		assert.equal(options.headers['X-Okwhip-Login'], '1')

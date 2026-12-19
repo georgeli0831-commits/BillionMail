@@ -30,9 +30,24 @@ func DialOutreachSMTP(ctx context.Context, network, address string) (net.Conn, e
 	return dialOutreach(ctx, network, address, (&net.Dialer{Timeout: 3 * time.Second}).DialContext)
 }
 
+// DialAmanda only opens the signed submission route, never the login probe.
+func DialAmanda(ctx context.Context, network, address string) (net.Conn, error) {
+	return dialAmanda(ctx, network, address, (&net.Dialer{Timeout: 3 * time.Second}).DialContext)
+}
+
+const amandaSwitch = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
+
+func dialAmanda(ctx context.Context, network, address string, dial mailDial) (net.Conn, error) {
+	if address != aliSMTP || os.Getenv(amandaSwitch) != "true" || os.Getenv(aliMailSwitch) != "true" ||
+		os.Getenv("BILLIONMAIL_OKWHIP_OUTREACH_ENABLED") == "true" || os.Getenv("OKWHIP_AB_TEST_RECIPIENTS") != "" {
+		return nil, ErrBroker
+	}
+	return aliSubmitRoute.open(ctx, network, dial)
+}
+
 // DialMailbox is for AliMail credential checks and read-only IMAP. The caller
 // must establish verified implicit TLS before authentication. The broker cannot
-// see application commands, so all submission code must use DialOutreachSMTP.
+// see application commands, so all submission code must use a dedicated submission route.
 func DialMailbox(ctx context.Context, network, address string) (net.Conn, error) {
 	return dialMailbox(ctx, network, address, (&net.Dialer{Timeout: 3 * time.Second}).DialContext)
 }
@@ -40,7 +55,7 @@ func DialMailbox(ctx context.Context, network, address string) (net.Conn, error)
 type mailDial func(context.Context, string, string) (net.Conn, error)
 
 func dialOutreach(ctx context.Context, network, address string, dial mailDial) (net.Conn, error) {
-	if os.Getenv("BILLIONMAIL_OKWHIP_OUTREACH_ENABLED") != "true" {
+	if os.Getenv("BILLIONMAIL_OKWHIP_OUTREACH_ENABLED") != "true" || os.Getenv(amandaSwitch) == "true" {
 		return nil, ErrBroker
 	}
 	switch address {

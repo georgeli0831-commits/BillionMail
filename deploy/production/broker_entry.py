@@ -26,15 +26,21 @@ def main():
     core_ips = set(os.environ.get("BILLIONMAIL_AI_BROKER_CORE_IPS", "").split(","))
     if len(core_ips) != 2 or any(not ipaddress.ip_address(ip).is_private for ip in core_ips):
         raise ValueError("exact private core addresses required")
+    alimail = (os.environ.get("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED") == "true" and
+               os.environ.get("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED") == "true")
+    amanda = os.environ.get("BILLIONMAIL_OKWHIP_AMANDA_ENABLED", "false")
+    if (amanda not in ("false", "true") or (amanda == "true" and not alimail) or
+            "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED" in os.environ):
+        raise ValueError("invalid production AliMail broker mode")
     with server.BrokerServer(("::", 8088), server.Handler) as api:
         api.daemon_threads = True
         api.token, api.catalog, api.core_ips = token, catalog, core_ips
-        if (os.environ.get("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED") == "true" and
-                os.environ.get("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED") == "true"):
-            # No Gmail or submission route in production. Only the core's
-            # signed AliMail authentication and read-only IMAP paths.
+        if alimail:
+            # Both modes require the same reviewed AliMail addresses. The
+            # submission route has a separate signature and never enables Gmail.
             from outreach_smtp import configured
-            api.workspace = configured(server.secret, token, verification_only=True)
+            api.workspace = configured(server.secret, token, verification_only=amanda == "false",
+                                       pinned_submission=amanda == "true")
         api.serve_forever()
 
 

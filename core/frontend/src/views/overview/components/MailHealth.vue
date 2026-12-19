@@ -105,7 +105,11 @@
 							<strong>{{ box.name }}</strong> · {{ providerNames[box.provider] }}
 							<p>{{ box.email }}</p>
 							<span class="hint">{{
-								box.provider === 'aliyun' ? '外发已锁定' : box.active ? '参与排期' : '未参与排期'
+								box.provider === 'aliyun'
+									? '不参与自动排期'
+									: box.active
+										? '参与排期'
+										: '未参与排期'
 							}}</span>
 						</div>
 						<n-button :disabled="!canEdit" @click="openBox(box)">编辑</n-button>
@@ -121,6 +125,14 @@
 								{{ caption }}
 							</n-button>
 						</div>
+						<n-button
+							v-if="box.email === 'amanda@okwhiptrade.com'"
+							text
+							type="primary"
+							tag="a"
+							href="/market/task/edit?mode=amanda"
+							>查看 Amanda 商务回复与发送限制</n-button
+						>
 						<p v-if="!status.alimail_enabled" class="warning">服务器尚未启用阿里邮箱连接。</p>
 						<p v-else class="hint">
 							验证时不会发信。同步只查最近 50 封收件的邮件头，不读取正文。请在邮箱中核对退订和投诉。
@@ -144,6 +156,9 @@
 			</template>
 			<template v-else-if="dialog === 'mailbox'">
 				<n-form label-placement="top" :disabled="busy" autocomplete="off" @submit.prevent>
+					<n-alert v-if="updatingCredential && isAli" type="warning" role="alert"
+						>阿里邮箱认证失败。请填写新的客户端安全密码，保存后验证连接。</n-alert
+					>
 					<n-alert v-if="updatingCredential && !isAli" type="warning" role="alert"
 						>SMTP 认证失败。请重新填写应用专用密码并勾选“允许该邮箱参与排期”。</n-alert
 					>
@@ -199,7 +214,10 @@
 							}" />
 					</n-form-item>
 					<template v-if="isAli">
-						<p class="hint">外发已锁定。启用连接后可验证收发连接并手动同步回复。</p>
+						<p class="hint">
+							保存后可验证收发连接、手动同步回复。商务回复需在「邮件营销 → 添加任务 →
+							Amanda」单独审核和确认。
+						</p>
 						<p v-if="!status.alimail_enabled" class="warning">
 							服务器尚未启用阿里邮箱连接，目前只可保存配置。
 						</p>
@@ -607,7 +625,7 @@ async function run(action: 'status' | keyof HealthWrites | MailboxAction, payloa
 			if (hidden.value) return
 			close()
 			notice.value = {
-				mailbox: savedAli ? '阿里邮箱已保存，外发保持锁定。' : '邮箱设置已保存。',
+				mailbox: savedAli ? '阿里邮箱已保存，未开启自动发送。' : '邮箱设置已保存。',
 				event: reviewed ? '已登记核对结果。' : '已登记反馈。',
 				resume: '已提交恢复，请核对当前暂停状态。',
 			}[action]
@@ -651,6 +669,10 @@ function refresh() {
 function saveBox() {
 	if (!canEdit.value || !status.value || dialog.value !== 'mailbox') return
 	const input = boxForm.value
+	if (isAli.value && updatingCredential.value && !input.password) {
+		formError.value = '请填写新的阿里邮箱客户端安全密码。'
+		return
+	}
 	if (!isAli.value && updatingCredential.value && (!input.password || !input.active)) {
 		formError.value = '请填写新的应用专用密码并重新启用该邮箱。'
 		return

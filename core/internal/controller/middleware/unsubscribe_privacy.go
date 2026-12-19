@@ -65,6 +65,9 @@ func IsAuthSecretPath(path string) bool {
 		"/api/okwhip/v1/sourcing/batches/mail_health_mailbox",
 		"/api/okwhip/v1/sourcing/batches/mail_health_check",
 		"/api/okwhip/v1/sourcing/batches/mail_health_sync",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_status",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_preview",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_dispatch",
 		"/api/okwhip/resend/feedback",
 		// WhatsApp Cloud API subscription check carries hub.verify_token (2026-12-01).
 		"/api/okwhip/whatsapp/webhook":

@@ -76,14 +76,24 @@ export class ReviewRefused extends Error {
 }
 
 export async function requestHealth(
-	action: 'status' | keyof HealthWrites | MailboxAction | 'outreach_preview' | 'outreach_dispatch',
+	action:
+		| 'status'
+		| keyof HealthWrites
+		| MailboxAction
+		| 'outreach_preview'
+		| 'outreach_dispatch'
+		| 'amanda_status'
+		| 'amanda_preview'
+		| 'amanda_dispatch',
 	payload: object,
 	token: string,
 	signal: AbortSignal
 ) {
 	if (!token) throw new NoAccess()
 	const outreach = action === 'outreach_preview' || action === 'outreach_dispatch'
-	const path = '/api/okwhip/v1/sourcing/batches/mail_' + (outreach ? action : 'health_' + action)
+	const path =
+		'/api/okwhip/v1/sourcing/batches/mail_' +
+		(outreach || action.startsWith('amanda_') ? action : 'health_' + action)
 	const response = await fetch(path, {
 		method: 'POST',
 		mode: 'same-origin',
@@ -102,7 +112,7 @@ export async function requestHealth(
 	if (!response.ok) throw new Error()
 	const envelope = await response.json()
 	if ([401, 403, 404].includes(envelope?.code)) throw new NoAccess()
-	if (outreach && envelope?.code === 1006)
+	if ((outreach || action.startsWith('amanda_')) && envelope?.code === 1006)
 		throw new ReviewRefused(typeof envelope.msg === 'string' ? envelope.msg : '', envelope.data)
 	if (envelope?.code !== 0 || envelope.success !== true) throw new Error()
 	return envelope.data

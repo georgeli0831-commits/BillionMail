@@ -38,6 +38,16 @@ func DailyLimit(activated, now time.Time, limits []int) int {
 	return limits[min(int(age/(7*24*time.Hour)), 4)]
 }
 
+// AmandaLimit starts on the first durable attempt. A mailbox setting can
+// lower but never increase the conservative per-week ceiling.
+func AmandaLimit(first int64, now time.Time, limits []int) int {
+	activated := now
+	if first != 0 {
+		activated = time.Unix(first, 0)
+	}
+	return min(DailyLimit(activated, now, limits), DailyLimit(activated, now, DefaultLimits()))
+}
+
 // NextMailbox returns a zero-based index, or -1 if none is eligible. Set
 // last=-1 before the first contact. The caller supplies current availability,
 // including remaining quota for initial messages and follow-ups combined.

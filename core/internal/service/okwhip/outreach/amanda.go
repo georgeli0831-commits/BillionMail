@@ -1,0 +1,275 @@
+package outreach
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"billionmail-core/internal/service/brokerhttp"
+	"billionmail-core/internal/service/okwhip/bulkmail"
+	"billionmail-core/internal/service/okwhip/outreachpolicy"
+	"billionmail-core/internal/service/okwhip/outreachsmtp"
+	"billionmail-core/internal/service/okwhip/suppression"
+	"github.com/gogf/gf/v2/database/gdb"
+)
+
+const amandaTTL = 10 * time.Minute
+
+var (
+	ErrSelection = errors.New("请重新核对审核单、所选收件人、许可和已发送记录")
+	ErrRequest   = errors.New("请确认每位收件人都明确索取了这份商务资料")
+)
+
+type AmandaLookup struct {
+	ReviewID int64 `json:"review_id"`
+}
+type AmandaDraft struct {
+	ReviewID   int64    `json:"review_id"`
+	Recipients []string `json:"recipients"`
+	Subject    string   `json:"subject"`
+	Body       string   `json:"body"`
+	Requested  bool     `json:"requested"`
+}
+
+type AmandaConfirm struct {
+	AmandaDraft
+	Fingerprint string `json:"fingerprint"`
+	Confirmed   bool   `json:"confirmed"`
+	Index       *int   `json:"index"`
+}
+
+type AmandaReceipt struct {
+	Recipient string `json:"recipient"`
+	Reference string `json:"reference"`
+	State     string `json:"state"`
+}
+
+type AmandaStatus struct {
+	Sender        string          `json:"sender"`
+	DisplayName   string          `json:"display_name"`
+	ReplyTo       string          `json:"reply_to"`
+	Company       string          `json:"company"`
+	PostalAddress string          `json:"postal_address"`
+	BlockReason   string          `json:"block_reason"`
+	Enabled       bool            `json:"enabled"`
+	DailyLimit    int             `json:"daily_limit"`
+	Remaining     int             `json:"remaining"`
+	Receipts      []AmandaReceipt `json:"receipts"`
+}
+
+type AmandaPreview struct {
+	AmandaStatus
+	ReviewID    int64    `json:"review_id"`
+	Fingerprint string   `json:"fingerprint"`
+	ExpiresAt   int64    `json:"expires_at"`
+	Recipients  []string `json:"recipients"`
+	Subject     string   `json:"subject"`
+	Body        string   `json:"body"`
+	Footer      string   `json:"footer"`
+}
+
+type amandaService struct {
+	now  func() time.Time
+	send func(context.Context, outreachsmtp.Message) error
+}
+
+func liveAmanda() amandaService {
+	return amandaService{time.Now, func(ctx context.Context, msg outreachsmtp.Message) error {
+		return outreachsmtp.SendAmanda(ctx, brokerhttp.DialAmanda, msg)
+	}}
+}
+
+func AmandaStatusFor(ctx context.Context, db gdb.DB, actor int64, in AmandaLookup) (AmandaStatus, error) {
+	return liveAmanda().status(ctx, db, actor, in)
+}
+func PreviewAmanda(ctx context.Context, db gdb.DB, actor int64, in AmandaDraft) (AmandaPreview, error) {
+	return liveAmanda().preview(ctx, db, actor, in)
+}
+func DispatchAmanda(ctx context.Context, db gdb.DB, actor int64, in AmandaConfirm) (AmandaReceipt, error) {
+	return liveAmanda().dispatch(ctx, db, actor, in)
+}
+
+func (s amandaService) status(ctx context.Context, db gdb.DB, actor int64, in AmandaLookup) (AmandaStatus, error) {
+	var out AmandaStatus
+	err := s.transaction(ctx, db, actor, in.ReviewID, func(_ context.Context, _ gdb.TX, a amandaSnapshot) error {
+		out = a.status
+		return nil
+	})
+	return out, safe(err)
+}
+
+func (s amandaService) preview(ctx context.Context, db gdb.DB, actor int64, in AmandaDraft) (AmandaPreview, error) {
+	var p AmandaPreview
+	err := s.transaction(ctx, db, actor, in.ReviewID, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+		var e error
+		p, _, _, e = a.reviewDraft(ctx, tx, in, 0, a.now.Add(amandaTTL).Unix())
+		return e
+	})
+	if err != nil {
+		return AmandaPreview{}, safe(err)
+	}
+	return p, nil
+}
+
+func validateDraft(in AmandaDraft) error {
+	if in.ReviewID <= 0 || len(in.Recipients) < 1 || len(in.Recipients) > outreachpolicy.MaxDaily {
+		return ErrSelection
+	}
+	if !in.Requested {
+		return ErrRequest
+	}
+	if !validText(in.Subject, 1, 160, false) || !validText(in.Body, 1, 32000, true) || len(in.Body) > 32000 ||
+		strings.TrimSpace(in.Subject) != in.Subject || strings.TrimSpace(in.Body) != in.Body {
+		return outreachsmtp.ErrMessage
+	}
+	for _, v := range in.Recipients {
+		if !outreachsmtp.ValidAmandaRecipient(v) {
+			return ErrSelection
+		}
+	}
+	return nil
+}
+
+// The proof commits to the ordered recipients, private consent records,
+// credentials and the identity and content shown to the owner. An enabled
+// proof stays valid as its own submissions consume the day's remaining quota.
+func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDraft, index int, expiry int64) (AmandaPreview, []string, []bulkmail.Consent, error) {
+	var empty AmandaPreview
+	if err := validateDraft(in); err != nil {
+		return empty, nil, nil, err
+	}
+	emails, err := bulkmail.CheckDirectRecipientsTx(ctx, tx, a.review, in.Recipients, index)
+	if err != nil {
+		return empty, nil, nil, ErrSelection
+	}
+	seen := make(map[string]bool)
+	for _, r := range a.status.Receipts {
+		seen[r.Recipient] = true
+	}
+	for _, address := range in.Recipients[index:] {
+		if seen[address] {
+			return empty, nil, nil, ErrStopped
+		}
+	}
+	current, err := bulkmail.LookupConsentTx(ctx, tx, emails)
+	if err != nil {
+		return empty, nil, nil, err
+	}
+	grants := make([]bulkmail.Consent, len(emails))
+	for i, address := range emails {
+		grant := current[address]
+		if !grant.Granted() || grant.Reference == "" || grant.RecordedBy <= 0 || grant.OccurredAt <= 0 || grant.OccurredAt > a.now.Unix() {
+			return empty, nil, nil, ErrPermission
+		}
+		grants[i] = grant
+	}
+	p := AmandaPreview{AmandaStatus: a.status, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
+		Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
+	if p.Enabled && len(emails)-index > p.Remaining {
+		p.Enabled = false
+		p.BlockReason = "今日额度不足，请减少勾选数量。"
+	}
+	raw, err := json.Marshal([]any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.box.credential, a.box.limits, grants})
+	if err != nil {
+		return empty, nil, nil, ErrPreview
+	}
+	p.Fingerprint = signReview(raw, "amanda", expiry)
+	if p.Fingerprint == "" {
+		return empty, nil, nil, outreachsmtp.ErrCredential
+	}
+	return p, emails, grants, nil
+}
+
+func amandaReference(proof string, index int) string {
+	id := sha256.Sum256([]byte(proof + ":" + strconv.Itoa(index)))
+	return "ws-" + hex.EncodeToString(id[:16])
+}
+
+// A request admits exactly one envelope. Reopening the same review retrieves
+// receipts; there is no background job or automatic continuation.
+func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c AmandaConfirm) (AmandaReceipt, error) {
+	var empty AmandaReceipt
+	if !c.Confirmed || c.Index == nil || *c.Index < 0 || *c.Index >= len(c.Recipients) || len(c.Fingerprint) > 96 {
+		return empty, ErrPreview
+	}
+	index := *c.Index
+	var msg outreachsmtp.Message
+	var r Receipt
+	err := s.transaction(ctx, db, actor, c.ReviewID, func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+		expiry, err := checkExpiry(c.Fingerprint, a.now, amandaTTL)
+		if err != nil {
+			return err
+		}
+		if !a.status.Enabled {
+			return ErrPaused
+		}
+		p, emails, grants, err := a.reviewDraft(ctx, tx, c.AmandaDraft, index, expiry)
+		if err != nil {
+			return err
+		}
+		if !p.Enabled || !hmac.Equal([]byte(p.Fingerprint), []byte(c.Fingerprint)) {
+			return ErrPreview
+		}
+		accepted := make(map[string]string)
+		for _, prev := range p.Receipts {
+			if prev.State == "accepted" {
+				accepted[prev.Reference] = prev.Recipient
+			}
+		}
+		for i := 0; i < index; i++ {
+			if accepted[amandaReference(c.Fingerprint, i)] != p.Recipients[i] {
+				return ErrPreview
+			}
+		}
+		r = Receipt{Reference: amandaReference(p.Fingerprint, index), Mailbox: p.Sender, Name: a.box.name, Company: p.Company, PostalAddress: p.PostalAddress}
+		evidence, err := json.Marshal(map[string]any{"amanda_review_id": p.ReviewID, "delivery_address": p.Recipients[index], "position": index, "requested": true, "consent_at": grants[index].OccurredAt, "step": 1})
+		if err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		if now.Unix() >= expiry || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
+			return ErrPreview
+		}
+		email := emails[index]
+		_, domain, _ := strings.Cut(email, "@")
+		link, err := reserveAttempt(ctx, db, tx, r, email, domain, actor, now, 0, evidence)
+		if err != nil {
+			return err
+		}
+		msg = outreachsmtp.Message{Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: p.Subject, Body: p.Body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
+		return nil
+	})
+	if err != nil {
+		return empty, safe(err)
+	}
+	// After commit even a lost SMTP result is returned as a non-retryable receipt.
+	done, _ := (service{send: s.send, now: s.now}).deliver(ctx, db, actor, r, msg)
+	return AmandaReceipt{Recipient: msg.To, Reference: done.Reference, State: done.State}, nil
+}
+
+func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor, id int64, fn func(context.Context, gdb.TX, amandaSnapshot) error) error {
+	if actor <= 0 || db == nil || id < 0 || gdb.TXFromCtx(ctx, db.GetGroup()) != nil {
+		return ErrUnavailable
+	}
+	if !suppression.Enabled() || suppression.ValidateConfig() != nil {
+		return outreachsmtp.ErrDisabled
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	return db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := lockDelivery(ctx, tx); err != nil {
+			return err
+		}
+		a := amandaSnapshot{now: s.now().UTC(), actor: actor}
+		if err := a.load(ctx, tx, id); err != nil {
+			return err
+		}
+		return fn(ctx, tx, a)
+	})
+}

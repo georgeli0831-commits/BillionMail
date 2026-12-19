@@ -87,6 +87,26 @@ class WorkspaceTests(unittest.TestCase):
                 configured(lambda path: TOKEN, TOKEN, verification_only=True)
         self.dial.assert_not_called()
 
+    def test_production_submission_requires_dedicated_signature_and_smtp_pins(self):
+        env = {**PINS, 'BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED': 'true',
+               'BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED': 'true', 'BILLIONMAIL_OKWHIP_AMANDA_ENABLED': 'true'}
+        def production():
+            return configured(lambda path: TOKEN, self.server.token, pinned_submission=True)
+        for key in env:
+            with patch.dict(os.environ, {k: v for k, v in env.items() if k != key}, clear=True), self.assertRaises(ValueError):
+                production()
+        with patch.dict(os.environ, env, clear=True):
+            self.server.workspace = production()
+        for raw in (request(route=GMAIL)[0], request(route=ALI_SMTP)[0].replace(b'alimail-smtp', b'alimail-submit'),
+                    request(route=ALI_SUBMIT, key=self.server.token)[0]):
+            self.assertTrue(self.connect(raw).recv(100).startswith(b'HTTP/1.1 403'))
+        self.dial.assert_not_called()
+        self.dial.side_effect = OSError('offline')
+        valid = request(route=ALI_SUBMIT)[0]
+        self.assertTrue(self.connect(valid).recv(100).startswith(b'HTTP/1.1 502'))
+        self.assertTrue(self.connect(valid).recv(100).startswith(b'HTTP/1.1 403'))
+        self.dial.assert_called_once_with(ALI_SUBMIT, frozenset(PINS['ALIMAIL_SMTP_IPV4'].split(',')))
+
     def test_reject_alimail_cross_route_peer_headers_and_replay(self):
         self.server.workspace = Workspace(TOKEN, alimail=True)
         valid = request(route=ALI_SMTP)[0]
@@ -204,7 +224,8 @@ class WorkspaceTests(unittest.TestCase):
     def test_ali_routes_require_implicit_tls(self):
         for route in (ALI_SMTP, ALI_IMAP, ALI_SUBMIT):
             with self.subTest(route=route.path), patch.dict(os.environ, PINS):
-                self.server.workspace = Workspace(TOKEN, alimail=True, verification_only=route != ALI_SUBMIT)
+                self.server.workspace = Workspace(TOKEN, alimail=True, verification_only=route != ALI_SUBMIT,
+                                                  pinned_submission=route == ALI_SUBMIT)
                 remote, client, _ = self.start(route)
                 pins = self.server.workspace.pins
                 self.dial.assert_called_with(route, pins[route] if pins is not None else None)

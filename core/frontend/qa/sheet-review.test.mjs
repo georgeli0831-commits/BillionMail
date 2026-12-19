@@ -10,6 +10,7 @@ const composer = () =>
 		{
 			'@/views/outreach/sourcing/BulkMailCampaign.vue': {},
 			'@/views/outreach/sourcing/BulkMailPreview.vue': {},
+			'./AmandaCompose.vue': {},
 			'./BulkRecipientPicker.vue': {},
 			'./SheetRecipients.vue': {},
 		}

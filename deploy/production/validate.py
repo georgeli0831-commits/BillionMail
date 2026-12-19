@@ -141,6 +141,7 @@ def validate(config, values, state_dir, inspect):
         if network.get("ipam", {}).get("config") != wanted:
             fail("static network plan changed: " + name)
     paths = outreach_paths(values, state_dir)
+    amanda = profile.amanda_mode(values)
     if paths["OUTREACH_BROKER_TOKEN_FILE"]:
         profile.alimail_files(state_dir)
     mounts_wanted = expected_mounts(state_dir, paths)
@@ -223,11 +224,14 @@ def validate(config, values, state_dir, inspect):
         if metadata.get("Os") != "linux" or metadata.get("Architecture") != "amd64":
             fail("linux/amd64 image required")
         image_labels = metadata.get("Config", {}).get("Labels") or {}
-        if any(item.startswith(("BILLIONMAIL_OKWHIP_OUTREACH_", "BILLIONMAIL_OKWHIP_ALIMAIL_", "ALIMAIL_", "OKWHIP_AB_TEST_RECIPIENTS="))
+        if any(item.startswith(("BILLIONMAIL_OKWHIP_OUTREACH_", "BILLIONMAIL_OKWHIP_ALIMAIL_",
+                                "BILLIONMAIL_OKWHIP_AMANDA_", "ALIMAIL_", "OKWHIP_AB_TEST_RECIPIENTS="))
                for item in metadata.get("Config", {}).get("Env") or []):
             fail("image may not configure mailboxes or outreach")
         if name == "core" and (image_labels.get("org.okwhip.local-ai.profile") != "local-ai-v1" or image_labels.get("org.okwhip.core.trusted-proxy") != "v1" or not image_labels.get("org.opencontainers.image.revision")):
             fail("core image must be the verified functional build with the trusted-proxy fix")
+        if name == "core" and amanda and image_labels.get("org.opencontainers.image.revision") != values[profile.AMANDA_REVISION]:
+            fail("core image does not match the reviewed Amanda revision")
         if name.endswith("-guard") and image_labels.get("org.okwhip.console-guard.policy") != "console-v1":
             fail("verified guard runtime base required")
         if name == "cloudflared" and str(metadata.get("Config", {}).get("User", "")) not in ("nonroot", "65532", "65532:65532"):
@@ -246,6 +250,7 @@ def validate(config, values, state_dir, inspect):
         "connector-guard": {**internal, "CONNECTOR_EGRESS_IPV4": values["CONNECTOR_EGRESS_IPV4"], "CONNECTOR_EGRESS_IPV6": values["CONNECTOR_EGRESS_IPV6"],
                             "RESOLVER_IPV4": values["RESOLVER_IPV4"], "EDGE_IPV4": values["EDGE_IPV4"], "EDGE_IPV6": values.get("EDGE_IPV6", "")},
         "broker": {**alimail, "PYTHONDONTWRITEBYTECODE": "1", "BILLIONMAIL_AI_BROKER_TOKEN_FILE": "/run/secrets/ai-broker-token",
+                   profile.AMANDA: values.get(profile.AMANDA, "false"),
                    "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE": paths["OUTREACH_BROKER_TOKEN_FILE"],
                    "BILLIONMAIL_AI_BROKER_CORE_IPS": values["CORE_IPV4"] + "," + values["CORE_IPV6"],
                    "BILLIONMAIL_AI_PROVIDER_CATALOG": "/opt/billionmail/local-ai/providers.json"},

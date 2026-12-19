@@ -80,7 +80,7 @@ func safe(err error) error {
 		return outreachpolicy.ErrSuppressed
 	}
 	for _, allowed := range []error{
-		ErrUnavailable, ErrPermission, ErrPreview, ErrPaused, ErrQuota, ErrTiming, ErrStopped, ErrCompany,
+		ErrSelection, ErrRequest, ErrUnavailable, ErrPermission, ErrPreview, ErrPaused, ErrQuota, ErrTiming, ErrStopped, ErrCompany,
 		outreachpolicy.ErrBusiness, outreachpolicy.ErrCategory, outreachpolicy.ErrEvidence, outreachpolicy.ErrDomain, outreachpolicy.ErrSuppressed,
 		outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage,
 		outreachsmtp.ErrTransport, outreachsmtp.ErrAuth, outreachsmtp.ErrRejected, outreachsmtp.ErrUnknown, outreachsmtp.ErrHardBounce,
@@ -156,6 +156,10 @@ func fingerprint(actor int64, in Input, r Receipt, box mailbox, grant bulkmail.C
 	r.Reference = ""
 	r.Fingerprint = ""
 	raw, _ := json.Marshal([]any{actor, in, r, box.credential, box.activated, box.limits, grant})
+	return signReview(raw, "workspace", r.ExpiresAt)
+}
+
+func signReview(raw []byte, scope string, expires int64) string {
 	// Domain separation from the key used by the existing AES-GCM vault.
 	root, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(outreachsmtp.KeyEnv))
 	defer clear(root)
@@ -164,19 +168,23 @@ func fingerprint(actor int64, in Input, r Receipt, box mailbox, grant bulkmail.C
 	}
 	var key [sha256.Size]byte
 	defer clear(key[:])
-	if _, err := io.ReadFull(hkdf.New(sha256.New, root, nil, []byte("okwhip:workspace:preview-hmac:v1")), key[:]); err != nil {
+	if _, err := io.ReadFull(hkdf.New(sha256.New, root, nil, []byte("okwhip:"+scope+":preview-hmac:v1")), key[:]); err != nil {
 		return ""
 	}
 	mac := hmac.New(sha256.New, key[:])
-	mac.Write([]byte("okwhip:workspace:preview:v1\x00"))
+	mac.Write([]byte("okwhip:" + scope + ":preview:v1\x00"))
 	mac.Write(raw)
-	return strconv.FormatInt(r.ExpiresAt, 10) + "." + hex.EncodeToString(mac.Sum(nil))
+	return strconv.FormatInt(expires, 10) + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
 func proofExpiry(token string, now time.Time) (int64, error) {
+	return checkExpiry(token, now, lifetime)
+}
+
+func checkExpiry(token string, now time.Time, ttl time.Duration) (int64, error) {
 	stamp, digest, ok := strings.Cut(token, ".")
 	expiry, err := strconv.ParseInt(stamp, 10, 64)
-	if !ok || len(digest) != 64 || err != nil || expiry <= now.Unix() || expiry > now.Add(lifetime).Unix() {
+	if !ok || len(digest) != 64 || err != nil || expiry <= now.Unix() || expiry > now.Add(ttl).Unix() {
 		return 0, ErrPreview
 	}
 	return expiry, nil
@@ -287,11 +295,15 @@ func (s service) run(ctx context.Context, db gdb.DB, actor int64, in Input, comm
 
 	// The sending row and U2 token are committed before any external I/O.
 	// A process crash leaves a durable hold, never a retryable queue item.
+	return s.deliver(ctx, db, actor, r, msg)
+}
+
+func (s service) deliver(ctx context.Context, db gdb.DB, actor int64, r Receipt, msg outreachsmtp.Message) (Receipt, error) {
 	r.Fingerprint = ""
 	// A tab disconnect cannot interrupt an already committed submission.
 	// Cancellation before the transaction commits is still respected.
 	sendCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 40*time.Second)
-	err = s.send(sendCtx, msg)
+	err := s.send(sendCtx, msg)
 	stop()
 	r.State = "accepted"
 	if err != nil {

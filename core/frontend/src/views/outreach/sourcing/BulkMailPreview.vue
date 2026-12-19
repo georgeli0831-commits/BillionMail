@@ -158,6 +158,7 @@ const reasons: Record<string, string> = {
 	opt_in_without_matching_send: '有订阅同意，未找到匹配的发送记录',
 }
 const historyLabels: Record<string, string> = {
+	outreach: '商务邮箱直发',
 	campaign_https: 'HTTPS 营销邮件',
 	campaign_smtp: '旧版 SMTP 营销邮件',
 	api_mail: 'API 投递',

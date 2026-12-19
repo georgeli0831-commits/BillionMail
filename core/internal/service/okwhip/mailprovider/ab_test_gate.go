@@ -13,11 +13,18 @@ const abTestRecipientEnv = "OKWHIP_AB_TEST_RECIPIENTS"
 
 var errABTestEnvelope = errors.New("本次邮件投递只开放给已审核的五址 A/B 队列")
 
+// Removing a five-address test cohort must never unlock HTTPS deliveries
+// when the separately approved Amanda channel is selected.
+const amandaSwitch = "BILLIONMAIL_OKWHIP_AMANDA_ENABLED"
+
 func ABTestRestricted() bool {
-	return os.Getenv(abTestRecipientEnv) != ""
+	return os.Getenv(abTestRecipientEnv) != "" || os.Getenv(amandaSwitch) == "true"
 }
 
 func ABTestCohort() ([]string, error) {
+	if os.Getenv(amandaSwitch) == "true" {
+		return nil, errABTestEnvelope
+	}
 	entries := strings.Split(os.Getenv(abTestRecipientEnv), ",")
 	if len(entries) != 5 {
 		return nil, errABTestEnvelope

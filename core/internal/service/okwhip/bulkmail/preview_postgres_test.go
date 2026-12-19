@@ -61,6 +61,7 @@ func verifyBulkPreviewFixture(t *testing.T, aOnly bool) {
 		`CREATE TABLE okwhip_sourcing_prospects (company_id BIGINT,contact_id BIGINT,original_contact_id BIGINT)`,
 		`CREATE TABLE bm_contacts (id BIGINT PRIMARY KEY,active INTEGER)`,
 		`CREATE TABLE recipient_info (id BIGINT PRIMARY KEY,task_id BIGINT,recipient TEXT,is_sent INTEGER,message_id TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE okwhip_outreach_deliveries (email TEXT,state TEXT,sent_at BIGINT)`,
 		`CREATE TABLE api_mail_logs (recipient TEXT,status INTEGER,send_time BIGINT)`,
 		`CREATE TABLE mailstat_message_ids (postfix_message_id TEXT PRIMARY KEY,message_id TEXT)`,
 		`CREATE TABLE mailstat_send_mails (postfix_message_id TEXT PRIMARY KEY,log_time_millis BIGINT,status TEXT,recipient TEXT,dsn TEXT)`,

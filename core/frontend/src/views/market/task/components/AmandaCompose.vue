@@ -1,0 +1,502 @@
+<template>
+	<n-card size="small" title="2 · Amanda 商务回复" class="mt-16px amanda">
+		<n-flex align="center" justify="space-between" class="mb-12px">
+			<span>阿里企业邮箱直接发送 · 每封只有一位收件人 · 不经 Resend</span>
+			<n-button
+				size="small"
+				:disabled="disabled || working"
+				:loading="stage === 'loading'"
+				@click="refresh">
+				刷新额度和回执
+			</n-button>
+		</n-flex>
+		<template v-if="identity">
+			<dl>
+				<dt>发件人 From</dt>
+				<dd>{{ identity.display_name }} &lt;{{ identity.sender }}&gt;</dd>
+				<dt>回信 Reply-To</dt>
+				<dd>{{ identity.reply_to }}</dd>
+				<dt>发件主体</dt>
+				<dd>{{ identity.company || '待确认' }}</dd>
+				<dt>邮寄地址</dt>
+				<dd>{{ identity.postal_address || '待确认' }}</dd>
+				<dt>今日额度</dt>
+				<dd v-if="needsRefresh">发送后需刷新额度和回执</dd>
+				<dd v-else>剩余 {{ identity.remaining }} 封 / 每天 {{ identity.daily_limit }} 封</dd>
+			</dl>
+			<n-alert v-if="reason && !needsRefresh" type="warning" class="mt-12px" role="status">{{
+				reason
+			}}</n-alert>
+		</template>
+		<n-alert
+			v-if="message"
+			:type="needsRefresh ? 'info' : 'warning'"
+			class="mt-12px"
+			role="status"
+			>{{ message }}</n-alert
+		>
+		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
+		<p v-else-if="!reviewId" class="text-secondary mt-12px">
+			请先完成群发预检并提交名单审核，或打开一份已提交的名单。
+		</p>
+		<template v-else-if="identity">
+			<template v-if="!prepared">
+				<n-flex class="mt-16px" align="center">
+					<strong>名单 #{{ reviewId }} · 本次选中 {{ selected.length }} 人</strong>
+					<n-button
+						size="small"
+						:disabled="locked || !withinLimit.length"
+						@click="selected = withinLimit">
+						选取额度内前 {{ withinLimit.length }} 人
+					</n-button>
+					<n-button size="small" text :disabled="locked || !selected.length" @click="selected = []"
+						>清空</n-button
+					>
+				</n-flex>
+				<n-checkbox-group
+					v-model:value="selected"
+					:disabled="locked"
+					class="addresses my-12px"
+					aria-label="本次商务回复收件人">
+					<n-checkbox
+						v-for="email in expectedRecipients"
+						:key="email"
+						:value="email"
+						:disabled="blocked.has(email) || locked">
+						{{ email }} <span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
+					</n-checkbox>
+				</n-checkbox-group>
+				<n-form label-placement="top" :disabled="locked">
+					<n-form-item label="邮件主题">
+						<n-input
+							v-model:value="subject"
+							:maxlength="160"
+							placeholder="填写客户请求的资料或询价主题"
+							aria-label="Amanda 邮件主题" />
+					</n-form-item>
+					<n-form-item
+						label="纯文本正文"
+						:feedback="bodyBytes > 32000 ? '正文超过 32,000 字节，请缩短后再预览。' : undefined"
+						:validation-status="bodyBytes > 32000 ? 'error' : undefined">
+						<n-input
+							v-model:value="body"
+							type="textarea"
+							:autosize="{ minRows: 5, maxRows: 14 }"
+							:maxlength="32000"
+							placeholder="请勿重复填写系统追加的签名和退订信息"
+							aria-label="Amanda 纯文本正文" />
+					</n-form-item>
+				</n-form>
+				<n-checkbox v-model:checked="requested" :disabled="locked || !selected.length">
+					我确认每位收件人均明确要求本次资料或询价回复，本次不发送营销推广。
+				</n-checkbox>
+				<div class="mt-12px">
+					<n-button
+						type="primary"
+						:disabled="!canPreview"
+						:loading="stage === 'preview'"
+						@click="preview"
+						>预览并审核邮件</n-button
+					>
+				</div>
+			</template>
+			<n-card v-else size="small" class="mt-16px" title="3 · 核对本次发送内容">
+				<p>
+					名单 #{{ prepared.review_id }} · {{ prepared.recipients.length }} 封 ·
+					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }} 前有效
+				</p>
+				<ul class="addresses my-12px" aria-label="已审核收件人">
+					<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
+				</ul>
+				<strong>{{ prepared.subject }}</strong>
+				<pre class="my-12px">{{ prepared.body }}</pre>
+				<pre class="signature">{{ prepared.footer }}</pre>
+				<n-flex v-if="stage === 'sending'" class="mt-16px" align="center">
+					<span role="status">正在提交第 {{ attempts.length }} 封，请保持本页打开。</span>
+					<n-button :disabled="stopping" @click="stopping = true">{{
+						stopping ? '正在等本封回执' : '停止发送余件'
+					}}</n-button>
+				</n-flex>
+				<template v-else>
+					<n-checkbox
+						v-model:checked="approved"
+						:disabled="!!reason || confirming || disabled"
+						class="mt-16px">
+						我已核对客户请求、收件人、发件主体、地址、正文及退订信息。
+					</n-checkbox>
+					<n-alert v-if="confirming" type="warning" class="mt-12px"
+						>确认后将立即由 {{ prepared.sender }} 逐封发送，已提交的邮件无法撤回。</n-alert
+					>
+					<n-flex class="mt-12px">
+						<n-button @click="edit">返回修改</n-button>
+						<n-button
+							v-if="!confirming"
+							type="primary"
+							:disabled="disabled || !!reason || !approved"
+							@click="confirm"
+							>审核通过，进入发送确认</n-button
+						>
+						<n-button
+							v-else
+							type="primary"
+							:disabled="disabled || !!reason || !approved"
+							@click="send">
+							确认用 Amanda 发送 {{ prepared.recipients.length }} 封
+						</n-button>
+					</n-flex>
+				</template>
+			</n-card>
+			<section v-if="identity.receipts.length || attempts.length" class="mt-16px">
+				<strong>回执 · 受理不代表收件人已收到</strong>
+				<ul aria-live="polite">
+					<li v-for="row in identity.receipts" :key="row.reference">
+						{{ row.recipient }} · {{ dispositions[row.state] }} · {{ row.reference }}
+					</li>
+					<li v-for="row in attempts" :key="row.recipient">
+						{{ row.recipient }} ·
+						{{
+							row.result ? dispositions[row.result.state] : row.pending ? '正在提交' : '结果待核实'
+						}}
+						{{ row.result?.reference }}
+					</li>
+				</ul>
+			</section>
+		</template>
+	</n-card>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useUserStore } from '@/store'
+import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
+import {
+	type AmandaInput,
+	type AmandaStatus,
+	type AmandaReceipt,
+	type AmandaPreview,
+	dispositions,
+	hold,
+	matchesReceipt,
+	readStatus,
+	readPreview,
+} from '../amanda'
+
+const props = defineProps<{
+	reviewId?: number
+	expectedRecipients: string[]
+	disabled: boolean
+	otherCampaign: boolean
+}>()
+const emit = defineEmits<{ busy: [value: boolean] }>()
+const user = useUserStore()
+const stage = ref<'idle' | 'loading' | 'preview' | 'sending'>('idle')
+const status = ref<AmandaStatus | null>(null)
+const prepared = ref<AmandaPreview | null>(null)
+const identity = computed(() => prepared.value ?? status.value)
+const message = ref('')
+const selected = ref<string[]>([])
+const subject = ref('')
+const body = ref('')
+const requested = ref(false)
+const approved = ref(false)
+const confirming = ref(false)
+const stopping = ref(false)
+const needsRefresh = ref(false)
+type Attempt = { recipient: string; pending: boolean; result?: AmandaReceipt }
+const attempts = ref<Attempt[]>([])
+// A broken HTTP response does not prove the provider never saw the message.
+const unresolved = ref(new Set<string>())
+const blocked = computed(() => {
+	const map = new Map<string, string>()
+	for (const email of unresolved.value) map.set(email, '请核实回执')
+	for (const row of status.value?.receipts ?? []) map.set(row.recipient, dispositions[row.state])
+	return map
+})
+const withinLimit = computed(() =>
+	props.expectedRecipients
+		.filter(email => !blocked.value.has(email))
+		.slice(0, status.value?.remaining ?? 0)
+)
+const reason = computed(() =>
+	identity.value && status.value
+		? hold(identity.value, selected.value.length) || hold(status.value, selected.value.length)
+		: '请先核对发件设置。'
+)
+const working = computed(() => stage.value !== 'idle' || !!prepared.value)
+const locked = computed(() => props.disabled || working.value || needsRefresh.value)
+const input = computed<AmandaInput>(() => ({
+	review_id: props.reviewId ?? 0,
+	recipients: [...selected.value],
+	subject: subject.value.trim(),
+	body: body.value.replace(/\r\n?/g, '\n').trim(),
+	requested: requested.value,
+}))
+const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).length)
+const ready = computed(
+	() =>
+		!!user.isLogin &&
+		!!user.login.token &&
+		!!status.value &&
+		!props.otherCampaign &&
+		Number.isSafeInteger(input.value.review_id) &&
+		input.value.review_id > 0 &&
+		!!input.value.subject &&
+		Array.from(input.value.subject).length <= 160 &&
+		!/[\r\n]/.test(input.value.subject) &&
+		!!input.value.body &&
+		bodyBytes.value <= 32000 &&
+		requested.value &&
+		!!selected.value.length &&
+		new Set(selected.value).size === selected.value.length &&
+		selected.value.every(
+			email => props.expectedRecipients.includes(email) && !blocked.value.has(email)
+		)
+)
+const canPreview = computed(() => !locked.value && ready.value)
+let revision = 0
+let controller: AbortController | undefined
+
+watch(working, value => emit('busy', value), { flush: 'sync' })
+watch(
+	selected,
+	() => {
+		requested.value = false
+	},
+	{ flush: 'sync', deep: true }
+)
+watch(
+	[
+		() => props.reviewId,
+		() => props.expectedRecipients.join('\n'),
+		() => props.otherCampaign,
+		() => user.login.token,
+	],
+	reset,
+	{ flush: 'post' }
+)
+onMounted(refresh)
+onUnmounted(() => {
+	revision++
+	controller?.abort()
+})
+
+function edit() {
+	if (stage.value !== 'idle') return
+	approved.value = false
+	confirming.value = false
+	prepared.value = null
+}
+function reset() {
+	revision++
+	controller?.abort()
+	stage.value = 'idle'
+	edit()
+	needsRefresh.value = false
+	attempts.value = []
+	selected.value = []
+	status.value = null
+	void refresh()
+}
+async function request(
+	action: 'amanda_status' | 'amanda_preview' | 'amanda_dispatch',
+	payload: object
+) {
+	if (!user.isLogin || !user.login.token) throw new NoAccess()
+	const task = new AbortController()
+	controller = task
+	const timer = window.setTimeout(() => task.abort(), action === 'amanda_dispatch' ? 60000 : 20000)
+	try {
+		const data = await requestHealth(action, payload, user.login.token, task.signal)
+		task.signal.throwIfAborted()
+		return data
+	} finally {
+		window.clearTimeout(timer)
+		if (controller === task) controller = undefined
+	}
+}
+function describe(error: unknown, fallback: string) {
+	if (error instanceof NoAccess) return '需要管理员登录后才能访问 Amanda。'
+	if (error instanceof ReviewRefused && error.message) return error.message
+	return fallback
+}
+async function refresh() {
+	if (working.value) return
+	const version = ++revision
+	stage.value = 'loading'
+	message.value = ''
+	selected.value = []
+	try {
+		const value = await request('amanda_status', {
+			review_id: props.otherCampaign ? 0 : (props.reviewId ?? 0),
+		})
+		if (version !== revision) return
+		status.value = readStatus(value, props.expectedRecipients)
+		for (const row of value.receipts) unresolved.value.delete(row.recipient)
+		needsRefresh.value = false
+		attempts.value = []
+	} catch (error) {
+		if (version !== revision) return
+		if (!needsRefresh.value) status.value = null
+		message.value = describe(error, '暂时无法核对 Amanda 发件设置、额度或回执，请刷新后再审核。')
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+async function preview() {
+	if (!canPreview.value) return
+	const version = ++revision
+	const snapshot = input.value
+	stage.value = 'preview'
+	message.value = ''
+	approved.value = false
+	confirming.value = false
+	try {
+		const value = await request('amanda_preview', snapshot)
+		if (version !== revision || props.disabled || !ready.value || snapshot !== input.value) return
+		prepared.value = readPreview(
+			value,
+			snapshot,
+			props.expectedRecipients,
+			status.value!,
+			Date.now() / 1000
+		)
+	} catch (error) {
+		if (version === revision)
+			message.value = describe(error, '预览失败，请刷新回执并核对名单、发件信息和邮件内容。')
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+
+function validApproval() {
+	if (
+		stage.value !== 'idle' ||
+		props.disabled ||
+		!prepared.value ||
+		!approved.value ||
+		needsRefresh.value
+	)
+		return false
+	try {
+		readPreview(
+			prepared.value,
+			input.value,
+			props.expectedRecipients,
+			status.value!,
+			Date.now() / 1000
+		)
+		if (ready.value && !reason.value) return true
+	} catch {
+		// Only the exact reviewed contents may be sent, and only within this preview window.
+	}
+	edit()
+	message.value = '预览已过期或内容、额度有变，请重新核对。'
+	return false
+}
+function confirm() {
+	if (validApproval()) confirming.value = true
+}
+async function send() {
+	if (!confirming.value || !validApproval()) return
+	const version = ++revision
+	const snapshot = input.value
+	const { fingerprint, expires_at } = prepared.value!
+	stage.value = 'sending'
+	stopping.value = false
+	confirming.value = false
+	approved.value = false
+	attempts.value = []
+	message.value = ''
+	let accepted = 0
+	for (const [index, recipient] of snapshot.recipients.entries()) {
+		if (version !== revision) return
+		if (
+			stopping.value ||
+			props.disabled ||
+			!ready.value ||
+			snapshot !== input.value ||
+			expires_at * 1000 <= Date.now()
+		)
+			break
+		const row = ref<Attempt>({ recipient, pending: true })
+		attempts.value.push(row.value)
+		try {
+			const receipt = await request('amanda_dispatch', {
+				...snapshot,
+				fingerprint,
+				confirmed: true,
+				index,
+			})
+			if (version !== revision) return
+			if (!matchesReceipt(receipt, recipient)) throw new Error()
+			row.value.result = receipt
+			if (receipt.state !== 'accepted') break
+			accepted++
+		} catch {
+			if (version !== revision) return
+			break
+		} finally {
+			row.value.pending = false
+		}
+	}
+	for (const row of attempts.value) unresolved.value.add(row.recipient)
+	const count = attempts.value.length
+	const rest = snapshot.recipients.length - count
+	message.value =
+		'阿里邮箱已受理 ' +
+		accepted +
+		' 封，未提交 ' +
+		rest +
+		' 封。' +
+		(accepted < count ? '请核实最后一封的结果。' : '') +
+		'不会自动重发或续发，请刷新额度和回执。'
+	needsRefresh.value = true
+	stage.value = 'idle'
+	edit()
+	selected.value = []
+}
+</script>
+
+<style scoped>
+.amanda {
+	overflow-wrap: anywhere;
+}
+dl {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 4px 14px;
+}
+dt {
+	color: var(--n-text-color-3, inherit);
+}
+dd {
+	margin: 0;
+}
+@media (max-width: 480px) {
+	dl {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	dt {
+		font-size: 13px;
+	}
+	dd {
+		margin-bottom: 6px;
+	}
+}
+.addresses {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	max-height: 240px;
+	overflow: auto;
+}
+pre {
+	font: inherit;
+	white-space: pre-wrap;
+}
+.signature {
+	padding-top: 12px;
+	border-top: 1px solid var(--n-border-color);
+}
+</style>

@@ -14,6 +14,8 @@ import stat
 import sys
 from pathlib import Path
 
+from core_entry import AMANDA, AMANDA_OWNER, AMANDA_REVISION, amanda_mode, outreach_key
+
 sys.path.insert(0, str(Path(__file__).resolve().parent / "guard"))
 from rules import alimail_targets  # noqa: E402
 
@@ -38,8 +40,7 @@ FIXED = {
     "DBNAME": "billionmail", "DBUSER": "billionmail", "HTTP_PORT": "80", "HTTPS_PORT": "443",
     "FAIL2BAN_INIT": "n", "IP_WHITELIST_ENABLE": "false",
     "BILLIONMAIL_MAIL_DELIVERY_ENABLED": "false", "BILLIONMAIL_LOCAL_FUNCTIONAL_ENABLED": "true",
-    # Ceiling for the owner's HTTPS email provider only; SMTP stays hard off and
-    # nothing sends until the owner switches the provider on with a key.
+    # Ceiling for the owner's HTTPS provider. General SMTP stays hard off.
     "BILLIONMAIL_MAIL_HTTPS_PERMITTED": "true",
     # Selects the exact HTTPS host/origin policy in core instead of loopback-only.
     "BILLIONMAIL_OKWHIP_DEPLOY_PROFILE": "production-v1",
@@ -59,7 +60,7 @@ OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CL
             "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE", "BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING",
             "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "BILLIONMAIL_OKWHIP_MCP_IMPORT",
             "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", "OKWHIP_AB_TEST_RECIPIENTS", U2_ORIGIN,
-            "ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4"}
+            "ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4", AMANDA_OWNER, AMANDA_REVISION}
 # Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
 # a Unix socket in this host directory, created at boot by tmpfiles.
 MCP_SOCKET_DIR = "/run/okwhip-mcp"
@@ -73,7 +74,7 @@ REQUIRED = (set(FIXED) | GENERATED | {
 } | {k + "_NET" + v for k in NETWORKS for v in "46"} | {k + "_GATEWAY" + v for k in NETWORKS for v in "46"}
             | {k + "_IPV" + v for k in HOSTS for v in "46"})
 # Feature switches the owner may turn on; anything else BILLIONMAIL_OKWHIP_* is refused.
-FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", U2_ISSUANCE, "BILLIONMAIL_OKWHIP_U3_ENABLED",
+FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", U2_ISSUANCE, "BILLIONMAIL_OKWHIP_U3_ENABLED", AMANDA,
             "BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED",
             "BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "BILLIONMAIL_OKWHIP_U5_ENABLED",
             "BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "BILLIONMAIL_OKWHIP_W1_ENABLED", "BILLIONMAIL_OKWHIP_W2_ENABLED"}
@@ -222,7 +223,7 @@ def load(path, check_owner_files=True):
     _sso(values)
     _mcp(values)
     enabled = bool(alimail_targets(values))
-    if enabled or "OKWHIP_AB_TEST_RECIPIENTS" in values:
+    if not amanda_mode(values) and (enabled or "OKWHIP_AB_TEST_RECIPIENTS" in values):
         # Preserve the existing private test lock. The mailer still enforces
         # its own exact cohort before dispatch, including for legacy states.
         cohort = values.get("OKWHIP_AB_TEST_RECIPIENTS", "").lower().split(",")
@@ -238,7 +239,6 @@ def load(path, check_owner_files=True):
 
 
 def alimail_files(path):
-    from core_entry import outreach_key
     for name in ("outreach-key", "outreach-broker-token"):
         owner_path(path / name)
     outreach_key(path, owner_path(path / "ai-broker-token").read_bytes(), owner_path(path / "ai-master-key").read_bytes())

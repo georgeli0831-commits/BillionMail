@@ -100,7 +100,11 @@ func validText(v string, min, max int, multiline bool) bool {
 	return true
 }
 
-func render(m Message) ([]byte, error) {
+const optOutText = "To stop receiving these emails, reply \"unsubscribe\" or use this link:\n"
+
+func render(m Message) ([]byte, error) { return renderEnvelope(m, false) }
+
+func renderEnvelope(m Message, amanda bool) ([]byte, error) {
 	if err := ValidateIdentity(m.Email, m.Name); err != nil {
 		return nil, err
 	}
@@ -122,7 +126,13 @@ func render(m Message) ([]byte, error) {
 	} else if !referencePattern.MatchString(id) {
 		return nil, ErrMessage
 	}
-	from := (&mail.Address{Name: m.Name, Address: m.Email}).String()
+	name := m.Name
+	footer := "-- \n" + strings.TrimSpace(m.Company) + "\n" + strings.TrimSpace(postal) + "\n" + optOutText + m.UnsubscribeURL
+	if amanda {
+		name = AmandaDisplayName
+		footer = AmandaFooter(m.UnsubscribeURL)
+	}
+	from := (&mail.Address{Name: name, Address: m.Email}).String()
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, from, m.To)
 	fmt.Fprintf(&out, "Subject: %s\r\n", mime.BEncoding.Encode("utf-8", m.Subject))
@@ -130,8 +140,7 @@ func render(m Message) ([]byte, error) {
 	fmt.Fprintf(&out, "List-Unsubscribe: <%s>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", m.UnsubscribeURL)
 	out.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	w := quotedprintable.NewWriter(&out)
-	_, err := fmt.Fprintf(w, "%s\n\n-- \n%s\n%s\nTo stop receiving these emails, reply \"unsubscribe\" or use this link:\n%s\n",
-		strings.TrimSpace(body), strings.TrimSpace(m.Company), strings.TrimSpace(postal), m.UnsubscribeURL)
+	_, err := fmt.Fprintf(w, "%s\n\n%s\n", strings.TrimSpace(body), footer)
 	if err != nil || w.Close() != nil {
 		return nil, ErrMessage
 	}
