@@ -21,6 +21,7 @@ export interface ABMailVariant {
 
 export interface ABMailRun {
 	id: number
+	a_only?: boolean // Older two-version runs omit the field.
 	consent_reference: string
 	created_at: number
 	expires_at: number
@@ -40,6 +41,7 @@ interface ABMailStatus {
 }
 
 interface ABMailPrepare {
+	a_only: boolean
 	recipients: string[]
 	consent_reference: string
 	confirmed: boolean
@@ -73,6 +75,7 @@ const post = <T>(path: string, data: object) => instance.post<T, T>(abBase + pat
 
 export const getABMailStatus = (id = 0) => post<ABMailStatus>('status', { id })
 export const prepareABMail = (input: ABMailPrepare) => post<ABMailRun>('prepare', input)
+export const closeABMail = (run_id: number) => post<ABMailRun>('close', { run_id, confirmed: true })
 export const previewABMail = (run_id: number, variant: ABVariant) =>
 	post<ABMailPreview>('preview', { run_id, variant })
 export const queueABMail = ({ run_id, variant, fingerprint }: ABMailPreview) =>

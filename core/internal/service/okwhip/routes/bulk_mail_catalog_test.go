@@ -55,7 +55,7 @@ func TestABMailOperationsRequireAdminUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []string{"status", "prepare", "preview", "queue", "proof"} {
+	for _, action := range []string{"status", "prepare", "preview", "queue", "proof", "close"} {
 		path := "/api/okwhip/v1/sourcing/batches/mail_ab_" + action
 		if off.Contains("POST", path) || !on.Contains("POST", path) || on.Contains("GET", path) ||
 			authz.Exempt("POST", path) || authz.LegacyExempt(path) || authz.IsReadonly("POST", path) {

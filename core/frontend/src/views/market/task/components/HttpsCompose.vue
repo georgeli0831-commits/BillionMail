@@ -258,8 +258,15 @@ async function load() {
 		}
 		sender.value = selectSender(senderOptions.value, sender.value, settings.default_sender_email)
 		postalAddress.value = settings.postal_address || ''
-		abEnabled.value = (await getABMailStatus().catch(() => undefined))?.enabled ?? false
-		if (abEnabled.value && route.query.mode === 'ab') mode.value = 'ab'
+		const abStatus = await getABMailStatus().catch(() => undefined)
+		abEnabled.value = abStatus?.enabled ?? false
+		if (route.query.mode === 'ab') {
+			if (abEnabled.value) mode.value = 'ab'
+			else
+				loadError.value = abStatus
+					? '当前未启用五址测试，请核对后台设置。'
+					: '无法核对五址测试状态，请确认管理员权限后重试。'
+		}
 	} catch {
 		loadError.value = '无法读取发件设置或模板，请稍后重试。'
 	} finally {

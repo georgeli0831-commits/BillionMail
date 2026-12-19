@@ -22,3 +22,7 @@ type MailABQueueReq struct {
 type MailABProofReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_ab_proof" method:"post" tags:"邮件营销" summary:"核实首封邮件的原始邮件头"`
 }
+
+type MailABCloseReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_ab_close" method:"post" tags:"邮件营销" summary:"确认结束本次五址投递测试"`
+}

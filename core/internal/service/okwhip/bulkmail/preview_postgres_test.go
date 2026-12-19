@@ -6,9 +6,11 @@ import (
 	"billionmail-core/internal/service/okwhip/suppression"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	_ "github.com/gogf/gf/contrib/drivers/pgsql/v2"
 	"github.com/gogf/gf/v2/database/gdb"
@@ -18,10 +20,31 @@ func TestPostgresBulkMailPreview(t *testing.T) {
 	if os.Getenv("OKWHIP_BULK_PREVIEW_TEST_POSTGRES") != "true" {
 		t.Skip("isolated preview database required")
 	}
+	t.Run("two_versions", func(t *testing.T) { verifyBulkPreviewFixture(t, false) })
+	t.Run("a_only", func(t *testing.T) { verifyBulkPreviewFixture(t, true) })
+}
+
+func verifyBulkPreviewFixture(t *testing.T, aOnly bool) {
 	t.Setenv("BILLIONMAIL_OKWHIP_U1_ENABLED", "true")
+	t.Setenv(abCohortEnv, "")
 	ctx := context.Background()
-	db, err := gdb.New(gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: "25497", User: "bulk_preview_fixture",
-		Pass: "synthetic-bulk-preview-fixture-only", Name: "bulk_preview_fixture"})
+	port := os.Getenv("OKWHIP_BULK_PREVIEW_TEST_PORT")
+	if port == "" {
+		port = "25497"
+	}
+	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: port, User: "bulk_preview_fixture",
+		Pass: "synthetic-bulk-preview-fixture-only", Name: "bulk_preview_fixture"}
+	admin, err := gdb.New(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close(ctx) })
+	node.Namespace = fmt.Sprintf("bulk_preview_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+node.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(ctx, "DROP SCHEMA "+node.Namespace+" CASCADE") })
+	db, err := gdb.New(node)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +135,7 @@ func TestPostgresBulkMailPreview(t *testing.T) {
 	}
 	verifyReviewSubmission(t, ctx, db)
 	verifyCampaignQueue(t, ctx, db)
-	verifyABRun(t, ctx, db)
+	verifyABRun(t, ctx, db, aOnly)
 	verifyManualCampaign(t, ctx, db)
 	verifyConsentEvidence(t, ctx, db)
 }
