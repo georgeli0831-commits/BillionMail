@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reactive } from 'vue'
 import { componentAt } from './local-ai-fixtures.mjs'
+import * as groups from '../src/views/mail-groups/groups.ts'
 import * as sheet from '../src/views/market/task/sheet-recipients.ts'
 import * as amandaSheet from '../src/views/market/task/amanda-sheet.ts'
 import * as amanda from '../src/views/market/task/amanda.ts'
@@ -9,6 +10,9 @@ import * as amanda from '../src/views/market/task/amanda.ts'
 const composer = (props = {}) =>
 	componentAt('market/task/components/BulkComposer.vue', props, {
 		'../amanda-sheet': amandaSheet,
+		'../sheet-recipients': sheet,
+		'@/views/mail-groups/GroupManager.vue': {},
+		'@/views/mail-groups/groups': groups,
 		'@/views/outreach/sourcing/BulkMailCampaign.vue': {},
 		'@/views/outreach/sourcing/BulkMailPreview.vue': {},
 		'./AmandaCompose.vue': {},
@@ -30,6 +34,46 @@ const saved = (items, id) => ({
 	recipient_count: items.length,
 	status: 'pending_review',
 	snapshot: { batch_id: 0, rows: items },
+})
+
+test('group picks are local, use the checked sheet pipeline and invalidate earlier reviews on changes', async () => {
+	const page = await composer({ amanda: true })
+	page.sheetChanged(addresses(rows))
+	assert.equal(page.selectedContacts.value.length, 700)
+	page.review.value = saved(rows, 1)
+	const chosen = rows.map(row => row.delivery_address)
+	page.pickGroup(chosen, 11)
+	assert.equal(page.source.value, 'group')
+	assert.equal(page.reviewInput.value, addresses(rows))
+	assert.equal(page.readyReview.value, null)
+	page.review.value = saved(rows, 2)
+	page.campaignBusy.value = true
+	page.pickGroup([chosen[1]], 11)
+	page.dropAddress(chosen[0])
+	assert.equal(page.review.value.id, 2)
+	page.campaignBusy.value = false
+	page.dropAddress(chosen[0])
+	assert.equal(page.review.value, null)
+	assert.equal(page.selectedContacts.value.length, 699)
+	page.pickGroup(['invalid'], 11)
+	page.pickGroup([chosen[0], chosen[0].toLowerCase()], 11)
+	assert.equal(page.selectedContacts.value.length, 699)
+	page.pickGroup(chosen.slice(0, 5), 11)
+	page.review.value = saved(rows.slice(0, 5), 3)
+	page.groupsChanged(22)
+	page.groupsChanged(0)
+	assert.equal(page.review.value.id, 3)
+	page.groupsChanged(11)
+	assert.equal(page.source.value, 'group')
+	assert.equal(page.reviewInput.value, '')
+	assert.equal(page.groupAddresses.value.length, 0)
+	assert.equal(page.readyReview.value, null)
+	page.source.value = 'manual'
+	page.addresses.value = 'First@EXAMPLE.invalid; user@example.invalid'
+	assert.equal(page.selectedContacts.value.join(','), 'First@example.invalid,user@example.invalid')
+	const resend = await composer()
+	resend.pickGroup(chosen, 11)
+	assert.equal(resend.source.value, 'sheet')
 })
 
 test('700 local rows can be reviewed in 14 explicit groups without sending', async () => {

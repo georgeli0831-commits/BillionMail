@@ -8,6 +8,9 @@ import (
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
+func (c *ControllerV1) MailAmandaGroups(ctx context.Context, _ *v1.MailAmandaGroupsReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaGroups)
+}
 func (c *ControllerV1) MailAmandaThreads(ctx context.Context, _ *v1.MailAmandaThreadsReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaConversations)
 }

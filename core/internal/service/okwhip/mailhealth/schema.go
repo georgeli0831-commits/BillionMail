@@ -10,6 +10,16 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_limits (
  id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0), stamp BIGINT NOT NULL,
  daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 0 AND 2000))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_groups (
+ id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0),
+ name TEXT NOT NULL CHECK(char_length(name) BETWEEN 1 AND 60),
+ version BIGINT NOT NULL DEFAULT 1 CHECK(version>0))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS okwhip_amanda_group_name ON okwhip_amanda_groups(actor,lower(name))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_group_members (
+ group_id BIGINT NOT NULL REFERENCES okwhip_amanda_groups(id) ON DELETE CASCADE,
+ email_key TEXT NOT NULL CHECK(octet_length(email_key) BETWEEN 1 AND 320),
+ address TEXT NOT NULL CHECK(octet_length(address) BETWEEN 1 AND 320),
+ ordinal BIGSERIAL NOT NULL, PRIMARY KEY(group_id,email_key))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_outreach_deliveries (
  id BIGSERIAL PRIMARY KEY, reference TEXT UNIQUE NOT NULL, email TEXT NOT NULL, company_domain TEXT NOT NULL,
  mailbox TEXT NOT NULL REFERENCES okwhip_outreach_mailboxes(email), scheduled_at BIGINT NOT NULL, next_at BIGINT NOT NULL,
