@@ -36,11 +36,16 @@
 			</section>
 			<template v-else>
 				<n-flex align="center" justify="space-between">
-					<span
-						>共 {{ data.groups.length }} 个分组 · 当前页面勾选 {{ recipients.length }} 个邮箱</span
-					>
+					<span>共 {{ data.groups.length }} 个分组 · 本次选中 {{ targets.length }} 个邮箱</span>
 					<n-button size="small" :disabled="locked" @click="refresh">刷新分组</n-button>
 				</n-flex>
+				<p v-if="!allowPick && targets.length" class="target-summary">
+					<strong>本次分组</strong>
+					<bdi v-for="address in targets" :key="address">{{ address }}</bdi>
+				</p>
+				<p v-else-if="!allowPick" class="note">
+					在会话列表勾选客户后点「批量分组」，也可点客户旁的「分组」。
+				</p>
 				<p v-if="notice" class="note" role="status">{{ notice }}</p>
 				<n-alert v-if="error" type="warning" role="alert">{{ error }}</n-alert>
 				<div v-if="!error" class="group-grid">
@@ -111,7 +116,7 @@
 								>
 							</n-flex>
 						</template>
-						<template v-if="recipients.length">
+						<template v-if="targets.length">
 							<p v-if="!incoming" role="alert">请核对当前勾选的邮箱地址，一次最多 1,000 个。</p>
 							<template v-else>
 								<n-flex>
@@ -120,10 +125,10 @@
 										type="primary"
 										:disabled="locked || !adding.length || overCapacity"
 										@click="stageMembers('add')">
-										加入当前勾选（{{ adding.length }}）
+										{{ allowPick ? '加入当前勾选' : '加入此组' }}（{{ adding.length }}）
 									</n-button>
 									<n-button :disabled="locked || !removing.length" @click="stageMembers('current')">
-										移出当前勾选（{{ removing.length }}）
+										{{ allowPick ? '移出当前勾选' : '移出此组' }}（{{ removing.length }}）
 									</n-button>
 								</n-flex>
 								<p v-if="overCapacity" role="alert">加入后超过 1,000 人，请减少勾选数量。</p>
@@ -182,7 +187,15 @@
 								使用所选邮箱只会填入收件人，后续仍需你核对名单和确认发送。
 							</p>
 						</template>
-						<p v-else class="note">组内暂无成员。先在页面勾选客户，再点「加入当前勾选」。</p>
+						<p v-else class="note">
+							组内暂无成员。{{
+								allowPick
+									? '先在页面勾选客户，再点「加入当前勾选」。'
+									: targets.length
+										? '点击「加入此组」添加上方选中的客户。'
+										: '请先在列表勾选客户。'
+							}}
+						</p>
 					</section>
 					<p v-else-if="busy" role="status">正在读取分组…</p>
 					<p v-else class="note">选择分组查看成员。仅打开分组不会提交当前勾选的邮箱。</p>
@@ -229,7 +242,9 @@ const destructive = computed(
 	() => pending.value?.input.action === 'delete' || pending.value?.input.action === 'remove'
 )
 const active = computed(() => data.value.groups.find(g => g.id === data.value.group_id))
-const incoming = computed(() => uniqueAddresses(props.recipients))
+const single = ref('')
+const targets = computed(() => (single.value ? [single.value] : props.recipients))
+const incoming = computed(() => uniqueAddresses(targets.value))
 const differences = computed(() => {
 	const current = new Set(data.value.recipients.map(email => email.toLowerCase()))
 	const desired = new Set(incoming.value?.map(email => email.toLowerCase()) ?? [])
@@ -271,6 +286,7 @@ function clear() {
 	busy.value = false
 	writing.value = false
 	visible.value = false
+	single.value = ''
 	data.value = blank()
 	newName.value = notice.value = error.value = ''
 	resetSelection()
@@ -292,7 +308,7 @@ watch(
 	{ flush: 'sync' }
 )
 watch(
-	() => JSON.stringify(props.recipients),
+	() => JSON.stringify(targets.value),
 	() => {
 		if (pending.value && !writing.value && 'recipients' in pending.value.input) {
 			pending.value = null
@@ -349,6 +365,12 @@ function open() {
 	visible.value = true
 	return refresh()
 }
+function openFor(address: string) {
+	if (visible.value || locked.value || props.allowPick || !uniqueAddresses([address])) return
+	single.value = address
+	return open()
+}
+defineExpose({ open, openFor })
 function refresh() {
 	if (!pending.value) return request({ action: 'list' })
 }
@@ -389,7 +411,7 @@ function stageName(action: 'create' | 'rename') {
 		pending.value = {
 			input: { action, name, confirmed: true },
 			title: '添加分组',
-			detail: '创建空分组「' + name + '」。当前页面勾选的邮箱不会自动加入。',
+			detail: '创建空分组「' + name + '」。创建后可继续将选中的客户加入该组。',
 		}
 	} else if (group && name !== group.name) {
 		pending.value = {
@@ -462,6 +484,16 @@ function confirmChange() {
 	max-height: 72vh;
 	overflow-y: auto;
 	overflow-wrap: anywhere;
+}
+.target-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	background: var(--color-primary-2);
+	border-radius: 6px;
+	padding: 8px 12px;
+	max-height: 112px;
+	overflow: auto;
 }
 .group-manager :is(h3, p, ul) {
 	margin: 0;

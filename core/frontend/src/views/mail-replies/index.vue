@@ -12,6 +12,7 @@
 					>今日剩余 <strong>{{ list.remaining }}</strong> / {{ list.daily_limit }} 封</span
 				>
 				<GroupManager
+					ref="groupManager"
 					:recipients="groupRecipients"
 					:disabled="locked && stage !== 'updatingGroups'"
 					@changed="refreshGroups()" />
@@ -67,16 +68,50 @@
 						aria-label="搜索客户邮箱或主题"
 						placeholder="搜索客户邮箱或主题" />
 				</div>
+				<div class="group-selection" role="group" aria-label="选择分组客户">
+					<label title="只勾选当前筛选结果中的客户">
+						<input
+							type="checkbox"
+							:checked="allChecked"
+							:indeterminate="!!groupRecipients.length && !allChecked"
+							:disabled="locked || !visibleCustomers.size"
+							@change="toggleAllCustomers" />
+						全选
+					</label>
+					<button
+						v-if="groupRecipients.length"
+						type="button"
+						class="clear-selection"
+						:disabled="locked"
+						@click="checkedCustomers.clear()">
+						清空
+					</button>
+					<button
+						type="button"
+						class="batch-group"
+						:disabled="locked || !groupRecipients.length"
+						@click="groupManager?.open()">
+						批量分组（{{ groupRecipients.length }}）
+					</button>
+				</div>
 				<ul class="thread-list">
-					<li v-for="row in filtered" :key="row.id">
+					<li v-for="row in filtered" :key="row.id" :class="{ viewing: row.id === selectedId }">
+						<label class="row-check">
+							<input
+								type="checkbox"
+								:aria-label="'勾选客户 ' + row.recipient"
+								:checked="checkedCustomers.has(row.recipient.toLowerCase())"
+								:disabled="locked"
+								@change="toggleCustomer(row.recipient)" />
+						</label>
 						<button
+							class="open-thread"
 							type="button"
 							:aria-pressed="row.id === selectedId"
 							:disabled="locked"
 							@click="choose(row.id)">
 							<strong class="thread-customer">
 								<bdi>{{ row.recipient }}</bdi>
-								<span v-if="row.unread" class="unread">{{ row.unread }} 未读</span>
 							</strong>
 							<span>{{ row.subject || '无主题' }}</span>
 							<small>
@@ -85,6 +120,17 @@
 								{{ drafts.has(row.id) ? ' · 草稿' : suggestion(row) ? ' · AI 草稿' : '' }}
 							</small>
 						</button>
+						<div class="row-actions">
+							<span v-if="row.unread" class="unread">{{ row.unread }} 未读</span>
+							<button
+								type="button"
+								class="row-group"
+								:title="'单独分组 ' + row.recipient"
+								:disabled="locked"
+								@click="groupOne(row.recipient)">
+								分组
+							</button>
+						</div>
 					</li>
 				</ul>
 				<p v-if="!filtered.length && !busy && !groupProblem" class="empty">
@@ -270,7 +316,51 @@ const filtered = computed(() => {
 	)
 })
 const active = computed(() => filtered.value.find(t => t.id === selectedId.value))
-const groupRecipients = computed(() => (active.value ? [active.value.recipient] : []))
+// Opening a conversation marks it read. Grouping works only on explicit
+// email selections and must never depend on the currently displayed thread.
+const groupManager = ref<InstanceType<typeof GroupManager>>()
+const checkedCustomers = ref(new Set<string>())
+const visibleCustomers = computed(() => {
+	const byEmail = new Map<string, string>()
+	for (const row of filtered.value) {
+		const key = row.recipient.toLowerCase()
+		if (!byEmail.has(key)) byEmail.set(key, row.recipient)
+	}
+	return byEmail
+})
+const groupRecipients = computed(() =>
+	Array.from(visibleCustomers.value)
+		.filter(([key]) => checkedCustomers.value.has(key))
+		.map(([, recipient]) => recipient)
+)
+const allChecked = computed(
+	() =>
+		visibleCustomers.value.size > 0 && groupRecipients.value.length === visibleCustomers.value.size
+)
+watch(
+	visibleCustomers,
+	visible => {
+		for (const email of checkedCustomers.value) {
+			if (!visible.has(email)) checkedCustomers.value.delete(email)
+		}
+	},
+	{ flush: 'sync' }
+)
+function toggleCustomer(email: string) {
+	const key = email.toLowerCase()
+	if (locked.value || !visibleCustomers.value.has(key)) return
+	if (!checkedCustomers.value.delete(key)) checkedCustomers.value.add(key)
+}
+function toggleAllCustomers() {
+	if (locked.value) return
+	checkedCustomers.value = allChecked.value
+		? new Set<string>()
+		: new Set(visibleCustomers.value.keys())
+}
+function groupOne(email: string) {
+	if (!locked.value && visibleCustomers.value.has(email.toLowerCase()))
+		return groupManager.value?.openFor(email)
+}
 function suggestion(row: MailThread) {
 	if (
 		row.draft_state !== 'ready' ||
@@ -614,6 +704,7 @@ function clearSession() {
 	list.value = undefined
 	prepared.value = undefined
 	selectedId.value = ''
+	checkedCustomers.value.clear()
 	notice.value = ''
 	problem.value = ''
 	search.value = ''
@@ -726,7 +817,7 @@ small,
 }
 .reply-grid {
 	display: grid;
-	grid-template-columns: minmax(232px, 30%) minmax(0, 1fr);
+	grid-template-columns: minmax(290px, 30%) minmax(0, 1fr);
 	gap: 16px;
 	align-items: start;
 }
@@ -772,25 +863,101 @@ small,
 .thread-list {
 	max-height: 62vh;
 }
-.thread-list button {
+.group-selection {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 6px 10px 6px 0;
+	border-bottom: 1px solid var(--color-border-1);
+	font-size: 13px;
+}
+.group-selection label,
+.row-check {
+	display: flex;
+	align-items: center;
+	cursor: pointer;
+	min-height: 36px;
+}
+.group-selection input,
+.row-check input {
+	width: 17px;
+	height: 17px;
+	margin: 0 8px 0 13px;
+	cursor: pointer;
+	accent-color: var(--color-primary-1);
+}
+.group-selection button,
+.row-group {
+	color: var(--color-primary-hover-1);
+	background: var(--color-bg-1);
+	border: 1px solid currentColor;
+	border-radius: 5px;
+	min-height: 32px;
+	cursor: pointer;
+	white-space: nowrap;
+	padding: 4px 10px;
+	font-size: 13px;
+}
+.group-selection .clear-selection {
+	color: var(--color-text-2);
+	border: 0;
+	padding-inline: 6px;
+}
+.group-selection .batch-group {
+	margin-left: auto;
+}
+.group-selection button:disabled,
+.thread-list .row-group:disabled {
+	cursor: default;
+	color: var(--color-text-3);
+	border-color: var(--color-border-1);
+}
+.group-selection button:enabled:hover,
+.row-group:enabled:hover {
+	background: var(--color-primary-2);
+}
+.thread-list li {
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr) auto;
+	align-items: stretch;
+	border-bottom: 1px solid var(--color-border-1);
+}
+.thread-list li:hover {
+	background: var(--color-bg-2);
+}
+.thread-list li.viewing {
+	background: var(--color-primary-2);
+	box-shadow: inset 3px 0 var(--color-primary-1);
+}
+.row-actions {
+	grid-area: 1 / 3;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 8px;
+	padding: 10px 10px 10px 6px;
+}
+.row-group {
+	margin-top: auto;
+}
+.thread-list .open-thread {
+	grid-area: 1 / 2;
 	background: transparent;
 	border: 0;
 	text-align: left;
 	cursor: pointer;
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 5px;
 	width: 100%;
-	padding: 14px 16px;
+	padding: 12px 0;
 	color: inherit;
 	line-height: 1.5;
-	border-bottom: 1px solid var(--color-border-1);
 }
-.thread-list button:hover {
-	background: var(--color-bg-2);
-}
-.thread-list button[aria-pressed='true'] {
-	background: var(--color-primary-2);
-	box-shadow: inset 3px 0 var(--color-primary-1);
+.thread-customer bdi {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .thread-list button:focus-visible {
 	outline: 2px solid var(--color-primary-1);
@@ -854,11 +1021,15 @@ pre {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.thread-list {
-		max-height: 175px;
+		max-height: 206px;
 	}
-	.thread-list button {
+	.thread-list .open-thread {
 		gap: 2px;
-		padding: 9px 14px;
+		padding: 10px 0;
+	}
+	.row-group,
+	.group-selection button {
+		min-height: 36px;
 	}
 }
 @media (max-width: 640px) {

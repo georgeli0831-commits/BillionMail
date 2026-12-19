@@ -339,6 +339,54 @@ test('malformed draft metadata fails closed and an older automatic refresh canno
 	assert.equal(count, 3)
 })
 
+test('only explicit visible, unique customers can be grouped and clicks never read a thread', async () => {
+	const repeated = {
+		...thread,
+		id: 'ws-' + 'a'.repeat(32),
+		recipient: thread.recipient.toUpperCase(),
+	}
+	const { page, calls, inboxCalls, unmount } = await fixture({
+		list: () => ({ ...settings, threads: [thread, other, repeated] }),
+	})
+	assert.equal(page.filtered.value.length, 3)
+	assert.equal(page.groupRecipients.value.length, 0)
+	page.draft.value = 'preserve this reply'
+	const opened = []
+	page.groupManager.value = { openFor: email => opened.push(email) }
+	page.toggleCustomer(thread.recipient)
+	page.groupOne(other.recipient)
+	page.groupOne('not-in-results@example.invalid')
+	assert.deepEqual(opened, [other.recipient])
+	assert.equal(page.groupRecipients.value.join(), thread.recipient)
+	assert.equal(page.allChecked.value, false)
+	page.toggleAllCustomers()
+	assert.equal(page.allChecked.value, true)
+	assert.equal(page.groupRecipients.value.join(), [thread.recipient, other.recipient].join())
+	page.search.value = 'first'
+	assert.equal(page.groupRecipients.value.join(), thread.recipient)
+	page.search.value = ''
+	assert.equal(page.allChecked.value, false)
+	assert.equal(page.groupRecipients.value.join(), thread.recipient)
+	page.toggleCustomer(repeated.recipient)
+	assert.equal(page.groupRecipients.value.length, 0)
+	page.toggleAllCustomers()
+	page.toggleAllCustomers()
+	assert.equal(page.groupRecipients.value.length, 0)
+	page.toggleCustomer(other.recipient)
+	assert.equal(page.selectedId.value, thread.id)
+	assert.equal(page.draft.value, 'preserve this reply')
+	assert.deepEqual(inboxCalls, [])
+	assert.deepEqual(calls, [['amanda_threads', { sync: false }]])
+	await page.preview()
+	page.toggleAllCustomers()
+	page.toggleCustomer(other.recipient)
+	page.groupOne(thread.recipient)
+	assert.equal(page.groupRecipients.value.join(), other.recipient)
+	assert.deepEqual(opened, [other.recipient])
+	unmount()
+	assert.equal(page.checkedCustomers.value.size, 0)
+})
+
 test('group filter and search intersect without switching drafts, syncing or sending', async () => {
 	let addresses = ['FIRST@example.invalid']
 	const { page, groupCalls, calls } = await fixture({
@@ -347,6 +395,8 @@ test('group filter and search intersect without switching drafts, syncing or sen
 	assert.deepEqual(groupCalls, [{ action: 'list' }])
 	page.draft.value = 'draft for first'
 	await page.refreshGroups(17)
+	assert.equal(page.groupRecipients.value.length, 0)
+	page.toggleCustomer(thread.recipient)
 	assert.equal(page.filtered.value.length, 1)
 	assert.equal(page.groupRecipients.value.join(), thread.recipient)
 	page.search.value = 'other'

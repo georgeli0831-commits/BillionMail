@@ -55,6 +55,29 @@ async function setup(handler, overrides = {}) {
 	return { page, calls, events, props, user, unmount }
 }
 
+test('row action isolates the intended address from unrelated checkbox changes until close', async () => {
+	const { page, props, calls } = await setup(
+		input => (input.action === 'list' ? list(data()) : data()),
+		{ allowPick: false, recipients: [a] }
+	)
+	await page.openFor(c)
+	await page.choose(17)
+	page.stageMembers('add')
+	props.recipients = [b]
+	assert.equal(page.pending.value.input.recipients.join(), c)
+	assert.deepEqual(calls, [{ action: 'list' }, { action: 'members', group_id: 17 }])
+	page.close()
+	assert.equal(page.targets.value.join(), b)
+	await page.open()
+	await page.choose(17)
+	page.stageMembers('current')
+	assert.equal(page.pending.value.input.recipients.join(), b)
+	page.close()
+	props.disabled = true
+	await page.openFor(a)
+	assert.equal(page.visible.value, false)
+})
+
 test('group parser accepts precise IDs, Unicode labels and 1000 addresses, rejects malformed group data', () => {
 	assert.deepEqual(groups.readGroups(empty()), empty())
 	const full = data(
