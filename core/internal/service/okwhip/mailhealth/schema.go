@@ -7,6 +7,9 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_outreach_mailboxes (
  email TEXT PRIMARY KEY, name TEXT NOT NULL, credential TEXT NOT NULL, limits JSONB NOT NULL,
  active BOOLEAN NOT NULL, activated BIGINT NOT NULL, updated_by BIGINT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_limits (
+ id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0), stamp BIGINT NOT NULL,
+ daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 0 AND 2000))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_outreach_deliveries (
  id BIGSERIAL PRIMARY KEY, reference TEXT UNIQUE NOT NULL, email TEXT NOT NULL, company_domain TEXT NOT NULL,
  mailbox TEXT NOT NULL REFERENCES okwhip_outreach_mailboxes(email), scheduled_at BIGINT NOT NULL, next_at BIGINT NOT NULL,

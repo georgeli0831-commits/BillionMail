@@ -124,7 +124,7 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 	result, err := operation(ctx, db, actor, input)
 	if err != nil {
 		switch any(input).(type) {
-		case outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest:
+		case outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
 			return fail(1006, outreach.PublicError(err))
 		}
 		if receipt, ok := any(result).(outreach.Receipt); ok {

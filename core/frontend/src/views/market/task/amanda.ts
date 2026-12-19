@@ -1,5 +1,13 @@
 // A manual reply never shares a queue, transport, or receipt with a marketing campaign.
 export const mailbox = 'amanda@okwhiptrade.com'
+const enterpriseMax = 2000
+function validLimit(value: number) {
+	return Number.isSafeInteger(value) && value >= 0 && value <= enterpriseMax
+}
+export function parseDailyLimit(text: string): number | null {
+	const value = Number(text)
+	return /^(0|[1-9]\d{0,3})$/.test(text) && validLimit(value) ? value : null
+}
 export const displayName = 'Amanda | OK Whip'
 export const dispositions = {
 	accepted: '阿里邮箱已受理',
@@ -18,6 +26,8 @@ export interface AmandaStatus {
 	reply_to: string
 	company: string
 	postal_address: string
+	can_set_limit?: boolean
+	custom_limit?: number
 	daily_limit: number
 	remaining: number
 	enabled: boolean
@@ -58,9 +68,9 @@ export function readStatus(value: AmandaStatus, eligible: string[]) {
 		typeof value.postal_address !== 'string' ||
 		typeof value.enabled !== 'boolean' ||
 		typeof value.block_reason !== 'string' ||
-		!Number.isSafeInteger(value.daily_limit) ||
-		value.daily_limit < 0 ||
-		value.daily_limit > 50 ||
+		!validLimit(value.daily_limit) ||
+		(value.custom_limit !== undefined && !validLimit(value.custom_limit)) ||
+		(value.can_set_limit !== undefined && typeof value.can_set_limit !== 'boolean') ||
 		!Number.isSafeInteger(value.remaining) ||
 		value.remaining < 0 ||
 		value.remaining > value.daily_limit ||

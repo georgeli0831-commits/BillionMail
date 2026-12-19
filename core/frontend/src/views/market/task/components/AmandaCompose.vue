@@ -24,13 +24,73 @@
 				<dd v-if="needsRefresh">发送后需刷新额度和回执</dd>
 				<dd v-else>剩余 {{ identity.remaining }} 封 / 每天 {{ identity.daily_limit }} 封</dd>
 			</dl>
+			<template v-if="canSetLimit && !prepared">
+				<n-flex align="center" class="mt-12px">
+					<span>{{
+						status?.custom_limit ? '手动上限 · 每天 ' + status.custom_limit + ' 封' : '使用分周上限'
+					}}</span>
+					<n-button v-if="!editingLimit" size="small" :disabled="locked" @click="openLimit"
+						>设置每日上限</n-button
+					>
+				</n-flex>
+				<n-card v-if="editingLimit" size="small" class="mt-12px" title="Amanda 每日上限">
+					<p>
+						阿里邮箱免费版全企业共享每天 2,000
+						个外部收件人额度。单个账号另有动态限频，实际可发量可能更低。
+					</p>
+					<p class="my-12px">
+						手动上限为 1 到 2,000 封，持续生效。输入 0 恢复分周上限（每天 5、10、15、25、40
+						封）。每组仍最多 {{ RECIPIENT_LIMIT }} 人，仍需有效许可和客户明确请求。
+					</p>
+					<n-flex align="center">
+						<n-input
+							v-model:value="limitText"
+							:disabled="stage !== 'limit' || disabled"
+							:input-props="{ inputmode: 'numeric' }"
+							style="width: min(180px, 100%)"
+							aria-label="Amanda 每日上限">
+							<template #suffix>封 / 天</template>
+						</n-input>
+						<n-button :disabled="stage !== 'limit' || disabled" @click="limitText = '0'"
+							>恢复分周上限</n-button
+						>
+					</n-flex>
+					<p v-if="targetLimit === null" class="mt-12px" role="alert">
+						请输入 0 到 2,000 之间的整数。
+					</p>
+					<n-checkbox
+						v-else
+						v-model:checked="limitConfirmed"
+						class="mt-12px"
+						:disabled="!limitChanged">
+						我确认{{
+							targetLimit === 0
+								? '恢复分周上限'
+								: '将 Amanda 的每日上限设为 ' + targetLimit + ' 封'
+						}}。
+					</n-checkbox>
+					<p class="text-secondary my-12px">
+						保存只会更新额度，不会解锁外发或发送邮件。保存后请重新勾选收件人。
+					</p>
+					<n-flex>
+						<n-button :disabled="stage !== 'limit'" @click="cancelLimit">取消</n-button>
+						<n-button
+							type="primary"
+							:loading="stage === 'saving'"
+							:disabled="!limitChanged || !limitConfirmed"
+							@click="saveLimit"
+							>保存每日上限</n-button
+						>
+					</n-flex>
+				</n-card>
+			</template>
 			<n-alert v-if="reason && !needsRefresh" type="warning" class="mt-12px" role="status">{{
 				reason
 			}}</n-alert>
 		</template>
 		<n-alert
 			v-if="message"
-			:type="needsRefresh ? 'info' : 'warning'"
+			:type="message === savedNotice ? 'success' : needsRefresh ? 'info' : 'warning'"
 			class="mt-12px"
 			role="status"
 			>{{ message }}</n-alert
@@ -167,6 +227,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { RECIPIENT_LIMIT } from '../sheet-recipients'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import {
@@ -177,6 +238,7 @@ import {
 	dispositions,
 	hold,
 	matchesReceipt,
+	parseDailyLimit,
 	readStatus,
 	readPreview,
 } from '../amanda'
@@ -189,7 +251,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const user = useUserStore()
-const stage = ref<'idle' | 'loading' | 'preview' | 'sending'>('idle')
+const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'limit' | 'saving'>('idle')
 const status = ref<AmandaStatus | null>(null)
 const prepared = ref<AmandaPreview | null>(null)
 const identity = computed(() => prepared.value ?? status.value)
@@ -215,7 +277,7 @@ const blocked = computed(() => {
 const withinLimit = computed(() =>
 	props.expectedRecipients
 		.filter(email => !blocked.value.has(email))
-		.slice(0, status.value?.remaining ?? 0)
+		.slice(0, Math.min(RECIPIENT_LIMIT, status.value?.remaining ?? 0))
 )
 const reason = computed(() =>
 	identity.value && status.value
@@ -247,6 +309,7 @@ const ready = computed(
 		bodyBytes.value <= 32000 &&
 		requested.value &&
 		!!selected.value.length &&
+		selected.value.length <= RECIPIENT_LIMIT &&
 		new Set(selected.value).size === selected.value.length &&
 		selected.value.every(
 			email => props.expectedRecipients.includes(email) && !blocked.value.has(email)
@@ -280,6 +343,65 @@ onUnmounted(() => {
 	controller?.abort()
 })
 
+const savedNotice = '每日上限已更新。未发送邮件。'
+const canSetLimit = computed(
+	() => status.value?.can_set_limit === true && status.value.custom_limit !== undefined
+)
+const limitText = ref('')
+const limitConfirmed = ref(false)
+const editingLimit = computed(() => stage.value === 'limit' || stage.value === 'saving')
+const targetLimit = computed(() => parseDailyLimit(limitText.value))
+const limitChanged = computed(
+	() =>
+		stage.value === 'limit' &&
+		canSetLimit.value &&
+		!props.disabled &&
+		!prepared.value &&
+		!needsRefresh.value &&
+		targetLimit.value !== null &&
+		targetLimit.value !== status.value?.custom_limit
+)
+watch(
+	limitText,
+	() => {
+		limitConfirmed.value = false
+	},
+	{ flush: 'sync' }
+)
+
+function openLimit() {
+	if (locked.value || !canSetLimit.value) return
+	limitText.value = String(status.value?.custom_limit)
+	limitConfirmed.value = false
+	message.value = ''
+	stage.value = 'limit'
+}
+function cancelLimit() {
+	if (stage.value !== 'limit') return
+	limitConfirmed.value = false
+	stage.value = 'idle'
+}
+async function saveLimit() {
+	if (!limitChanged.value || !limitConfirmed.value) return
+	const version = ++revision
+	const daily_limit = targetLimit.value
+	stage.value = 'saving'
+	limitConfirmed.value = false
+	let saved = false
+	try {
+		saved = (await request('amanda_limit', { daily_limit, confirmed: true })) === true
+	} catch {
+		// A lost acknowledgement may still have changed the limit. Read it back without a retry.
+	}
+	if (version !== revision) return
+	const updated = await loadStatus()
+	if (!updated || status.value !== updated) return
+	message.value =
+		saved && updated.custom_limit === daily_limit
+			? savedNotice
+			: '未能确认修改，请核对刷新后的实际日上限。'
+}
+
 function edit() {
 	if (stage.value !== 'idle') return
 	approved.value = false
@@ -298,7 +420,7 @@ function reset() {
 	void refresh()
 }
 async function request(
-	action: 'amanda_status' | 'amanda_preview' | 'amanda_dispatch',
+	action: 'amanda_status' | 'amanda_limit' | 'amanda_preview' | 'amanda_dispatch',
 	payload: object
 ) {
 	if (!user.isLogin || !user.login.token) throw new NoAccess()
@@ -321,6 +443,9 @@ function describe(error: unknown, fallback: string) {
 }
 async function refresh() {
 	if (working.value) return
+	await loadStatus()
+}
+async function loadStatus() {
 	const version = ++revision
 	stage.value = 'loading'
 	message.value = ''
@@ -334,6 +459,7 @@ async function refresh() {
 		for (const row of value.receipts) unresolved.value.delete(row.recipient)
 		needsRefresh.value = false
 		attempts.value = []
+		return status.value
 	} catch (error) {
 		if (version !== revision) return
 		if (!needsRefresh.value) status.value = null

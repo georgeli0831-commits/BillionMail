@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { RECIPIENT_LIMIT } from '../src/views/market/task/sheet-recipients.ts'
 import { nextTick, reactive } from 'vue'
 import * as vue from 'vue'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
@@ -36,13 +37,14 @@ function prepare(input, extra = {}) {
 	}
 }
 
-async function mount({ status = {}, preview, dispatch, otherCampaign = false } = {}) {
+async function mount({ status = {}, preview, dispatch, limit, otherCampaign = false } = {}) {
 	const calls = []
 	const requestHealth = async (action, input, token, signal) => {
 		assert.equal(token, 'fixture')
 		assert.equal(signal.aborted, false)
 		calls.push({ action, input: JSON.parse(JSON.stringify(input)) })
 		if (action === 'amanda_status') return { ...settings, ...status }
+		if (action === 'amanda_limit') return limit(input)
 		if (action === 'amanda_preview') return preview ? preview(input) : prepare(input, status)
 		if (action === 'amanda_dispatch')
 			return dispatch
@@ -72,6 +74,7 @@ async function mount({ status = {}, preview, dispatch, otherCampaign = false } =
 			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
+			'../sheet-recipients': { RECIPIENT_LIMIT },
 		},
 		{
 			window: { setTimeout, clearTimeout },
@@ -347,4 +350,137 @@ test('both bulk links open Amanda without fetching marketing settings, even when
 		assert.equal(loads, 1)
 		assert.equal(page.mode.value, 'amanda')
 	}
+})
+
+test('only the owner may open settings and older responses stay read-only', async () => {
+	for (const status of [
+		{},
+		{ can_set_limit: false, custom_limit: 5 },
+		{ can_set_limit: true },
+		{ custom_limit: 0 },
+	]) {
+		const { page, calls } = await mount({ status })
+		assert.equal(page.canSetLimit.value, false)
+		page.openLimit()
+		page.limitText.value = '2000'
+		page.limitConfirmed.value = true
+		await page.saveLimit()
+		assert.equal(page.editingLimit.value, false)
+		assert.equal(calls.length, 1)
+	}
+	for (const invalid of [
+		{ daily_limit: 2001 },
+		{ custom_limit: 2001 },
+		{ custom_limit: -1 },
+		{ custom_limit: null },
+		{ custom_limit: 1.25 },
+		{ can_set_limit: 'true' },
+	]) {
+		assert.throws(() => helpers.readStatus({ ...settings, ...invalid }, recipients))
+	}
+})
+test('a saved limit requires explicit confirmation, updates only the cap, and reloads the locked mailbox without sending', async () => {
+	const status = {
+		can_set_limit: true,
+		custom_limit: 0,
+		enabled: false,
+		block_reason: '客户发送锁定',
+	}
+	const { page, calls, busy, dispatches } = await mount({
+		status,
+		limit: ({ daily_limit }) => {
+			status.custom_limit = daily_limit
+			status.daily_limit = daily_limit || 5
+			status.remaining = Math.max(0, status.daily_limit - 2)
+			return true
+		},
+	})
+	page.openLimit()
+	assert.equal(page.limitText.value, '0')
+	assert.equal(busy.at(-1), true)
+	page.limitConfirmed.value = true
+	await page.saveLimit()
+	assert.equal(calls.length, 1)
+	page.cancelLimit()
+	assert.equal(busy.at(-1), false)
+	for (const target of [2000, 1, 0]) {
+		page.openLimit()
+		const count = calls.length
+		page.limitText.value = '7'
+		page.limitConfirmed.value = true
+		page.limitText.value = String(target)
+		assert.equal(page.limitConfirmed.value, false)
+		await page.saveLimit()
+		assert.equal(calls.length, count)
+		page.limitConfirmed.value = true
+		await Promise.all([page.saveLimit(), page.saveLimit(), page.preview()])
+		assert.deepEqual(calls.slice(count), [
+			{ action: 'amanda_limit', input: { daily_limit: target, confirmed: true } },
+			{ action: 'amanda_status', input: { review_id: 8 } },
+		])
+		assert.equal(page.status.value.custom_limit, target)
+		assert.equal(page.message.value, page.savedNotice)
+		assert.equal(page.reason.value, '客户发送锁定')
+		assert.equal(page.editingLimit.value, false)
+		assert.equal(page.selected.value.length, 0)
+		assert.equal(dispatches().length, 0)
+	}
+})
+test('malformed or unverified limits never apply optimistically and are not retried', async () => {
+	const settings = { can_set_limit: true, custom_limit: 52, daily_limit: 52 }
+	const { page, calls } = await mount({
+		status: settings,
+		limit: () => {
+			throw new Error('network')
+		},
+	})
+	page.openLimit()
+	assert.equal(page.limitText.value, '52')
+	for (const value of ['', '1e3', '+1', '-1', ' 17 ', '05', '10.2', '2001', 'Infinity', 'NaN']) {
+		page.limitText.value = value
+		page.limitConfirmed.value = true
+		assert.equal(page.targetLimit.value, null)
+		await page.saveLimit()
+	}
+	assert.equal(calls.length, 1)
+	page.limitText.value = '180'
+	page.limitConfirmed.value = true
+	await page.saveLimit()
+	await page.saveLimit()
+	assert.deepEqual(
+		calls.map(row => row.action),
+		['amanda_status', 'amanda_limit', 'amanda_status']
+	)
+	assert.equal(page.status.value.custom_limit, 52)
+	assert.match(page.message.value, /未能确认/)
+})
+test('a larger daily limit cannot widen a group, skip purpose confirmation or permit edits during review or delivery', async () => {
+	const pending = Promise.withResolvers()
+	const { page, props, calls } = await mount({
+		status: { can_set_limit: true, custom_limit: 2000, daily_limit: 2000, remaining: 1950 },
+		dispatch: () => pending.promise,
+	})
+	assert.equal(page.canPreview.value, false)
+	await review(page)
+	page.openLimit()
+	assert.equal(page.editingLimit.value, false)
+	const sending = page.send()
+	page.openLimit()
+	assert.equal(page.editingLimit.value, false)
+	page.stopping.value = true
+	pending.resolve(receipt(recipients[0]))
+	await sending
+	page.openLimit()
+	assert.equal(page.editingLimit.value, false)
+	assert.equal(
+		calls.some(row => row.action === 'amanda_limit'),
+		false
+	)
+	props.expectedRecipients = Array.from({ length: 51 }, (_, i) => 'p' + i + '@example.invalid')
+	await nextTick()
+	await new Promise(resolve => setImmediate(resolve))
+	page.selected.value = [...props.expectedRecipients]
+	page.requested.value = true
+	assert.equal(page.withinLimit.value.length, 50)
+	assert.equal(page.canPreview.value, false)
 })

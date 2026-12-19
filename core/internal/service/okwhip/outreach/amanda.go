@@ -51,6 +51,8 @@ type AmandaReceipt struct {
 }
 
 type AmandaStatus struct {
+	CanSetLimit   bool            `json:"can_set_limit"`
+	CustomLimit   int             `json:"custom_limit"`
 	Sender        string          `json:"sender"`
 	DisplayName   string          `json:"display_name"`
 	ReplyTo       string          `json:"reply_to"`
@@ -175,7 +177,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		p.Enabled = false
 		p.BlockReason = "今日额度不足，请减少勾选数量。"
 	}
-	raw, err := json.Marshal([]any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.box.credential, a.box.limits, grants})
+	raw, err := json.Marshal([]any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.limitVersion, a.box.credential, a.box.limits, grants})
 	if err != nil {
 		return empty, nil, nil, ErrPreview
 	}
