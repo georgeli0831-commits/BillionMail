@@ -100,7 +100,7 @@ func executeBatches(ctx context.Context, db gdb.DB, p authz.Principal, action au
 		if err := strictjson.Decode(raw, &in); err != nil {
 			return nil, false, err
 		}
-		result, err := bulkmail.CampaignDetails(ctx, db, in)
+		result, err := bulkmail.CampaignDetails(ctx, db, actor.ID, in)
 		return result, false, err
 	case authz.SourcingBatchMailCampaignQueue:
 		var in bulkmail.CampaignConfirm
@@ -114,7 +114,7 @@ func executeBatches(ctx context.Context, db gdb.DB, p authz.Principal, action au
 		if err := strictjson.Decode(raw, &in); err != nil {
 			return nil, false, err
 		}
-		result, err := bulkmail.GetReview(ctx, db, in.ID)
+		result, err := bulkmail.GetReview(ctx, db, actor.ID, in.ID)
 		return result, false, validateMailReviewError(err)
 	case authz.SourcingBatchCompanies:
 		var in customerbatch.CompaniesInput

@@ -106,8 +106,8 @@ func campaignEnabled() bool {
 var campaignAvailable = campaignEnabled
 var resolveCampaignSender = mailprovider.ResolveSender
 
-func CampaignDetails(ctx context.Context, db gdb.DB, in CampaignInput) (out CampaignPreview, err error) {
-	if db == nil || !campaignAvailable() {
+func CampaignDetails(ctx context.Context, db gdb.DB, actor int64, in CampaignInput) (out CampaignPreview, err error) {
+	if db == nil || actor <= 0 || !campaignAvailable() {
 		return out, ErrCampaignPolicy
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -133,7 +133,7 @@ func CampaignDetails(ctx context.Context, db gdb.DB, in CampaignInput) (out Camp
 		default:
 			return err
 		}
-		preview, frozen, err := buildCampaignContent(ctx, tx, in)
+		preview, frozen, err := buildCampaignContent(ctx, tx, actor, in)
 		if err != nil {
 			return err
 		}
@@ -175,11 +175,17 @@ func QueueCampaign(ctx context.Context, db gdb.DB, actor int64, in CampaignConfi
 		if e := abOrdinaryCampaignAllowed(ctx, tx); e != nil {
 			return e
 		}
-		old, e := tx.Ctx(ctx).GetOne(`SELECT task_id,recipient_count,fingerprint,request_hash FROM okwhip_bulk_campaigns WHERE review_id=?`, in.ReviewID)
+		// Scope the idempotent replay too. A matching request never grants access.
+		old, e := tx.Ctx(ctx).GetOne(`SELECT c.review_id IS NOT NULL AS queued,
+ c.task_id,c.recipient_count,c.fingerprint,c.request_hash
+ FROM okwhip_bulk_mail_reviews r LEFT JOIN okwhip_bulk_campaigns c ON c.review_id=r.id`+visibleReviewByID, in.ReviewID, actor)
 		if e != nil {
 			return e
 		}
-		if !old.IsEmpty() {
+		if old.IsEmpty() {
+			return ErrReviewNotFound
+		}
+		if old["queued"].Bool() {
 			if old["fingerprint"].String() != in.Fingerprint || old["request_hash"].String() != requestHash {
 				return ErrCampaignChanged
 			}
@@ -189,7 +195,7 @@ func QueueCampaign(ctx context.Context, db gdb.DB, actor int64, in CampaignConfi
 		if !campaignAvailable() {
 			return ErrCampaignPolicy
 		}
-		preview, frozen, e := buildCampaign(ctx, tx, CampaignInput{
+		preview, frozen, e := buildCampaign(ctx, tx, actor, CampaignInput{
 			ReviewID: in.ReviewID, TemplateID: in.TemplateID, Subject: in.Subject,
 			Sender: in.Sender, PostalAddress: in.PostalAddress,
 		})
@@ -211,16 +217,16 @@ func QueueCampaign(ctx context.Context, db gdb.DB, actor int64, in CampaignConfi
 	return
 }
 
-func buildCampaign(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
+func buildCampaign(ctx context.Context, tx gdb.TX, actor int64, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
 	if err := abOrdinaryCampaignAllowed(ctx, tx); err != nil {
 		return CampaignPreview{}, FrozenCampaign{}, err
 	}
-	return buildCampaignContent(ctx, tx, in)
+	return buildCampaignContent(ctx, tx, actor, in)
 }
 
 // buildCampaignContent validates the review and its recipients. QueueCampaign
 // must still use buildCampaign and enforce the live gate, including on replay.
-func buildCampaignContent(ctx context.Context, tx gdb.TX, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
+func buildCampaignContent(ctx context.Context, tx gdb.TX, actor int64, in CampaignInput) (CampaignPreview, FrozenCampaign, error) {
 	var out CampaignPreview
 	var frozen FrozenCampaign
 	subject := strings.TrimSpace(in.Subject)
@@ -233,7 +239,7 @@ func buildCampaignContent(ctx context.Context, tx gdb.TX, in CampaignInput) (Cam
 	if err != nil {
 		return out, frozen, ErrCampaignPolicy
 	}
-	row, err := tx.Ctx(ctx).GetOne("SELECT "+reviewColumns+" FROM okwhip_bulk_mail_reviews WHERE id=?", in.ReviewID)
+	row, err := tx.Ctx(ctx).GetOne(visibleReviewQuery, in.ReviewID, actor)
 	if err != nil {
 		return out, frozen, err
 	}

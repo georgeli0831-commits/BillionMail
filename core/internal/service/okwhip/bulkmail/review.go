@@ -159,13 +159,19 @@ func ListDirectReviews(ctx context.Context, db gdb.DB, actorID int64) (ReviewPag
 	return page, nil
 }
 
-func GetReview(ctx context.Context, db gdb.DB, id int64) (Review, error) {
-	if db == nil || id <= 0 {
+// Batch reviews are shared with staff who have the relevant batch permission.
+// A sheet or hand-entered review has no batch and belongs only to its author.
+// Use this predicate before reading either its snapshot or a queued receipt.
+const visibleReviewByID = " WHERE r.id=? AND (r.batch_id IS NOT NULL OR r.created_by=?)"
+const visibleReviewQuery = "SELECT " + reviewColumns + " FROM okwhip_bulk_mail_reviews r" + visibleReviewByID
+
+func GetReview(ctx context.Context, db gdb.DB, actorID, id int64) (Review, error) {
+	if db == nil || actorID <= 0 || id <= 0 {
 		return Review{}, customerbatch.ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	row, err := db.GetOne(ctx, "SELECT "+reviewColumns+" FROM okwhip_bulk_mail_reviews WHERE id=?", id)
+	row, err := db.GetOne(ctx, visibleReviewQuery, id, actorID)
 	if err != nil {
 		return Review{}, err
 	}

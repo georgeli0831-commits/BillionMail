@@ -91,7 +91,7 @@ func verifyManualCampaign(t *testing.T, ctx context.Context, db gdb.DB) {
 	if _, err := SubmitManualReview(ctx, db, 9, request); !errors.Is(err, ErrReviewConflict) {
 		t.Fatalf("reused key with a changed manual selection got %v", err)
 	}
-	if reopened, err := GetReview(ctx, db, saved.ID); err != nil || !reflect.DeepEqual(reopened, saved) {
+	if reopened, err := GetReview(ctx, db, 9, saved.ID); err != nil || !reflect.DeepEqual(reopened, saved) {
 		t.Fatalf("reopened manual review got %#v, %v", reopened, err)
 	}
 	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks"); n != initialTasks || err != nil {
@@ -99,12 +99,37 @@ func verifyManualCampaign(t *testing.T, ctx context.Context, db gdb.DB) {
 	}
 	in := CampaignInput{ReviewID: saved.ID, TemplateID: 1, Sender: "sales@fixture.invalid",
 		Subject: "Synthetic manual subject", PostalAddress: "100 Fictional Fixture Lane"}
-	details, err := CampaignDetails(ctx, db, in)
+	details, err := CampaignDetails(ctx, db, 9, in)
 	if err != nil || !reflect.DeepEqual(details.Recipients, []string{"Source@manual.invalid", "direct@manual.invalid"}) {
 		t.Fatalf("manual campaign details got %#v, %v", details, err)
 	}
 	confirm := CampaignConfirm{ReviewID: in.ReviewID, TemplateID: in.TemplateID, Subject: in.Subject,
 		Sender: in.Sender, PostalAddress: in.PostalAddress, Fingerprint: details.Fingerprint, Confirmed: true}
+	// Use the owner's exact review ID and valid fingerprint. Neither may
+	// authorize another operator, even on the idempotent receipt path.
+	checkPrivate := func(stage string) {
+		t.Helper()
+		const otherActor = 91919
+		if got, err := GetReview(ctx, db, otherActor, saved.ID); !errors.Is(err, ErrReviewNotFound) || !reflect.DeepEqual(got, Review{}) {
+			t.Fatalf("%s: foreign direct review exposed: %#v, %v", stage, got, err)
+		}
+		if got, err := CampaignDetails(ctx, db, otherActor, in); !errors.Is(err, ErrReviewNotFound) || !reflect.DeepEqual(got, CampaignPreview{}) {
+			t.Fatalf("%s: foreign direct campaign preview exposed: %#v, %v", stage, got, err)
+		}
+		if got, err := QueueCampaign(ctx, db, otherActor, confirm); !errors.Is(err, ErrReviewNotFound) || got != (CampaignResult{}) {
+			t.Fatalf("%s: foreign direct confirmation returned a task: %#v, %v", stage, got, err)
+		}
+	}
+	checkPrivate("before queue")
+	if got, err := GetReview(ctx, db, 0, saved.ID); err == nil || !reflect.DeepEqual(got, Review{}) {
+		t.Fatalf("anonymous direct review returned data: %#v, %v", got, err)
+	}
+	if got, err := CampaignDetails(ctx, db, 0, in); err == nil || !reflect.DeepEqual(got, CampaignPreview{}) {
+		t.Fatalf("anonymous direct campaign preview returned data: %#v, %v", got, err)
+	}
+	if got, err := QueueCampaign(ctx, db, 0, confirm); err == nil || got != (CampaignResult{}) {
+		t.Fatalf("anonymous direct confirmation returned a task: %#v, %v", got, err)
+	}
 	if _, err := db.Exec(ctx, "UPDATE okwhip_sourcing_companies SET status='excluded' WHERE id=40"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +146,17 @@ func verifyManualCampaign(t *testing.T, ctx context.Context, db gdb.DB) {
 	if err != nil || queued.TaskID <= 0 || queued.RecipientCount != 2 {
 		t.Fatalf("manual queue got %#v, %v", queued, err)
 	}
+	checkPrivate("after queue")
+	if replay, err := QueueCampaign(ctx, db, 9, confirm); err != nil || replay != queued {
+		t.Fatalf("owner could not replay the direct receipt: %#v, %v", replay, err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks"); err != nil || n != initialTasks+1 {
+		t.Fatalf("direct confirmations should create exactly one task, got %d, %v", n-initialTasks, err)
+	}
 	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM recipient_info WHERE task_id=? AND is_sent=0", queued.TaskID); n != 2 || err != nil {
 		t.Fatalf("queue should have 2 untouched recipients, got %d, %v", n, err)
 	}
-	if reopened, err := GetReview(ctx, db, saved.ID); err != nil || reopened.Campaign == nil || *reopened.Campaign != queued {
+	if reopened, err := GetReview(ctx, db, 9, saved.ID); err != nil || reopened.Campaign == nil || *reopened.Campaign != queued {
 		t.Fatalf("reopened manual review lacks queue receipt: %#v, %v", reopened, err)
 	}
 }
