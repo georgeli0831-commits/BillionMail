@@ -225,7 +225,7 @@ func ConfirmABProof(ctx context.Context, db gdb.DB, actor int64, in ABProof) (AB
 		if err != nil {
 			return err
 		}
-		if _, err := abValidateRun(ctx, tx, row); err != nil {
+		if _, err := abValidateRun(ctx, tx, row, "A"); err != nil {
 			return err
 		}
 		receipts, taskID, err := abReceipts(ctx, tx, in.RunID, "A")
@@ -262,6 +262,23 @@ func ConfirmABProof(ctx context.Context, db gdb.DB, actor int64, in ABProof) (AB
 	return GetAB(ctx, db, actor, in.RunID)
 }
 
+type ABCloseInput struct {
+	RunID     int64 `json:"run_id"`
+	Confirmed bool  `json:"confirmed"`
+}
+
+func ConfirmABClose(ctx context.Context, db gdb.DB, actor int64, in ABCloseInput) (ABRun, error) {
+	if !in.Confirmed || in.RunID <= 0 {
+		return ABRun{}, ErrABRun
+	}
+	if err := CloseAB(ctx, db, actor, in.RunID); err != nil {
+		return ABRun{}, err
+	}
+	return GetAB(ctx, db, actor, in.RunID)
+}
+
+var ErrABUnsettled = fmt.Errorf("%w: resolve uncertain dispatch receipts before closing", ErrABHeld)
+
 func CloseAB(ctx context.Context, db gdb.DB, actor, id int64) error {
 	if db == nil || actor <= 0 || id <= 0 {
 		return ErrABRun
@@ -289,11 +306,11 @@ func CloseAB(ctx context.Context, db gdb.DB, actor, id int64) error {
 			}
 			for _, receipt := range receipts {
 				if receipt.State == "sending" || receipt.State == "unknown" {
-					return fmt.Errorf("%w; resolve uncertain dispatch receipts before closing", ErrABHeld)
+					return ErrABUnsettled
 				}
 			}
 		}
-		if _, err := tx.Ctx(ctx).Exec("UPDATE okwhip_bulk_ab_runs SET closed_at=? WHERE id=?", abNow().Unix(), id); err != nil {
+		if _, err := tx.Ctx(ctx).Exec("UPDATE okwhip_bulk_ab_runs SET closed_at=?,closed_by=? WHERE id=? AND owner_id=?", abNow().Unix(), actor, id, actor); err != nil {
 			return err
 		}
 		_, err = tx.Ctx(ctx).Exec("UPDATE email_tasks SET active=0 WHERE id IN (SELECT task_id FROM okwhip_bulk_ab_tasks WHERE run_id=?)", id)

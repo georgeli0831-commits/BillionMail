@@ -54,6 +54,9 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if err != nil || !reflect.DeepEqual(preview.Recipients, []string{"RSVP@fixture.invalid"}) {
 		t.Fatalf("preview: %#v, %v", preview, err)
 	}
+	if !strings.Contains(preview.BodyText, "Original body") || !strings.Contains(preview.BodyText, in.PostalAddress) || !strings.Contains(preview.BodyText, "Unsubscribe") {
+		t.Fatal("review must include the frozen body, postal footer and unsubscribe instruction")
+	}
 	confirm := CampaignConfirm{ReviewID: in.ReviewID, TemplateID: in.TemplateID, Subject: in.Subject,
 		Sender: in.Sender, PostalAddress: in.PostalAddress, Fingerprint: preview.Fingerprint, Confirmed: true}
 	if _, err = db.Exec(ctx, "UPDATE email_templates SET content='<p>Updated before confirmation</p>' WHERE id=1"); err != nil {

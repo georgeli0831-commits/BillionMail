@@ -28,6 +28,7 @@ var (
 	ErrABHeld        = errors.New("experiment dispatch is held pending the required acceptance or verification")
 	ErrABProof       = errors.New("the canary lacks matching Gmail authentication and signed one-click headers")
 	ErrABRun         = errors.New("the experiment run is unavailable")
+	ErrABVariant     = errors.New("the selected variant is outside this run's consent")
 	ErrABInput       = errors.New("the experiment needs confirmed consent and its exact approved cohort and templates")
 	abNow            = time.Now
 	abSettings       = mailprovider.GetSettings
@@ -46,6 +47,8 @@ type ABPrepareInput struct {
 	Sender           string   `json:"sender"`
 	PostalAddress    string   `json:"postal_address"`
 	IdempotencyKey   string   `json:"idempotency_key"`
+	// Preserve old two-version request hashes while binding the new scope.
+	AOnly bool `json:"a_only,omitempty"`
 }
 
 type ABConfirm struct {
@@ -65,6 +68,7 @@ type ABProof struct {
 
 type ABRun struct {
 	ID               int64             `json:"id"`
+	AOnly            bool              `json:"a_only"`
 	ConsentReference string            `json:"consent_reference"`
 	CreatedAt        int64             `json:"created_at"`
 	ExpiresAt        int64             `json:"expires_at"`
@@ -133,6 +137,11 @@ var abSchema = []string{
  canary_provider_id TEXT NOT NULL DEFAULT '', proof_reference TEXT NOT NULL DEFAULT '',
  proof_hash TEXT NOT NULL DEFAULT '', canary_spf TEXT NOT NULL DEFAULT '', canary_dmarc TEXT NOT NULL DEFAULT '',
  content JSONB NOT NULL, UNIQUE (owner_id,idempotency_key))`,
+	// Pre-existing runs were approved for both variants. Never infer a new
+	// scope from current UI settings or the number of tasks.
+	`ALTER TABLE okwhip_bulk_ab_runs
+ ADD COLUMN IF NOT EXISTS a_only BOOLEAN NOT NULL DEFAULT FALSE,
+ ADD COLUMN IF NOT EXISTS closed_by BIGINT`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS okwhip_bulk_ab_one_open ON okwhip_bulk_ab_runs ((1)) WHERE closed_at=0`,
 	`CREATE TABLE IF NOT EXISTS okwhip_bulk_ab_members (
  run_id BIGINT NOT NULL REFERENCES okwhip_bulk_ab_runs(id), position SMALLINT NOT NULL CHECK(position BETWEEN 1 AND 5),
@@ -326,6 +335,12 @@ func PrepareAB(ctx context.Context, db gdb.DB, actor int64, in ABPrepareInput) (
 		if !previous.IsEmpty() {
 			return ErrABRun
 		}
+		// The single approval expires in 24 hours. Do not consume it while
+		// HTTPS delivery, suppression or signed unsubscribe is unavailable.
+		// Existing receipts remain readable on an idempotent retry above.
+		if !campaignAvailable() {
+			return ErrCampaignPolicy
+		}
 		payload, err := abLoadContent(ctx, tx, in)
 		if err != nil {
 			return err
@@ -339,8 +354,9 @@ func PrepareAB(ctx context.Context, db gdb.DB, actor int64, in ABPrepareInput) (
 		}
 		now := abNow()
 		run, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_bulk_ab_runs
- (owner_id,idempotency_key,request_hash,consent_reference,created_at,expires_at,content)
- VALUES (?,?,?,?,?,?,?::jsonb) RETURNING id`, actor, in.IdempotencyKey, digest, strings.TrimSpace(in.ConsentReference), now.Unix(), now.Add(24*time.Hour).Unix(), string(raw))
+ (owner_id,idempotency_key,request_hash,consent_reference,created_at,expires_at,a_only,content)
+ VALUES (?,?,?,?,?,?,?,CAST(? AS JSONB)) RETURNING id`, actor, in.IdempotencyKey, digest, strings.TrimSpace(in.ConsentReference),
+			now.Unix(), now.Add(24*time.Hour).Unix(), in.AOnly, string(raw))
 		if err != nil {
 			return err
 		}

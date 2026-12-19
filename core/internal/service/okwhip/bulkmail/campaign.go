@@ -53,6 +53,7 @@ type CampaignConfirm struct {
 }
 
 type CampaignPreview struct {
+	BodyText      string                      `json:"body_text,omitempty"`
 	ReviewID      int64                       `json:"review_id"`
 	TemplateName  string                      `json:"template_name"`
 	Sender        mailprovider.SenderIdentity `json:"sender"`
@@ -116,8 +117,16 @@ func CampaignDetails(ctx context.Context, db gdb.DB, in CampaignInput) (out Camp
 		if err := mailprovider.CampaignLimit(ctx, db); err != nil {
 			return err
 		}
-		var err error
-		out, _, err = buildCampaign(ctx, tx, in)
+		preview, frozen, err := buildCampaign(ctx, tx, in)
+		if err != nil {
+			return err
+		}
+		// The fingerprint already covers the exact frozen HTML. This projection
+		// is only for human review and is never taken back from the client.
+		preview.BodyText, err = campaignBodyText(frozen.HTML)
+		if err == nil {
+			out = preview
+		}
 		return err
 	})
 	return
@@ -481,7 +490,8 @@ func insertCampaign(ctx context.Context, tx gdb.TX, actor int64, in CampaignConf
 
 func LoadFrozenCampaign(ctx context.Context, db gdb.DB, id int64) (out FrozenCampaign, err error) {
 	row, err := db.GetOne(ctx, `SELECT frozen FROM okwhip_bulk_campaigns WHERE task_id=?
- UNION ALL SELECT frozen FROM okwhip_bulk_ab_tasks WHERE task_id=?`, id, id)
+ UNION ALL SELECT t.frozen FROM okwhip_bulk_ab_tasks t JOIN okwhip_bulk_ab_runs r ON t.run_id=r.id
+ WHERE t.task_id=? AND r.closed_at=0 AND (NOT r.a_only OR t.variant='A')`, id, id)
 	if err != nil {
 		return out, err
 	}

@@ -43,13 +43,15 @@ func sameABPostal(a, b string) bool {
 }
 
 func abLoadRun(ctx context.Context, tx gdb.TX, actor, id int64) (gdb.Record, error) {
-	where := "id=?"
-	args := []any{id, actor}
+	query := "SELECT * FROM okwhip_bulk_ab_runs WHERE owner_id=? AND id=?"
+	args := []any{actor, id}
 	if id == 0 {
-		where = "closed_at=0"
+		// This is a one-off approval. Refreshing after closure must show its
+		// receipt instead of offering to register another run.
+		query = "SELECT * FROM okwhip_bulk_ab_runs WHERE owner_id=? ORDER BY id DESC LIMIT 1"
 		args = []any{actor}
 	}
-	row, err := tx.Ctx(ctx).GetOne("SELECT * FROM okwhip_bulk_ab_runs WHERE "+where+" AND owner_id=?", args...)
+	row, err := tx.Ctx(ctx).GetOne(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -74,9 +76,12 @@ func abMembers(ctx context.Context, tx gdb.TX, id int64) ([]string, error) {
 	return abEmailList(addresses)
 }
 
-func abValidateRun(ctx context.Context, tx gdb.TX, row gdb.Record) ([]string, error) {
-	if row["closed_at"].Int64() != 0 || abNow().Unix() >= row["expires_at"].Int64() {
+func abValidateRun(ctx context.Context, tx gdb.TX, row gdb.Record, variant string) ([]string, error) {
+	if row.IsEmpty() || row["closed_at"].Int64() != 0 || abNow().Unix() >= row["expires_at"].Int64() {
 		return nil, ErrABRun
+	}
+	if abVariantIndex(variant) < 0 || (variant == "B" && row["a_only"].Bool()) {
+		return nil, ErrABVariant
 	}
 	cohort, err := abCohort()
 	if err != nil {
@@ -152,7 +157,7 @@ func GetAB(ctx context.Context, db gdb.DB, actor, id int64) (out ABRun, err erro
 		if err != nil {
 			return err
 		}
-		out = ABRun{ID: row["id"].Int64(), ConsentReference: row["consent_reference"].String(),
+		out = ABRun{ID: row["id"].Int64(), AOnly: row["a_only"].Bool(), ConsentReference: row["consent_reference"].String(),
 			CreatedAt: row["created_at"].Int64(), ExpiresAt: row["expires_at"].Int64(), ClosedAt: row["closed_at"].Int64(),
 			CanaryVerifiedAt: row["canary_verified_at"].Int64(), CanaryProviderID: row["canary_provider_id"].String(),
 			CanarySPF: row["canary_spf"].String(), CanaryDMARC: row["canary_dmarc"].String(), Variants: make([]ABVariantStatus, 0, 2)}
@@ -169,7 +174,9 @@ func GetAB(ctx context.Context, db gdb.DB, actor, id int64) (out ABRun, err erro
 				return err
 			}
 			if i == 0 {
-				out.BNotBefore = abBNotBefore(receipts)
+				if !out.AOnly {
+					out.BNotBefore = abBNotBefore(receipts)
+				}
 				if len(receipts) == abCount && receipts[0].State == "accepted" {
 					out.CanaryProviderID = receipts[0].ProviderID
 				}
@@ -190,7 +197,7 @@ func buildABPreview(ctx context.Context, tx gdb.TX, row gdb.Record, variant stri
 	if index == -1 || !campaignAvailable() {
 		return out, frozen, 0, ErrCampaignPolicy
 	}
-	cohort, err := abValidateRun(ctx, tx, row)
+	cohort, err := abValidateRun(ctx, tx, row, variant)
 	if err != nil {
 		return out, frozen, 0, err
 	}
@@ -275,7 +282,7 @@ func QueueAB(ctx context.Context, db gdb.DB, actor int64, in ABConfirm) (out Cam
 		if err != nil {
 			return err
 		}
-		if _, err := abValidateRun(ctx, tx, row); err != nil {
+		if _, err := abValidateRun(ctx, tx, row, in.Variant); err != nil {
 			return err
 		}
 		existing, err := tx.Ctx(ctx).GetOne("SELECT task_id,fingerprint FROM okwhip_bulk_ab_tasks WHERE run_id=? AND variant=?", in.RunID, in.Variant)
@@ -335,16 +342,18 @@ func QueueAB(ctx context.Context, db gdb.DB, actor int64, in ABConfirm) (out Cam
 }
 
 func checkABRecipient(ctx context.Context, tx gdb.TX, runID, taskID, itemID int64, variant, address string) error {
-	row, err := tx.Ctx(ctx).GetOne("SELECT id,closed_at,expires_at,canary_verified_at FROM okwhip_bulk_ab_runs WHERE id=?", runID)
+	row, err := tx.Ctx(ctx).GetOne("SELECT id,closed_at,expires_at,canary_verified_at,a_only FROM okwhip_bulk_ab_runs WHERE id=?", runID)
 	if err != nil {
 		return err
 	}
-	cohort, err := abValidateRun(ctx, tx, row)
+	cohort, err := abValidateRun(ctx, tx, row, variant)
 	if err != nil {
 		return errors.Join(ErrABHeld, err)
 	}
+	// Serialize attempts for this recipient through the durable ledger write.
+	// The ledger row itself must only be locked after the provider quota lock.
 	membership, err := tx.Ctx(ctx).GetOne(`SELECT position FROM okwhip_bulk_ab_recipients
- WHERE run_id=? AND variant=? AND task_id=? AND recipient_id=? AND email_norm=?`, runID, variant, taskID, itemID, address)
+ WHERE run_id=? AND variant=? AND task_id=? AND recipient_id=? AND email_norm=? FOR UPDATE`, runID, variant, taskID, itemID, address)
 	if err != nil {
 		return err
 	}
@@ -372,8 +381,13 @@ func checkABRecipient(ctx context.Context, tx gdb.TX, runID, taskID, itemID int6
 	if err != nil {
 		return err
 	}
-	if ledger["state"].String() == "rejected" {
+	switch ledger["state"].String() {
+	case "rejected":
 		return ErrABRejected
+	case "sending", "unknown":
+		if row["a_only"].Bool() {
+			return ErrABHeld
+		}
 	}
 	return nil
 }

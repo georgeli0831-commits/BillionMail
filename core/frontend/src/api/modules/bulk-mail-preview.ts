@@ -82,6 +82,7 @@ export interface BulkMailCampaignInput {
 }
 
 export interface BulkMailCampaignPreview {
+	body_text: string
 	review_id: number
 	template_name: string
 	sender: MailSenderIdentity

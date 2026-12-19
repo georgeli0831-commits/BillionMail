@@ -68,6 +68,10 @@ func (c *ControllerV1) MailABProof(ctx context.Context, _ *v1.MailABProofReq) (*
 	return abBrowser(ctx, bulkmail.ConfirmABProof)
 }
 
+func (c *ControllerV1) MailABClose(ctx context.Context, _ *v1.MailABCloseReq) (*v1.Response, error) {
+	return abBrowser(ctx, bulkmail.ConfirmABClose)
+}
+
 func abBrowser[I, O any](ctx context.Context, operation func(context.Context, gdb.DB, int64, I) (O, error)) (*v1.Response, error) {
 	res := &v1.Response{}
 	fail := func(code int, message string) (*v1.Response, error) {
@@ -107,6 +111,10 @@ func abBrowser[I, O any](ctx context.Context, operation func(context.Context, gd
 		return res, nil
 	case errors.Is(err, bulkmail.ErrABConfig):
 		return fail(1007, "本次 A/B 测试白名单或正式退订尚未启用")
+	case errors.Is(err, bulkmail.ErrABVariant):
+		return fail(1003, "本次测试仅授权 A 版，不能发送 B 版")
+	case errors.Is(err, bulkmail.ErrABUnsettled):
+		return fail(1006, "仍有投递正在提交或结果未知，请先核对回执再结束测试")
 	case errors.Is(err, bulkmail.ErrABHeld):
 		return fail(1006, "发送顺序条件尚未满足，请刷新回执")
 	case errors.Is(err, bulkmail.ErrABProof):

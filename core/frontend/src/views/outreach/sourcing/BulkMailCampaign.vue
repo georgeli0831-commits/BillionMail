@@ -63,7 +63,7 @@
 				v-if="!uncertain"
 				:disabled="disabled || loading || busy || !complete"
 				@click="preview">
-				核对最终发送名单
+				核对最终发送名单和正文
 			</n-button>
 			<n-alert v-if="prepared" type="info" class="mt-12px" title="最终发送预览">
 				<div>
@@ -75,6 +75,10 @@
 				<div>模板 {{ prepared.result.template_name }}</div>
 				<div>主题 {{ prepared.result.subject }}</div>
 				<div>企业邮寄地址 {{ prepared.result.postal_address }}</div>
+				<p class="mt-12px"><strong>邮件正文</strong> · 仅显示文字和链接地址，图片不加载</p>
+				<div class="mail-review" role="region" aria-label="邮件正文和退订说明" tabindex="0">
+					{{ prepared.result.body_text }}
+				</div>
 				<div>实际收件人 {{ prepared.result.recipients.length }} 个</div>
 				<n-scrollbar style="max-height: 124px">
 					<ul class="pl-20px">
@@ -88,7 +92,7 @@
 						{{ uncertain ? '重试确认同一任务' : '确认并加入发送队列' }}
 					</n-button>
 				</template>
-				确认后后台会向上面列出的邮箱发送真实邮件。
+				确认后将向以上 {{ prepared.result.recipients.length }} 个邮箱发送真实邮件。
 			</n-popconfirm>
 		</template>
 	</n-card>
@@ -234,12 +238,23 @@ async function preview() {
 		const result = await previewBulkMailCampaign(input)
 		if (ticket !== generation) return
 		if (
+			props.reviewId !== input.review_id ||
+			sender.value !== input.sender ||
+			template.value !== input.template_id ||
+			subject.value.trim() !== input.subject ||
+			postal.value.trim() !== input.postal_address
+		)
+			return
+		if (
 			result?.review_id !== input.review_id ||
 			result.sender?.email !== input.sender ||
 			result.subject !== input.subject ||
+			typeof result.body_text !== 'string' ||
+			!result.body_text.trim() ||
 			result.postal_address !== input.postal_address ||
 			!Array.isArray(result.recipients) ||
 			!result.recipients.length ||
+			result.recipients.some(email => typeof email !== 'string' || !email.trim()) ||
 			!/^[a-f0-9]{64}$/.test(result.fingerprint)
 		) {
 			throw new Error('Invalid campaign preview')
@@ -255,7 +270,14 @@ async function preview() {
 
 async function queue() {
 	const selection = prepared.value
-	if (!selection || receipt.value || props.disabled || busy.value) return
+	if (
+		!selection ||
+		receipt.value ||
+		props.disabled ||
+		busy.value ||
+		selection.input.review_id !== props.reviewId
+	)
+		return
 	const ticket = ++generation
 	error.value = ''
 	setBusy(true)
@@ -291,3 +313,17 @@ onBeforeUnmount(() => {
 	if (busy.value) setBusy(false)
 })
 </script>
+
+<style scoped>
+.mail-review {
+	max-height: 320px;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	margin: 8px 0 12px;
+	padding: 12px;
+	line-height: 1.65;
+	border: 1px solid currentColor;
+	border-radius: 6px;
+}
+</style>

@@ -92,7 +92,19 @@ func TestABBDelayRequiresFiveReceipts(t *testing.T) {
 	}
 }
 
-func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB) {
+func TestABPrepareLegacyHash(t *testing.T) {
+	const old = `{"recipients":null,"consent_reference":"","confirmed":true,"template_a_id":0,"template_b_id":0,"sender":"","postal_address":"","idempotency_key":"legacy"}`
+	in := ABPrepareInput{Confirmed: true, IdempotencyKey: "legacy"}
+	if raw, err := json.Marshal(in); err != nil || string(raw) != old {
+		t.Fatalf("existing two-version request hash would change: %s %v", raw, err)
+	}
+	in.AOnly = true
+	if raw, err := json.Marshal(in); err != nil || !strings.Contains(string(raw), `"a_only":true`) {
+		t.Fatalf("single-version consent not bound to request: %s %v", raw, err)
+	}
+}
+
+func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB, aOnly bool) {
 	t.Helper()
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -119,7 +131,7 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB) {
 	b := strings.Replace(a, "<p>Hi there</p>", "<p style=\"color:green\">Hi there</p>", 1)
 	abTemplateHashes = [2]string{abHash([]byte(a)), abHash([]byte(b))}
 	exec("INSERT INTO email_templates(id,temp_name,subject,content) VALUES (2,'A',?,?),(3,'B',?,?)", abSubject, a, abSubject+" (B)", b)
-	in := ABPrepareInput{Recipients: senders, ConsentReference: "synthetic closed-cohort approval",
+	in := ABPrepareInput{Recipients: senders, ConsentReference: "synthetic closed-cohort approval", AOnly: aOnly,
 		Confirmed: true, Sender: abSyntheticSender, PostalAddress: abSyntheticPostal, TemplateAID: 2, TemplateBID: 3,
 		IdempotencyKey: "synthetic-closed-cohort-key"}
 	invalid := in
@@ -130,13 +142,35 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB) {
 	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignPolicy) {
 		t.Fatalf("scope did not pause ordinary campaign before preparation: %v", err)
 	}
+	ready := campaignAvailable
+	campaignAvailable = func() bool { return false }
+	if _, err := PrepareAB(ctx, db, 9, in); !errors.Is(err, ErrCampaignPolicy) {
+		t.Fatalf("unavailable delivery policy did not block new approval: %v", err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM okwhip_bulk_ab_runs"); err != nil || n != 0 {
+		t.Fatalf("unavailable delivery consumed the one-off run: %d %v", n, err)
+	}
+	campaignAvailable = ready
 	run, err := PrepareAB(ctx, db, 9, in)
-	if err != nil || run.ID <= 0 || len(run.Variants) != 2 || len(run.Variants[0].Recipients) != abCount {
+	if err != nil || run.ID <= 0 || run.AOnly != aOnly || len(run.Variants) != 2 || len(run.Variants[0].Recipients) != abCount {
 		t.Fatalf("prepare: %#v %v", run, err)
 	}
+	campaignAvailable = func() bool { return false }
 	again, err := PrepareAB(ctx, db, 9, in)
+	campaignAvailable = ready
 	if err != nil || again.ID != run.ID {
 		t.Fatalf("non-idempotent preparation: %#v %v", again, err)
+	}
+	changed := in
+	changed.AOnly = !aOnly
+	if _, err := PrepareAB(ctx, db, 9, changed); !errors.Is(err, ErrABInput) {
+		t.Fatalf("consent changed with the same key: %v", err)
+	}
+	if err := CloseAB(ctx, db, 20, run.ID); !errors.Is(err, ErrABRun) {
+		t.Fatalf("another actor closed the experiment: %v", err)
+	}
+	if _, err := ConfirmABClose(ctx, db, 9, ABCloseInput{RunID: run.ID}); !errors.Is(err, ErrABRun) {
+		t.Fatalf("unconfirmed closure: %v", err)
 	}
 	if _, err := GetAB(ctx, db, 20, run.ID); !errors.Is(err, ErrABRun) {
 		t.Fatalf("exposed private whitelist to another actor: %v", err)
@@ -195,11 +229,28 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB) {
 		abHash([]byte(abSyntheticToken)), senders[0], first, now, now+86400, now, now, queued.TaskID)
 	proof := ABProof{RunID: run.ID, ProviderID: "synthetic-canary", ProofReference: "Gmail synthetic captured headers",
 		Confirmed: true, Headers: abFixtureHeaders(senders[0], "<provider-rewritten@example.org>")}
+	bad := proof
+	bad.Headers = strings.Replace(bad.Headers, "spf=pass", "spf=fail", 1)
+	if _, err := ConfirmABProof(ctx, db, 9, bad); !errors.Is(err, ErrABProof) {
+		t.Fatalf("invalid canary proof unlocked recipients: %v", err)
+	}
+	if err := check(queued.TaskID, second, senders[1]); !errors.Is(err, ErrABHeld) {
+		t.Fatalf("bad proof did not preserve hold: %v", err)
+	}
 	if result, err := ConfirmABProof(ctx, db, 9, proof); err != nil || result.CanaryVerifiedAt != now {
 		t.Fatalf("canary proof: %#v %v", result, err)
 	}
 	if err := check(queued.TaskID, second, senders[1]); err != nil {
 		t.Fatalf("approval did not release remaining A rows: %v", err)
+	}
+	for _, state := range []string{"sending", "unknown"} {
+		record(second, state, "", "<fixture-row-two@example.org>")
+		if err := CloseAB(ctx, db, 9, run.ID); !errors.Is(err, ErrABUnsettled) {
+			t.Fatalf("closed while %s: %v", state, err)
+		}
+		if aOnly && !errors.Is(check(queued.TaskID, second, senders[1]), ErrABHeld) {
+			t.Fatalf("single-version attempt could replay while %s", state)
+		}
 	}
 	record(second, "rejected", "", "<fixture-row-two@example.org>")
 	if err := check(queued.TaskID, second, senders[1]); !errors.Is(err, ErrABRejected) {
@@ -209,6 +260,12 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB) {
 		record(row["recipient_id"].Int64(), "accepted", fmt.Sprintf("synthetic-a-%d", i), fmt.Sprintf("<a-%d@example.org>", i))
 	}
 	latest := now
+	if aOnly {
+		now += 601
+		verifySingleVersionClosure(t, ctx, db, in, confirm, proof, queued.TaskID, first, &now)
+		t.Setenv(abCohortEnv, "")
+		return
+	}
 	now = latest + 600
 	detailB, err := ABDetails(ctx, db, 9, run.ID, "B")
 	if err != nil || !detailB.TrackOpen || !detailB.TrackClick || detailB.NotBefore != latest+601 {
@@ -254,5 +311,83 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB) {
 	}
 	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignChanged) {
 		t.Fatalf("ordinary review did not reach its usual validation after supervised closure: %v", err)
+	}
+}
+
+func verifySingleVersionClosure(t *testing.T, ctx context.Context, db gdb.DB, in ABPrepareInput, a ABConfirm, proof ABProof, task, first int64, now *int64) {
+	t.Helper()
+	const owner = 9
+	runID := a.RunID
+	// All five A receipts are accepted and the normal B wait has elapsed.
+	status, err := GetAB(ctx, db, owner, 0)
+	if err != nil || !status.AOnly || status.BNotBefore != 0 || status.Variants[1].TaskID != 0 {
+		t.Fatalf("A-only run unlocked B: %#v %v", status, err)
+	}
+	if _, err := ABDetails(ctx, db, owner, runID, "B"); !errors.Is(err, ErrABVariant) {
+		t.Fatalf("B preview permitted: %v", err)
+	}
+	b := a
+	b.Variant = "B"
+	if _, err := QueueAB(ctx, db, owner, b); !errors.Is(err, ErrABVariant) {
+		t.Fatalf("B queue permitted: %v", err)
+	}
+	if replay, err := QueueAB(ctx, db, owner, a); err != nil || replay.TaskID != task {
+		t.Fatalf("A queue was recreated or lost: %#v %v", replay, err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM okwhip_bulk_ab_recipients WHERE run_id=?", runID); err != nil || n != abCount {
+		t.Fatalf("expected one task of five after replay, got %d recipients: %v", n, err)
+	}
+	// Even a stale worker with a B task must stop at the run-level guard,
+	// independently of task membership, eligibility, or canary approval.
+	err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		return checkABRecipient(ctx, tx, runID, task, first, "B", in.Recipients[0])
+	})
+	if !errors.Is(err, ErrABVariant) || !errors.Is(err, ErrABHeld) {
+		t.Fatalf("B dispatch missed the run-level guard: %v", err)
+	}
+	if _, err := LoadFrozenCampaign(ctx, db, task); err != nil {
+		t.Fatalf("approved A task unavailable before closure: %v", err)
+	}
+	closeRequest := ABCloseInput{RunID: runID, Confirmed: true}
+	closed, err := ConfirmABClose(ctx, db, owner, closeRequest)
+	if err != nil || !closed.AOnly || closed.ClosedAt != *now || closed.CanaryVerifiedAt == 0 || closed.ID != runID {
+		t.Fatalf("close receipt: %#v %v", closed, err)
+	}
+	*now += 10
+	if replay, err := ConfirmABClose(ctx, db, owner, closeRequest); err != nil || replay.ClosedAt != closed.ClosedAt {
+		t.Fatalf("closure was not idempotent: %#v %v", replay, err)
+	}
+	if refreshed, err := GetAB(ctx, db, owner, 0); err != nil || refreshed.ClosedAt != closed.ClosedAt {
+		t.Fatalf("closed run missing on refresh: %#v %v", refreshed, err)
+	}
+	row, err := db.GetOne(ctx, `SELECT r.closed_by, e.active FROM okwhip_bulk_ab_runs r
+ JOIN okwhip_bulk_ab_tasks t ON t.run_id=r.id JOIN email_tasks e ON e.id=t.task_id WHERE r.id=?`, runID)
+	if err != nil || row["closed_by"].Int() != owner || row["active"].Int() != 0 {
+		t.Fatalf("missing owner audit or task still active: %#v %v", row, err)
+	}
+	if _, err := QueueAB(ctx, db, owner, a); !errors.Is(err, ErrABRun) {
+		t.Fatalf("closed task was requeued: %v", err)
+	}
+	if _, err := ABDetails(ctx, db, owner, runID, "A"); !errors.Is(err, ErrABRun) {
+		t.Fatalf("closed run allowed preview: %v", err)
+	}
+	if _, err := ConfirmABProof(ctx, db, owner, proof); !errors.Is(err, ErrABRun) {
+		t.Fatalf("closed run accepted a new proof: %v", err)
+	}
+	if _, err := LoadFrozenCampaign(ctx, db, task); !errors.Is(err, ErrCampaignPolicy) {
+		t.Fatalf("closed task still loaded: %v", err)
+	}
+	err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		return CheckCampaignRecipient(ctx, tx, task, first, in.Recipients[0])
+	})
+	if !errors.Is(err, ErrABHeld) || !errors.Is(err, ErrABRun) {
+		t.Fatalf("stale worker could still dispatch A after closure: %v", err)
+	}
+	in.IdempotencyKey += "-again"
+	if _, err := PrepareAB(ctx, db, owner, in); !errors.Is(err, ErrABRun) {
+		t.Fatalf("new authorization key allowed another run: %v", err)
+	}
+	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignPolicy) {
+		t.Fatalf("closure cleared the cohort restriction: %v", err)
 	}
 }
