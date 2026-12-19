@@ -52,9 +52,23 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	}
 	in := CampaignInput{ReviewID: saved.ID, TemplateID: 1, Sender: "sales@fixture.invalid",
 		Subject: "Synthetic subject", PostalAddress: "100 Fictional Fixture Lane"}
-	preview, err := CampaignDetails(ctx, db, in)
+	preview, err := CampaignDetails(ctx, db, 9, in)
 	if err != nil || !reflect.DeepEqual(preview.Recipients, []string{"RSVP@fixture.invalid"}) {
 		t.Fatalf("preview: %#v, %v", preview, err)
+	}
+	// Source-batch reviews stay shared between authenticated operators.
+	const teammate = 91919
+	if got, err := GetReview(ctx, db, teammate, saved.ID); err != nil || !reflect.DeepEqual(got, saved) {
+		t.Fatalf("teammate could not open a source-batch review: %#v, %v", got, err)
+	}
+	if got, err := CampaignDetails(ctx, db, teammate, in); err != nil || !reflect.DeepEqual(got, preview) {
+		t.Fatalf("teammate could not preview a source-batch campaign: %#v, %v", got, err)
+	}
+	if got, err := GetReview(ctx, db, 0, saved.ID); err == nil || !reflect.DeepEqual(got, Review{}) {
+		t.Fatalf("anonymous source-batch review returned data: %#v, %v", got, err)
+	}
+	if got, err := CampaignDetails(ctx, db, 0, in); err == nil || !reflect.DeepEqual(got, CampaignPreview{}) {
+		t.Fatalf("anonymous source-batch preview returned data: %#v, %v", got, err)
 	}
 	if !strings.Contains(preview.BodyText, "Original body") || !strings.Contains(preview.BodyText, in.PostalAddress) || !strings.Contains(preview.BodyText, "Unsubscribe") {
 		t.Fatal("review must include the frozen body, postal footer and unsubscribe instruction")
@@ -68,7 +82,7 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if _, err = QueueCampaign(ctx, db, 9, confirm); !errors.Is(err, ErrCampaignChanged) {
 		t.Fatalf("changed template queued: %v", err)
 	}
-	preview, err = CampaignDetails(ctx, db, in)
+	preview, err = CampaignDetails(ctx, db, 9, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +109,7 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	}
 	duplicateInput := in
 	duplicateInput.ReviewID = duplicateReview.ID
-	duplicatePreview, err := CampaignDetails(ctx, db, duplicateInput)
+	duplicatePreview, err := CampaignDetails(ctx, db, 9, duplicateInput)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +136,9 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if replay, err := QueueCampaign(ctx, db, 9, confirm); err != nil || replay != a.campaign {
 		t.Fatalf("original replay was lost after the hold: %#v, %v", replay, err)
 	}
+	if replay, err := QueueCampaign(ctx, db, teammate, confirm); err != nil || replay != a.campaign {
+		t.Fatalf("teammate could not reopen a source-batch receipt: %#v, %v", replay, err)
+	}
 	duplicate := confirm
 	duplicate.ReviewID = duplicateReview.ID
 	duplicate.Fingerprint = duplicatePreview.Fingerprint
@@ -131,7 +148,7 @@ func verifyCampaignQueue(t *testing.T, ctx context.Context, db gdb.DB) {
 	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks"); n != 1 || err != nil {
 		t.Fatalf("duplicate confirmation left %d tasks: %v", n, err)
 	}
-	receipt, err := GetReview(ctx, db, saved.ID)
+	receipt, err := GetReview(ctx, db, 9, saved.ID)
 	if err != nil || receipt.Campaign == nil || *receipt.Campaign != a.campaign {
 		t.Fatalf("review receipt: %#v, %v", receipt, err)
 	}
@@ -206,7 +223,7 @@ func verifyCampaignPreviewGate(t *testing.T, ctx context.Context, db gdb.DB, in 
 	}
 	check := func(reason string) {
 		t.Helper()
-		got, err := CampaignDetails(ctx, db, in)
+		got, err := CampaignDetails(ctx, db, 9, in)
 		want := preview
 		want.QueueAllowed, want.QueueBlockReason = reason == "", reason
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -225,12 +242,12 @@ func verifyCampaignPreviewGate(t *testing.T, ctx context.Context, db gdb.DB, in 
 	check("test_scope")
 	invalid := in
 	invalid.Subject = ""
-	if got, err := CampaignDetails(ctx, db, invalid); !errors.Is(err, ErrCampaignChanged) || got.QueueAllowed || got.Fingerprint != "" {
+	if got, err := CampaignDetails(ctx, db, 9, invalid); !errors.Is(err, ErrCampaignChanged) || got.QueueAllowed || got.Fingerprint != "" {
 		t.Fatalf("test scope bypassed normal validation: %#v, %v", got, err)
 	}
 	ready := campaignAvailable
 	campaignAvailable = func() bool { return false }
-	unavailable, err := CampaignDetails(ctx, db, in)
+	unavailable, err := CampaignDetails(ctx, db, 9, in)
 	campaignAvailable = ready
 	if !errors.Is(err, ErrCampaignPolicy) || unavailable.QueueAllowed || unavailable.Fingerprint != "" {
 		t.Fatalf("test scope bypassed unavailable provider: %#v, %v", unavailable, err)

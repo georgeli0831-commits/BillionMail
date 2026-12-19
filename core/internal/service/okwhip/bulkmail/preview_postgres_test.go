@@ -196,11 +196,11 @@ func verifyReviewSubmission(t *testing.T, ctx context.Context, db gdb.DB) {
 	if err != nil || len(other.List) != 0 {
 		t.Fatalf("another batch listed a review: %#v, %v", other, err)
 	}
-	saved, err := GetReview(ctx, db, review.ID)
+	saved, err := GetReview(ctx, db, 9, review.ID)
 	if err != nil || !reflect.DeepEqual(saved, review) {
 		t.Fatalf("review detail got %#v, %v", saved, err)
 	}
-	if _, err := GetReview(ctx, db, review.ID+100); !errors.Is(err, ErrReviewNotFound) {
+	if _, err := GetReview(ctx, db, 9, review.ID+100); !errors.Is(err, ErrReviewNotFound) {
 		t.Fatalf("review detail missing: %v", err)
 	}
 	queued, err := db.GetCount(ctx, "SELECT COUNT(*) FROM recipient_info")

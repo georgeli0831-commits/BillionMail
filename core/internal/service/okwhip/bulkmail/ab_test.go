@@ -315,7 +315,7 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB, aOnly bool) {
 	if err := CloseAB(ctx, db, 9, run.ID); err != nil {
 		t.Fatalf("explicit closure failed: %v", err)
 	}
-	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignChanged) {
+	if _, err := CampaignDetails(ctx, db, 9, CampaignInput{}); !errors.Is(err, ErrCampaignChanged) {
 		t.Fatalf("ordinary review did not reach its usual validation after supervised closure: %v", err)
 	}
 }
