@@ -30,6 +30,9 @@ def exercise(browser, root, width, screenshots):
     other = dict(thread, recipient='warehouse@example.invalid', id='ws-' + 'b' * 32, can_reply=False,
                  block_reason='此联系地址已退订。', subject='Re: Address update',
                  messages=[dict(id='3', at=now-30, direction='in', state='received', body='Unsubscribe')])
+    previous = dict(thread, id='ws-' + 'c' * 32, unread=0, subject='Re: Previous order',
+                    updated_at=now-500, draft_state='disabled',
+                    messages=[dict(id='10', at=now-500, direction='in', state='received', body='Thank you.')])
     sent = []
     inbox = dict(revision='first', unread=2, last_sync=now, sync_error=False, auto_sync=True, ai_enabled=False)
     reads, polls = [], []
@@ -37,6 +40,8 @@ def exercise(browser, root, width, screenshots):
     saved = []
     members = []
     changes = []
+    expected_changes = [('add', [other['recipient']]), ('remove', [other['recipient']]),
+                        ('add', [recipient, other['recipient']]), ('remove', [recipient, other['recipient']])]
 
     def route(req):
         url = urlsplit(req.request.url)
@@ -93,13 +98,16 @@ def exercise(browser, root, width, screenshots):
                 elif operation == 'members':
                     assert inp == {'action': 'members', 'group_id': 17}
                 else:
-                    assert operation in ('add', 'remove')
-                    assert inp == dict(action=operation, recipients=[recipient], group_id=17,
+                    expected_operation, addresses = expected_changes[len(changes)-1]
+                    assert operation == expected_operation and sorted(inp['recipients']) == sorted(addresses)
+                    assert inp == dict(action=operation, recipients=inp['recipients'], group_id=17,
                                        confirmed=True, version=len(changes))
                     if operation == 'add':
-                        members.append(recipient)
+                        assert set(members).isdisjoint(inp['recipients'])
+                        members.extend(inp['recipients'])
                     else:
-                        members.remove(recipient)
+                        for address in inp['recipients']:
+                            members.remove(address)
                     changes.append(operation)
                 group = dict(id=17, name='展会客户', count=len(members), version=len(changes))
                 return ok(dict(groups=[group] if changes else [], group_id=0 if operation == 'list' else 17,
@@ -107,7 +115,7 @@ def exercise(browser, root, width, screenshots):
             calls.append((action, inp))
             if action == 'threads':
                 assert set(inp) == {'sync'}
-                return ok(dict(threads=[thread, other], scanned=7 if inp['sync'] else 0, synced=0,
+                return ok(dict(threads=[thread, other, previous], scanned=7 if inp['sync'] else 0, synced=0,
                                daily_limit=50, remaining=45-len(sent)))
             assert inp['thread_id'] == thread['id']
             if action == 'reply_preview':
@@ -180,7 +188,7 @@ def exercise(browser, root, width, screenshots):
     discard.click()
     assert draft.input_value() == ''
     page.get_by_text('标为已读（1）', exact=True).click()
-    page.get_by_text('已读', exact=True).wait_for()
+    page.locator('.thread-head').get_by_text('已读', exact=True).wait_for()
     assert len(reads) == 1 and badge.inner_text() == '1' and draft.input_value() == ''
     draft.fill('Preserve this draft.')
     thread['messages'].append(dict(id='19', at=now, direction='in', state='received', body='New question'))
@@ -221,10 +229,35 @@ def exercise(browser, root, width, screenshots):
     page.get_by_text('确认替换', exact=True).click()
     assert draft.input_value() == 'Thanks for your message.'
     draft.fill('Preserve this draft.')
-    for index, label in enumerate(['加入', '移出']):
-        group_button.click()
-        modal = page.locator('.group-manager')
-        if not index:
+    rows = page.locator('.thread-list li')
+    checks = rows.locator('input[type=checkbox]')
+    row_buttons = rows.locator('.row-group')
+    select_all = page.locator('.group-selection input[type=checkbox]')
+    batch = page.locator('.batch-group')
+    search = page.get_by_placeholder('搜索客户邮箱或主题')
+    modal = page.locator('.group-manager')
+
+    def unchanged():
+        assert page.locator('.thread-head h2').inner_text().strip() == subject
+        assert draft.input_value() == 'Preserve this draft.'
+        assert [item['through_id'] for item in reads] == ['2']
+        assert badge.inner_text() == '2' and not sent
+
+    def selected(count):
+        page.locator('.batch-group', has_text='批量分组（%d）' % count).wait_for()
+        page.locator('.group-selection input[type=checkbox]:enabled').wait_for()
+        assert batch.is_disabled() == (count == 0)
+        unchanged()
+
+    def close_groups():
+        modal.get_by_text('关闭', exact=True).click()
+        modal.wait_for(state='hidden')
+
+    def change_group(trigger, index):
+        operation, addresses = expected_changes[index]
+        label = '加入' if operation == 'add' else '移出'
+        trigger.click()
+        if index == 0:
             modal.get_by_label('新分组名称').fill('展会客户')
             modal.get_by_text('添加分组', exact=True).click()
             modal.get_by_text('确认添加分组', exact=True).click()
@@ -232,40 +265,99 @@ def exercise(browser, root, width, screenshots):
             assert changes == ['create'] and members == []
         else:
             modal.locator('.groups button').first.click()
-        modal.get_by_text(label + '当前勾选（1）', exact=True).click()
-        modal.locator('.confirm-group').get_by_text(recipient, exact=True).wait_for()
+        modal.get_by_text(label + '此组（%d）' % len(addresses), exact=True).click()
+        preview = modal.locator('.confirm-group .members bdi')
+        preview.first.wait_for()
+        assert sorted(preview.all_text_contents()) == sorted(addresses)
+        if screenshots and index == 2:
+            page.screenshot(path=screenshots / ('mail-group-confirm-%d.png' % width), animations='disabled')
         assert len(changes) == index + 1 and not sent
         assert modal.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'), (width, 'group overflow')
         modal.get_by_text('确认' + label + '分组', exact=True).click()
         modal.get_by_text('分组已更新。', exact=True).wait_for()
-        modal.get_by_text('关闭', exact=True).click()
-        modal.wait_for(state='hidden')
-        if not index:
-            group_filter.select_option('17')
-            page.get_by_text('客户会话 · 1', exact=True).wait_for()
-        else:
-            page.get_by_text('客户会话 · 0', exact=True).wait_for()
-            assert page.locator('.thread').count() == 0
-            group_filter.select_option('0')
-            page.get_by_text('客户会话 · 2', exact=True).wait_for()
-            assert draft.input_value() == 'Preserve this draft.'
-    assert changes == ['create', 'add', 'remove']
+        close_groups()
+        assert changes[-1] == operation
+
+    # Opening a row action does not implicitly open that thread or use the active buyer.
+    assert rows.count() == checks.count() == row_buttons.count() == 3
+    selected(0)
+    change_group(row_buttons.nth(1), 0)
+    selected(0)
+    group_button.click()
+    modal.locator('.groups button').first.click()
+    modal.get_by_text('移出所选成员', exact=True).wait_for()
+    assert not modal.get_by_text('加入此组', exact=False).count()
+    close_groups()
+    checks.first.check()
+    selected(1)
+    change_group(row_buttons.nth(1), 1)
+    selected(1)
+    assert checks.first.is_checked() and not checks.nth(1).is_checked()
+    group_button.click()
+    modal.locator('.groups button').first.click()
+    modal.get_by_text('加入此组（1）', exact=True).click()
+    modal.locator('.confirm-group').get_by_text(recipient, exact=True).wait_for()
+    modal.get_by_text('取消', exact=True).click()
+    close_groups()
+    assert changes == ['create', 'add', 'remove'] and not members
+    page.locator('.clear-selection').click()
+    selected(0)
+    checks.nth(1).check()
+    selected(1)
+    checks.nth(1).uncheck()
+    selected(0)
+
+    # Two matching threads share a single contact. The warehouse is outside this search.
+    search.fill('buyer')
+    page.get_by_text('客户会话 · 2', exact=True).wait_for()
+    select_all.check()
+    selected(1)
+    assert checks.count() == 2 and all(checks.nth(i).is_checked() for i in range(2))
+    select_all.uncheck()
+    selected(0)
+    search.fill('')
+    page.get_by_text('客户会话 · 3', exact=True).wait_for()
+    select_all.check()
+    selected(2)
+    assert page.evaluate(overflow), (width, 'selection overflow')
+    assert page.locator('.thread-list,.group-selection,.thread-list li').evaluate_all(
+        'nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1)'), (width, 'row overflow')
+    if screenshots:
+        page.screenshot(path=screenshots / ('mail-selection-%d.png' % width), full_page=True, animations='disabled')
+    change_group(batch, 2)
+    unchanged()
+    group_filter.select_option('17')
+    page.get_by_text('客户会话 · 3', exact=True).wait_for()
+    select_all.check()
+    selected(2)
+    change_group(batch, 3)
+    page.get_by_text('客户会话 · 0', exact=True).wait_for()
+    assert page.locator('.thread').count() == 0
+    group_filter.select_option('0')
+    page.get_by_text('客户会话 · 3', exact=True).wait_for()
+    unchanged()
+    assert changes == ['create', 'add', 'remove', 'add', 'remove'] and not members
     assert all(item == ('threads', {'sync': False}) for item in calls)
     page.get_by_text('立即同步', exact=True).click()
     page.get_by_text('已检查 7 封来信', exact=False).wait_for()
-    page.get_by_text(other['recipient'], exact=True).click()
+    rows.nth(1).locator('button').first.click()
     page.get_by_text(other['block_reason'], exact=True).wait_for()
-    page.get_by_text(recipient, exact=True).click()
+    rows.first.locator('button').first.click()
     badge.wait_for(state='detached')
     assert [item['through_id'] for item in reads] == ['2', '3', '19']
     assert draft.input_value() == 'Preserve this draft.'
     assert not sent
     for i, text in enumerate(['Here is our catalog.', 'Please let me know which sizes you need.']):
+        checks.first.check()
+        assert not batch.is_disabled()
         page.locator('.compose textarea').fill(text)
         page.get_by_text('预览回复', exact=True).click()
         confirm = page.get_by_text('确认发送 1 封回复', exact=True)
         confirm.wait_for()
         assert group_button.is_disabled() and group_filter.is_disabled()
+        assert batch.is_disabled() and select_all.is_disabled() and page.locator('.clear-selection').is_disabled()
+        assert checks.count() == row_buttons.count() == 3
+        assert all(checks.nth(n).is_disabled() and row_buttons.nth(n).is_disabled() for n in range(3))
         assert len(sent) == i
         if i == 1:
             assert 'Here is our catalog.' in page.locator('.history').inner_text()
@@ -282,7 +374,7 @@ def exercise(browser, root, width, screenshots):
     assert badge.count() == 0
     assert not violations, violations
     context.close()
-    print(width, 'passed, unread, AI draft, 45s polling, groups, settings, 2 simulated replies and 0 outgoing requests')
+    print(width, 'passed, unread, AI draft, 45s polling, single/batch grouping, settings, 2 simulated replies and 0 outgoing requests')
 
 
 if __name__ == '__main__':
