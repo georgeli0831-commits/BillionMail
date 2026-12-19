@@ -5,14 +5,15 @@ interface Task {
 	filename: string
 	buffer: ArrayBuffer
 	selected?: number
+	mode?: 'recipients'
 }
 self.onmessage = (event: MessageEvent<Task>) => {
-	const { id, filename, buffer, selected } = event.data
+	const { id, filename, buffer, selected, mode } = event.data
 	try {
 		const result =
 			selected === undefined
 				? workbookNames(buffer, filename)
-				: parseSheet(buffer, filename, selected)
+				: parseSheet(buffer, filename, selected, mode)
 		self.postMessage({ id, ok: true, result })
 	} catch (error) {
 		// Parser internals can contain raw cell values. Only our own bounded

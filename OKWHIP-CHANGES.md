@@ -1,5 +1,11 @@
 # Downstream change notices
 
+## 2026-12-19 — Spreadsheet recipients and review-only campaign previews
+
+- Process spreadsheets in the browser. Reuse the direct recipient checks for each explicit selection, up to 50 addresses. Let staff reopen their own recent direct reviews.
+- Return the current A/B queue restriction with the approved campaign preview. Keep the enqueue and delivery checks in place, and keep AliMail separate from delivery.
+- See [the spreadsheet campaign guide](docs/okwhip/SHEET-CAMPAIGN.md).
+
 ## 2026-12-19 — AliMail mailbox verification and manual reply tracking
 
 - Add a separate authenticated AliMail account format, two fixed broker targets,

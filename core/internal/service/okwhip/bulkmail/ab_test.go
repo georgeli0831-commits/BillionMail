@@ -104,6 +104,16 @@ func TestABPrepareLegacyHash(t *testing.T) {
 	}
 }
 
+// Probe queue admission directly. Ordinary campaign previews remain available
+// while the experiment is held and are not a substitute for this check.
+func assertOrdinaryQueueHeld(t *testing.T, ctx context.Context, db gdb.DB) {
+	t.Helper()
+	in := CampaignConfirm{ReviewID: 1, Fingerprint: strings.Repeat("0", 64), Confirmed: true}
+	if result, err := QueueCampaign(ctx, db, 9, in); !errors.Is(err, ErrCampaignPolicy) || result != (CampaignResult{}) {
+		t.Fatalf("ordinary queue did not enforce the test hold: %#v, %v", result, err)
+	}
+}
+
 func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB, aOnly bool) {
 	t.Helper()
 	exec := func(query string, args ...any) {
@@ -139,9 +149,7 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB, aOnly bool) {
 	if _, err := PrepareAB(ctx, db, 9, invalid); !errors.Is(err, ErrABInput) {
 		t.Fatalf("unlisted recipient allowed: %v", err)
 	}
-	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignPolicy) {
-		t.Fatalf("scope did not pause ordinary campaign before preparation: %v", err)
-	}
+	assertOrdinaryQueueHeld(t, ctx, db)
 	ready := campaignAvailable
 	campaignAvailable = func() bool { return false }
 	if _, err := PrepareAB(ctx, db, 9, in); !errors.Is(err, ErrCampaignPolicy) {
@@ -303,9 +311,7 @@ func verifyABRun(t *testing.T, ctx context.Context, db gdb.DB, aOnly bool) {
 	}
 	now = run.ExpiresAt
 	t.Setenv(abCohortEnv, "")
-	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignPolicy) {
-		t.Fatalf("expired experiment allowed ordinary marketing: %v", err)
-	}
+	assertOrdinaryQueueHeld(t, ctx, db)
 	if err := CloseAB(ctx, db, 9, run.ID); err != nil {
 		t.Fatalf("explicit closure failed: %v", err)
 	}
@@ -387,7 +393,5 @@ func verifySingleVersionClosure(t *testing.T, ctx context.Context, db gdb.DB, in
 	if _, err := PrepareAB(ctx, db, owner, in); !errors.Is(err, ErrABRun) {
 		t.Fatalf("new authorization key allowed another run: %v", err)
 	}
-	if _, err := CampaignDetails(ctx, db, CampaignInput{}); !errors.Is(err, ErrCampaignPolicy) {
-		t.Fatalf("closure cleared the cohort restriction: %v", err)
-	}
+	assertOrdinaryQueueHeld(t, ctx, db)
 }

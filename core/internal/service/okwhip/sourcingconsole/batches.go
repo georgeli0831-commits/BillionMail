@@ -57,10 +57,18 @@ func executeBatches(ctx context.Context, db gdb.DB, p authz.Principal, action au
 		return result, true, validateMailReviewError(err)
 	case authz.SourcingBatchMailReviewList:
 		var in struct {
-			BatchID int64 `json:"batch_id"`
+			BatchID  int64 `json:"batch_id"`
+			MyManual bool  `json:"my_manual"`
 		}
 		if err := strictjson.Decode(raw, &in); err != nil {
 			return nil, false, err
+		}
+		if in.MyManual {
+			if in.BatchID != 0 {
+				return nil, false, validateMailReviewError(customerbatch.ErrInvalid)
+			}
+			result, err := bulkmail.ListDirectReviews(ctx, db, actor.ID)
+			return result, false, validateMailReviewError(err)
 		}
 		result, err := bulkmail.ListReviews(ctx, db, in.BatchID)
 		return result, false, validateMailReviewError(err)
