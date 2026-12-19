@@ -14,6 +14,12 @@ func (c *ControllerV1) MailAmandaInbox(ctx context.Context, _ *v1.MailAmandaInbo
 func (c *ControllerV1) MailAmandaPreferences(ctx context.Context, _ *v1.MailAmandaPreferencesReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaPreferences)
 }
+func (c *ControllerV1) MailAmandaComposeDraft(ctx context.Context, _ *v1.MailAmandaComposeDraftReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaComposeDraft)
+}
+func (c *ControllerV1) MailAmandaSendIndex(ctx context.Context, _ *v1.MailAmandaSendIndexReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaSendIndex)
+}
 func (c *ControllerV1) MailAmandaGroups(ctx context.Context, _ *v1.MailAmandaGroupsReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaGroups)
 }

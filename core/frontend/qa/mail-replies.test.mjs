@@ -77,6 +77,7 @@ async function fixture({ list, preview, dispatch, group = groupResult, read } = 
 			'@/store': { useUserStore: () => user, useGlobalStore: () => ({ isCollapse: false }) },
 			'../market/task/amanda': amanda,
 			'@/views/mail-groups/GroupManager.vue': {},
+			'@/views/mail-groups/QuickGroups.vue': {},
 			'@/views/mail-groups/groups': groups,
 			'./thread': model,
 			'./ReplySettings.vue': {},

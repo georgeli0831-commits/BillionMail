@@ -3,7 +3,7 @@
 		<div class="flex justify-between items-center mb-20px">
 			<n-breadcrumb>
 				<n-breadcrumb-item>
-					<router-link to="/market/task">{{ $t('market.task.title') }}</router-link>
+					<router-link to="/market/task">发送记录</router-link>
 				</n-breadcrumb-item>
 				<n-breadcrumb-item>{{ $t('market.task.actions.analytics') }}</n-breadcrumb-item>
 				<n-breadcrumb-item>

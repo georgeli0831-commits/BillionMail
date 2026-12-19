@@ -89,6 +89,9 @@ def exercise(browser, root, width, screenshots):
                 return ok(inbox)
             if action == 'groups':
                 operation = inp['action']
+                if operation == 'shortcuts':
+                    return ok(dict(groups=[dict(id=17, name='展会客户', count=len(members), version=len(changes))]
+                                   if changes else [], group_id=0, recipients=[], pin_ids=[], pin_version=1))
                 if operation == 'list':
                     assert inp == {'action': 'list'}
                 elif operation == 'create':

@@ -13,6 +13,17 @@
 		<p class="text-secondary mb-12px">
 			仅负责人本人可审核并确认发送。阿里邮箱禁止大量发送营销类开发信。
 		</p>
+		<ComposeDraft
+			channel="amanda"
+			:subject="subject"
+			:body="body"
+			:frozen="!!prepared || stage === 'sending'"
+			@restore="
+				value => {
+					subject = value.subject
+					body = value.body
+				}
+			" />
 		<template v-if="identity">
 			<dl>
 				<dt>发件人 From</dt>
@@ -269,6 +280,7 @@
 </template>
 
 <script setup lang="ts">
+import ComposeDraft from './ComposeDraft.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'

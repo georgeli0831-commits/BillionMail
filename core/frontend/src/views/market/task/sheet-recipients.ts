@@ -28,6 +28,7 @@ export interface SheetRecipient {
 	address: string
 	key: string
 	company: string
+	contact?: string
 	status: Status
 	reason: string
 }
@@ -127,12 +128,21 @@ export function inspectRecipients(
 		formulaRows.add(row)
 		if (column === email) formulas.add(row)
 	}
+	const contact = header
+		? sheet.columns.findIndex(
+				(s, i) =>
+					i !== email &&
+					i !== company &&
+					/^(联系人|客户姓名|姓名|contact|contact name|name)$/i.test(s.trim())
+			)
+		: -1
 	const seen = new Set<string>()
 	for (const [index, fields] of source.entries()) {
 		const physical = header ? index + 1 : index
 		const raw = fields[email] || ''
 		const text = raw.trim()
 		const name = company !== null && company !== email ? fields[company]?.trim() || '' : ''
+		const person = contact >= 0 && !formulaRows.has(physical) ? fields[contact]?.trim() || '' : ''
 		const isFormula = formulas.has(physical) || formula.test(text)
 		const address = isFormula ? '' : recipientAddress(raw)
 		const key = address.toLowerCase()
@@ -154,6 +164,7 @@ export function inspectRecipients(
 			line: physical + 1,
 			address: address || (isFormula ? '' : text.slice(0, 320)),
 			key,
+			...(person && !formula.test(person) ? { contact: person.slice(0, 100) } : {}),
 			company: formula.test(name) ? '' : name.slice(0, 180),
 			status,
 			reason,
@@ -188,7 +199,8 @@ export function filterRecipients(
 		return (
 			!query ||
 			row.address.toLowerCase().includes(query) ||
-			row.company.toLowerCase().includes(query)
+			row.company.toLowerCase().includes(query) ||
+			!!row.contact?.toLowerCase().includes(query)
 		)
 	})
 }

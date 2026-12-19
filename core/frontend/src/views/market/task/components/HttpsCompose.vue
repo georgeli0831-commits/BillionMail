@@ -1,5 +1,8 @@
 <template>
 	<n-card title="新建邮件">
+		<template #header-extra>
+			<n-button :disabled="!canLeave()" @click="router.push('/market/task')">发送记录</n-button>
+		</template>
 		<n-alert v-if="loadError && mode !== 'amanda'" class="mb-16px" type="warning" role="alert">
 			{{ loadError }}
 			<n-button text type="primary" :disabled="busy" @click="load">重试</n-button>
@@ -8,8 +11,67 @@
 			<n-tab-pane name="amanda" tab="Amanda · 批量直发" display-directive="show:lazy">
 				<bulk-composer amanda :inactive="mode !== 'amanda'" @busy="amandaBusy = $event" />
 			</n-tab-pane>
-			<n-tab-pane name="single" tab="单发测试">
-				<n-grid cols="1 m:2" responsive="screen" :x-gap="24" :y-gap="16">
+			<n-tab-pane name="single" tab="单发测试" display-directive="show:lazy">
+				<ComposeDraft
+					v-if="!route.query.task_id && !route.query.chat_id"
+					channel="single"
+					:subject="subject"
+					:body="draftBody"
+					:mode="bodyMode"
+					:name="draftName"
+					:template-id="templateId"
+					:include-logo="includeBrandLogo"
+					:frozen="!!prepared || sent"
+					@restore="
+						value => {
+							templateId = value.template_id || null
+							bodyMode = value.body_mode
+							draftBody = value.body
+							draftName = value.name
+							includeBrandLogo = value.include_logo
+							subject = value.subject
+						}
+					" />
+				<QuickGroups
+					v-if="mode === 'single'"
+					ref="quickGroups"
+					:disabled="groupsDisabled"
+					@choose="id => manager?.openGroup(id)"
+					@edit="id => manager?.openGroup(id)"
+					@manage="manager?.open()" />
+				<n-flex align="center" class="mb-12px">
+					<GroupManager
+						ref="manager"
+						:recipients="[]"
+						:disabled="groupsDisabled"
+						allow-pick
+						@pick="pickTestRecipient"
+						@changed="groupsChanged" />
+					<span class="text-secondary">单发测试只选一个邮箱，确认填入后仍需预览。</span>
+				</n-flex>
+				<n-alert v-if="pendingRecipient" type="info" class="mb-12px" role="status">
+					<p>
+						分组所选 · <bdi>{{ pendingRecipient }}</bdi>
+					</p>
+					<p v-if="recipient.trim()">
+						当前收件人 · <bdi>{{ recipient.trim() }}</bdi>
+					</p>
+					<n-flex class="mt-8px">
+						<n-button size="small" :disabled="groupsDisabled" @click="clearPick">取消</n-button>
+						<n-button size="small" type="primary" :disabled="groupsDisabled" @click="fillRecipient">
+							{{ recipient.trim() ? '替换收件人' : '填入收件人' }}
+						</n-button>
+					</n-flex>
+				</n-alert>
+				<n-alert v-else-if="pickError" type="warning" class="mb-12px" role="alert">{{
+					pickError
+				}}</n-alert>
+				<n-grid
+					class="single-compose-grid"
+					cols="1 m:2"
+					responsive="screen"
+					:x-gap="24"
+					:y-gap="16">
 					<n-gi>
 						<n-form label-placement="top" :disabled="busy">
 							<n-form-item label="发件身份">
@@ -134,13 +196,17 @@
 </template>
 
 <script setup lang="ts">
+import ComposeDraft from './ComposeDraft.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getABMailStatus } from '@/api/modules/ab-mail-experiment'
 import { getMailProviderSettings } from '@/api/modules/mail-provider'
 import { getTaskDetails, sendTestEmail } from '@/api/modules/market/task'
 import { addTemplate, getTemplateAll } from '@/api/modules/market/template'
-import { useGlobalStore } from '@/store'
+import { useGlobalStore, useUserStore } from '@/store'
+import GroupManager from '@/views/mail-groups/GroupManager.vue'
+import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
+import { recipientAddress } from '../sheet-recipients'
 import type { Template } from '../../template/interface'
 import { selectSender, senderChoices, templateSubject } from '../compose-defaults'
 import BulkComposer from './BulkComposer.vue'
@@ -199,8 +265,42 @@ const currentSender = computed(() => senderOptions.value.find(item => item.value
 const validRecipient = computed(() =>
 	/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/u.test(recipient.value.trim())
 )
+const user = useUserStore()
+const manager = ref<InstanceType<typeof GroupManager>>()
+const quickGroups = ref<InstanceType<typeof QuickGroups>>()
+const pendingRecipient = ref('')
+const pickError = ref('')
+const groupsDisabled = computed(() => mode.value !== 'single' || busy.value || !!prepared.value)
+function clearPick() {
+	pendingRecipient.value = pickError.value = ''
+}
+function groupsChanged() {
+	clearPick()
+	void quickGroups.value?.refresh()
+}
+function pickTestRecipient(addresses: string[]) {
+	if (groupsDisabled.value) return
+	clearPick()
+	if (addresses.length !== 1) {
+		pickError.value = '单发测试只能选一个邮箱。多人请切换到 Amanda · 批量直发后重新选择。'
+		return
+	}
+	const address = recipientAddress(addresses[0])
+	if (!address || address.length > 254 || !address.split('@')[1]?.includes('.')) {
+		pickError.value = '请选择有效的测试邮箱。'
+		return
+	}
+	pendingRecipient.value = address
+}
+function fillRecipient() {
+	if (groupsDisabled.value || !pendingRecipient.value) return
+	recipient.value = pendingRecipient.value
+	clearPick()
+}
+watch([mode, recipient, () => user.login.token, () => user.isLogin], clearPick, { flush: 'sync' })
 const canPreview = computed(
 	() =>
+		!pendingRecipient.value &&
 		bodyMode.value === 'template' &&
 		!!currentTemplate.value?.html_content &&
 		!!currentSender.value &&

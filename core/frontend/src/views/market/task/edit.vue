@@ -1,14 +1,18 @@
 <template>
 	<div class="task-edit-container">
 		<div class="flex flex-col flex-1 p-24px overflow-auto">
-			<n-breadcrumb class="mb-20px">
+			<n-breadcrumb v-if="isExistingTask" class="mb-20px">
 				<n-breadcrumb-item>
-					<router-link to="/market/task">{{ $t('market.task.title') }}</router-link>
+					<router-link to="/market/task">发送记录</router-link>
 				</n-breadcrumb-item>
 				<n-breadcrumb-item>
-					{{ isEdit ? $t('market.task.edit.editTitle') : $t('market.task.edit.addTitle') }}
+					{{ $t('market.task.edit.editTitle') }}
 				</n-breadcrumb-item>
 			</n-breadcrumb>
+			<div v-else-if="legacyCompose" class="flex justify-between items-center mb-20px">
+				<span class="bt-title">写邮件</span>
+				<router-link to="/market/task">发送记录</router-link>
+			</div>
 			<https-compose v-if="!isExistingTask && !legacyCompose" @legacy="enableLegacyCompose" />
 			<div v-else class="task-edit-box" :style="{ minHeight: height + 'px' }">
 				<bt-form ref="formRef" class="task-edit-form" :model="form" :rules="rules">
