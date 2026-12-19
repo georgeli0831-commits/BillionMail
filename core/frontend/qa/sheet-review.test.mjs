@@ -2,19 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reactive } from 'vue'
 import { componentAt } from './local-ai-fixtures.mjs'
+import * as sheet from '../src/views/market/task/sheet-recipients.ts'
+import * as amandaSheet from '../src/views/market/task/amanda-sheet.ts'
+import * as amanda from '../src/views/market/task/amanda.ts'
 
-const composer = () =>
-	componentAt(
-		'market/task/components/BulkComposer.vue',
-		{},
-		{
-			'@/views/outreach/sourcing/BulkMailCampaign.vue': {},
-			'@/views/outreach/sourcing/BulkMailPreview.vue': {},
-			'./AmandaCompose.vue': {},
-			'./BulkRecipientPicker.vue': {},
-			'./SheetRecipients.vue': {},
-		}
-	)
+const composer = (props = {}) =>
+	componentAt('market/task/components/BulkComposer.vue', props, {
+		'../amanda-sheet': amandaSheet,
+		'@/views/outreach/sourcing/BulkMailCampaign.vue': {},
+		'@/views/outreach/sourcing/BulkMailPreview.vue': {},
+		'./AmandaCompose.vue': {},
+		'./BulkRecipientPicker.vue': {},
+		'./SheetRecipients.vue': {},
+	})
 
 const rows = Array.from({ length: 700 }, (_, i) => ({
 	email: 'account' + i + '@example.invalid',
@@ -72,6 +72,8 @@ test('receipt and uncertainty block changes until resolved, only queued recipien
 
 async function previewPage(props, api) {
 	return componentAt('outreach/sourcing/BulkMailPreview.vue', props, {
+		'@/views/market/task/amanda-sheet': amandaSheet,
+		'@/views/market/task/sheet-recipients': sheet,
 		'naive-ui': {},
 		'./BulkMailCampaign.vue': {},
 		'./BulkMailConsent.vue': {},
@@ -128,4 +130,238 @@ test('direct history uses the current user list and clears an old approval on ch
 	p.selectedReviewId.value = 2
 	assert.equal(p.activeReview.value, null)
 	assert.equal(p.canPreview.value, false)
+})
+
+const reviewRows = rows.map(row => ({
+	...row,
+	status: 'review',
+	reason: 'missing_email_opt_in',
+}))
+const amandaProps = (items = reviewRows) =>
+	reactive({
+		amanda: true,
+		fromSheet: true,
+		separateCampaign: true,
+		batchId: 0,
+		companyIds: [],
+		companies: [],
+		disabled: false,
+		manualRecipients: addresses(items),
+	})
+const reviewedGroup = (items, id, created_by = 12) => ({
+	...saved(items, id),
+	created_at: 1_780_000_000,
+	created_by,
+})
+
+test('Amanda supports an exact local count above 50, but other routes retain their limit', async () => {
+	for (const isAmanda of [true, false]) {
+		const props = reactive({ disabled: false, amanda: isAmanda })
+		const changes = []
+		const page = await componentAt(
+			'market/task/components/SheetRecipients.vue',
+			props,
+			{
+				'../sheet-recipients': sheet,
+				'../amanda': amanda,
+				'@/views/outreach/sourcing/parser-client': {},
+			},
+			{},
+			{
+				expose() {},
+				emit(name, payload) {
+					if (name === 'change') changes.push(payload)
+				},
+			}
+		)
+		const input = reviewRows.map(row => [row.delivery_address])
+		page.columns.value = { email: 0, company: null, header: true }
+		page.sheet.value = {
+			columns: ['email'],
+			rows: [input[0], ['invalid'], ...input],
+			formulaCells: [],
+		}
+		for (const invalid of ['701', '1001', '0', '-1', '1.5']) {
+			page.pickCount.value = invalid
+			page.selectCount()
+			assert.equal(page.selected.value.size, 0)
+		}
+		page.pickCount.value = '126'
+		page.selectCount()
+		assert.equal(page.selected.value.size, isAmanda ? 126 : 0)
+		if (isAmanda) {
+			assert.equal(changes.at(-1), addresses(reviewRows.slice(0, 126)))
+			page.toggle(page.report.value.rows[0], false)
+			assert.equal(changes.at(-1), addresses(reviewRows.slice(1, 126)))
+		}
+		page.clearSelection()
+		page.selectFirst()
+		assert.equal(changes.at(-1), addresses(reviewRows.slice(0, isAmanda ? 700 : 50)))
+		page.clearSelection()
+		page.search.value = 'Account10'
+		page.selectFirst()
+		assert.equal(
+			changes.at(-1),
+			addresses(reviewRows.filter(r => r.delivery_address.includes('Account10')))
+		)
+	}
+})
+
+test('Amanda saves all 700 under one owner review, never edits opt-in, filters excluded rows', async () => {
+	const items = [...reviewRows]
+	items[32] = rows[32]
+	items[50] = { ...items[50], reason: 'pending_or_unknown_send' }
+	items[99] = { ...items[99], status: 'blocked', reason: 'email_opt_in_revoked' }
+	items[200] = { ...items[200], status: 'already_sent', reason: 'positive_send_evidence' }
+	items[302] = { ...items[302], status: 'eligible', reason: 'unexpected' }
+	items[699] = { ...items[699], status: 'blocked', reason: 'suppressed' }
+	const groups = []
+	const keys = new Set()
+	const page = await previewPage(amandaProps(items), {
+		submitManualBulkMail: async (selection, key) => {
+			assert.match(key, /^[a-f0-9-]{36}$/)
+			keys.add(key)
+			const group = items.slice(groups.length * 50, groups.length * 50 + 50)
+			assert.equal(selection, addresses(group))
+			groups.push(selection)
+			return reviewedGroup(group, groups.length)
+		},
+	})
+	await Promise.all([page.preview(), page.preview()])
+	assert.equal(page.error.value, '')
+	assert.equal(groups.length, 14)
+	assert.equal(keys.size, 14)
+	assert.equal(
+		page.visibleColumns.value.some(c => c.key === 'permission'),
+		false
+	)
+	assert.equal(page.activeReview.value.recipient_count, 700)
+	assert.equal(page.activeReview.value.id, 1)
+	assert.deepEqual(
+		[...page.activeReview.value.review_ids],
+		Array.from({ length: 14 }, (_, i) => i + 1)
+	)
+	assert.equal(addresses(page.activeReview.value.snapshot.rows), addresses(items))
+	assert.equal(page.eligibleRecipients.value.length, 695)
+	assert.equal(page.reviewSelection.value, null)
+	assert.equal(page.canPreview.value, false)
+	const parent = await composer({ amanda: true })
+	parent.review.value = page.activeReview.value
+	assert.deepEqual(
+		[...parent.eligibleRecipients.value],
+		items.filter((_, i) => ![50, 99, 200, 302, 699].includes(i)).map(r => r.delivery_address)
+	)
+	assert.equal(parent.readyReview.value.id, 1)
+	assert.equal(parent.readyReview.value.snapshot.rows[1].status, 'review')
+	const nonAmanda = await composer()
+	nonAmanda.review.value = saved(reviewRows.slice(0, 50), 1)
+	assert.equal(nonAmanda.eligibleRecipients.value.length, 0)
+	assert.equal(nonAmanda.readyReview.value, null)
+})
+
+test('partial sheet failure does not publish a partial review and retry reuses each unique key', async () => {
+	const group = reviewRows.slice(0, 51)
+	const attempts = []
+	const p = await previewPage(amandaProps(group), {
+		submitManualBulkMail: async (selection, key) => {
+			attempts.push(key)
+			if (attempts.length === 2) throw new Error('lost')
+			return selection.includes('\n')
+				? reviewedGroup(group.slice(0, 50), 15)
+				: reviewedGroup(group.slice(50), 17)
+		},
+	})
+	await p.preview()
+	assert.equal(p.checkedCount.value, 50)
+	assert.equal(p.activeReview.value, null)
+	assert.equal(p.rows.value, null)
+	assert.match(p.error.value, /50/)
+	await p.preview()
+	assert.deepEqual(attempts.slice(0, 2), attempts.slice(2))
+	assert.notEqual(attempts[0], attempts[1])
+	assert.equal(p.activeReview.value.recipient_count, 51)
+})
+
+test('Amanda never combines stale, mixed-owner, duplicated or mismatched review snapshots', async () => {
+	const selected = reviewRows.slice(0, 52)
+	const a = reviewedGroup(selected.slice(0, 50), 1)
+	const b = reviewedGroup(selected.slice(50), 2)
+	const pending = amandaSheet.newSheetIntent(addresses(selected))
+	for (const wrong of [
+		{ ...b, created_by: 13 },
+		{ ...b, id: a.id },
+		{ ...b, campaign: { task_id: 66 } },
+		{ ...b, batch_id: 5 },
+		{ ...b, recipient_count: 3 },
+		{ ...b, review_ids: [2] },
+		reviewedGroup(selected.slice(49, 51), 2),
+		reviewedGroup(selected.slice(50).toReversed(), 2),
+		reviewedGroup([selected[50], { ...selected[51], delivery_address: selected[51].email }], 2),
+	]) {
+		await assert.rejects(
+			amandaSheet.saveAmandaSheet(
+				pending,
+				async (_, key) => (key === pending.keys[0] ? a : wrong),
+				() => true,
+				() => {}
+			)
+		)
+	}
+	assert.throws(() =>
+		amandaSheet.newSheetIntent(
+			addresses([...selected, { ...selected[0], delivery_address: selected[0].email }])
+		)
+	)
+	assert.throws(() =>
+		amandaSheet.newSheetIntent(
+			Array.from({ length: 1001 }, (_, i) => i + '@example.invalid').join('\n')
+		)
+	)
+	const props = amandaProps(selected)
+	let calls = 0
+	const page = await previewPage(props, {
+		submitManualBulkMail: async () => {
+			calls++
+			props.manualRecipients = addresses(selected.slice(1))
+			return a
+		},
+	})
+	await page.preview()
+	assert.equal(calls, 1)
+	assert.equal(page.rows.value, null)
+	assert.equal(page.activeReview.value, null)
+	assert.equal(page.busy.value, false)
+})
+
+test('Amanda rejects contradictory eligibility, and preserves the single-review API for short lists', async () => {
+	for (const diff of [
+		{ last_sent_at: 17 },
+		{ history_source: 'outreach' },
+		{ delivery_address: 'another@example.invalid' },
+		{ company_ids: [77] },
+		{ status: 'eligible' },
+		{ reason: 'opt_in_without_matching_send' },
+	])
+		assert.equal(amandaSheet.canReviewAmanda({ ...reviewRows[0], ...diff }), false)
+	for (const length of [1, 50, 51, 1000]) {
+		const items = Array.from({ length }, (_, i) => ({
+			...reviewRows[0],
+			email: `row${i}@example.invalid`,
+			delivery_address: `Row${i}@example.invalid`,
+		}))
+		let count = 0
+		const page = await previewPage(amandaProps(items), {
+			submitManualBulkMail: async selection => {
+				const group = items.slice(count * 50, (count + 1) * 50)
+				assert.equal(selection, addresses(group))
+				return reviewedGroup(group, ++count)
+			},
+		})
+		await page.preview()
+		assert.equal(page.eligibleRecipients.value.length, length)
+		assert.equal(
+			page.activeReview.value.review_ids?.length,
+			length > 50 ? Math.ceil(length / 50) : undefined
+		)
+	}
 })

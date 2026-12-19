@@ -1,6 +1,34 @@
-// A manual reply never shares a queue, transport, or receipt with a marketing campaign.
+// Owner-approved batches never share a queue, transport or receipt with Resend.
 export const mailbox = 'amanda@okwhiptrade.com'
 const enterpriseMax = 2000
+const reviewSize = 50
+export const maxBatchSize = 1000
+
+export interface AmandaLookup {
+	review_id: number
+	review_ids?: number[]
+}
+
+// The first id identifies a single list on older screens. Combined lists must
+// preserve the complete ordered set of server-created review ids.
+export function batchCapacity({ review_id, review_ids }: AmandaLookup) {
+	if (!Number.isSafeInteger(review_id) || review_id <= 0) return 0
+	if (review_ids === undefined) return reviewSize
+	if (
+		!Array.isArray(review_ids) ||
+		review_ids[0] !== review_id ||
+		review_ids.length > maxBatchSize / reviewSize ||
+		new Set(review_ids).size !== review_ids.length ||
+		review_ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+	)
+		return 0
+	return review_ids.length * reviewSize
+}
+
+export function parseBatchCount(text: string, available: number) {
+	const count = Number(text)
+	return /^[1-9]\d{0,3}$/.test(text) && count <= maxBatchSize && count <= available ? count : null
+}
 function validLimit(value: number) {
 	return Number.isSafeInteger(value) && value >= 0 && value <= enterpriseMax
 }
@@ -34,14 +62,13 @@ export interface AmandaStatus {
 	block_reason: string
 	receipts: AmandaReceipt[]
 }
-export interface AmandaInput {
-	review_id: number
+export interface AmandaInput extends AmandaLookup {
 	recipients: string[]
 	subject: string
 	body: string
-	requested: boolean
+	batch_reviewed: boolean
 }
-export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'requested'> {
+export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'batch_reviewed'> {
 	footer: string
 	fingerprint: string
 	expires_at: number
@@ -91,9 +118,16 @@ export function readPreview(
 	now: number
 ) {
 	readStatus(result, eligible)
+	const capacity = batchCapacity(input)
+	const allowed = new Set(eligible)
 	if (
-		!input.requested ||
+		input.batch_reviewed !== true ||
+		!capacity ||
+		input.recipients.length > capacity ||
+		new Set(input.recipients.map(email => email.toLowerCase())).size !== input.recipients.length ||
 		result.review_id !== input.review_id ||
+		!batchCapacity(result) ||
+		JSON.stringify(result.review_ids) !== JSON.stringify(input.review_ids) ||
 		result.subject !== input.subject ||
 		result.body !== input.body ||
 		result.company !== current.company ||
@@ -102,7 +136,7 @@ export function readPreview(
 		!input.recipients.length ||
 		result.recipients.length !== input.recipients.length ||
 		result.recipients.some(
-			(address, i) => address !== input.recipients[i] || !eligible.includes(address)
+			(address, i) => address !== input.recipients[i] || !allowed.has(address)
 		) ||
 		result.receipts.some(row => input.recipients.includes(row.recipient)) ||
 		typeof result.footer !== 'string' ||
@@ -113,7 +147,7 @@ export function readPreview(
 		result.expires_at <= now ||
 		!result.fingerprint.startsWith(String(result.expires_at) + '.')
 	)
-		throw new Error('Invalid reply preview')
+		throw new Error('Invalid batch preview')
 	return result
 }
 
@@ -122,6 +156,12 @@ export function hold(status: AmandaStatus, count: number) {
 	if (!status.enabled) return '客户外发未开放。可以审核，不会发送。'
 	if (!status.company.trim() || !status.postal_address.trim()) return '运营主体或邮寄地址尚未确认。'
 	if (count > status.remaining || !status.remaining)
-		return '可用额度不足，请减少本次勾选数量或改日重新审核。'
+		return (
+			'所选 ' +
+			count +
+			' 人，今日剩余 ' +
+			status.remaining +
+			' 封。请减少人数、调整每日上限或改日重新审核。'
+		)
 	return ''
 }

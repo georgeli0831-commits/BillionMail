@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { RECIPIENT_LIMIT } from '../src/views/market/task/sheet-recipients.ts'
 import { nextTick, reactive } from 'vue'
 import * as vue from 'vue'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
@@ -37,7 +36,14 @@ function prepare(input, extra = {}) {
 	}
 }
 
-async function mount({ status = {}, preview, dispatch, limit, otherCampaign = false } = {}) {
+async function mount({
+	status = {},
+	preview,
+	dispatch,
+	limit,
+	otherCampaign = false,
+	clock = Date,
+} = {}) {
 	const calls = []
 	const requestHealth = async (action, input, token, signal) => {
 		assert.equal(token, 'fixture')
@@ -74,10 +80,10 @@ async function mount({ status = {}, preview, dispatch, limit, otherCampaign = fa
 			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
-			'../sheet-recipients': { RECIPIENT_LIMIT },
 		},
 		{
 			window: { setTimeout, clearTimeout },
+			Date: clock,
 			AbortController,
 			TextEncoder,
 		},
@@ -102,21 +108,21 @@ async function mount({ status = {}, preview, dispatch, limit, otherCampaign = fa
 	}
 }
 async function review(page) {
-	page.requested.value = true
+	page.batchReviewed.value = true
 	await page.preview()
 	assert.ok(page.prepared.value)
 	page.approved.value = true
 	page.confirm()
 }
 
-test('a direct Amanda review requires specific purpose, preview, approval, then a separate final action', async () => {
+test('a direct Amanda review requires batch review, preview, approval, then a separate final action', async () => {
 	const { page, busy, calls, dispatches } = await mount()
 	await page.preview()
 	assert.deepEqual(calls, [{ action: 'amanda_status', input: { review_id: 8 } }])
-	page.requested.value = true
+	page.batchReviewed.value = true
 	page.selected.value = [recipients[2], recipients[0]]
-	assert.equal(page.requested.value, false)
-	page.requested.value = true
+	assert.equal(page.batchReviewed.value, false)
+	page.batchReviewed.value = true
 	await page.preview()
 	assert.equal(page.locked.value, true)
 	assert.equal(busy.at(-1), true)
@@ -136,7 +142,7 @@ test('a direct Amanda review requires specific purpose, preview, approval, then 
 	assert.deepEqual(calls[1].input, {
 		review_id: 8,
 		recipients: [recipients[2], recipients[0]],
-		requested: true,
+		batch_reviewed: true,
 		subject: 'Requested specifications',
 		body: 'Requested\ninformation.',
 	})
@@ -173,7 +179,7 @@ test('disabled or over quota replies remain previewable but cannot dispatch', as
 	}
 	const { page } = await mount({ status: { remaining: 1, receipts: [receipt(recipients[0])] } })
 	assert.deepEqual([...page.withinLimit.value], [recipients[1]])
-	page.requested.value = true
+	page.batchReviewed.value = true
 	assert.equal(page.canPreview.value, false)
 })
 
@@ -195,7 +201,7 @@ test('a different sender, reply mailbox, entity, exact addresses or content, sta
 		{ receipts: [receipt(recipients[2])] },
 	]) {
 		const { page, calls } = await mount({ preview: input => prepare(input, replacement) })
-		page.requested.value = true
+		page.batchReviewed.value = true
 		await page.preview()
 		assert.equal(page.prepared.value, null)
 		assert.ok(page.message.value)
@@ -206,23 +212,27 @@ test('only new eligible addresses and a valid body can be reviewed', async () =>
 	const { page, props } = await mount()
 	for (const value of [[], [recipients[0], recipients[0]], ['new@example.invalid']]) {
 		page.selected.value = value
-		page.requested.value = true
+		page.batchReviewed.value = true
 		assert.equal(page.canPreview.value, false)
 	}
 	page.selected.value = [...recipients]
-	page.requested.value = true
+	page.batchReviewed.value = true
 	page.body.value = '备'.repeat(10667)
 	assert.equal(page.canPreview.value, false)
 	page.body.value = 'a'.repeat(32000)
+	assert.equal(page.batchReviewed.value, false)
+	page.batchReviewed.value = true
 	assert.equal(page.canPreview.value, true)
 	page.subject.value = 's'.repeat(161)
 	assert.equal(page.canPreview.value, false)
 	page.subject.value = 's'.repeat(160)
+	assert.equal(page.batchReviewed.value, false)
+	page.batchReviewed.value = true
 	assert.equal(page.canPreview.value, true)
 	props.otherCampaign = true
 	assert.equal(page.canPreview.value, false)
 	await nextTick()
-	assert.equal(page.requested.value, false)
+	assert.equal(page.batchReviewed.value, false)
 })
 test('changes on the final screen invalidate approval', async () => {
 	for (const change of [
@@ -454,7 +464,7 @@ test('malformed or unverified limits never apply optimistically and are not retr
 	assert.equal(page.status.value.custom_limit, 52)
 	assert.match(page.message.value, /未能确认/)
 })
-test('a larger daily limit cannot widen a group, skip purpose confirmation or permit edits during review or delivery', async () => {
+test('a larger daily limit cannot widen a single stored review, skip batch review or permit edits during review or delivery', async () => {
 	const pending = Promise.withResolvers()
 	const { page, props, calls } = await mount({
 		status: { can_set_limit: true, custom_limit: 2000, daily_limit: 2000, remaining: 1950 },
@@ -480,7 +490,140 @@ test('a larger daily limit cannot widen a group, skip purpose confirmation or pe
 	await nextTick()
 	await new Promise(resolve => setImmediate(resolve))
 	page.selected.value = [...props.expectedRecipients]
-	page.requested.value = true
+	page.batchReviewed.value = true
 	assert.equal(page.withinLimit.value.length, 50)
 	assert.equal(page.canPreview.value, false)
+})
+
+async function loadLists({ props }, count) {
+	props.expectedRecipients = Array.from(
+		{ length: count },
+		(_, i) => 'item-' + i + '@example.invalid'
+	)
+	props.reviewIds = Array.from({ length: Math.ceil(count / 50) }, (_, i) => 8 + i)
+	await nextTick()
+	await new Promise(resolve => setImmediate(resolve))
+}
+
+test('owner can choose the exact batch size, skipping receipts but never silently dropping excess rows', async () => {
+	const mounted = await mount({
+		status: {
+			remaining: 45,
+			daily_limit: 50,
+			custom_limit: 50,
+			can_set_limit: true,
+			receipts: [receipt('item-0@example.invalid')],
+		},
+	})
+	const { page, props, calls, dispatches } = mounted
+	await loadLists(mounted, 700)
+	assert.equal(page.selected.value.length, 699)
+	assert.equal(page.withinLimit.value.length, 45)
+	assert.match(page.reason.value, /699.*45/)
+	assert.deepEqual(calls.at(-1).input, { review_id: 8, review_ids: [...props.reviewIds] })
+	await review(page)
+	await page.send()
+	assert.equal(dispatches().length, 0)
+	page.edit()
+	for (const number of ['1.5', '0', '-1', '+1', '046', '1e1', ' 1', '46', '700', '1001']) {
+		page.countText.value = number
+		assert.equal(page.targetCount.value, null)
+		page.selectCount()
+		assert.equal(page.selected.value.length, 699)
+		assert.equal(page.canPreview.value, false)
+	}
+	page.countText.value = '31'
+	page.selectCount()
+	assert.deepEqual([...page.selected.value], [...props.expectedRecipients].slice(1, 32))
+	assert.equal(page.reason.value, '')
+	page.selectFirst(0)
+	assert.equal(page.selected.value.length, 0)
+	page.selectFirst(45)
+	assert.equal(page.selected.value.length, 45)
+	assert.equal(page.batchReviewed.value, false)
+	assert.equal(
+		calls.some(row => row.action === 'amanda_limit'),
+		false
+	)
+	assert.equal(dispatches().length, 0)
+})
+
+test('one ordered batch can span fourteen saved lists, with no per-address grant or customer request claim', async () => {
+	const mounted = await mount({ status: { daily_limit: 700, remaining: 700, custom_limit: 700 } })
+	const { page, calls, props, dispatches } = mounted
+	await loadLists(mounted, 700)
+	assert.equal(page.selected.value.length, 700)
+	assert.equal(page.canPreview.value, false)
+	await review(page)
+	assert.equal(dispatches().length, 0)
+	assert.equal(calls.at(-1).action, 'amanda_preview')
+	assert.deepEqual(calls.at(-1).input.review_ids, [...props.reviewIds])
+	assert.equal(calls.at(-1).input.batch_reviewed, true)
+	assert.equal(Object.hasOwn(calls.at(-1).input, 'requested'), false)
+	await page.send()
+	const rows = dispatches()
+	assert.equal(rows.length, 700)
+	assert.deepEqual(
+		rows.map(row => row.input.recipients[row.input.index]),
+		[...props.expectedRecipients]
+	)
+	for (const { input } of rows) {
+		assert.equal(input.confirmed, true)
+		assert.equal(input.batch_reviewed, true)
+		assert.equal(input.review_id, 8)
+		assert.deepEqual(input.review_ids, [...props.reviewIds])
+		assert.equal(Object.hasOwn(input, 'requested'), false)
+	}
+	assert.equal(page.attempts.value.length, 700)
+	assert.equal(page.needsRefresh.value, true)
+})
+
+test('owner changes to any list, invalid ids or a partial, reordered preview invalidate the entire approval', async () => {
+	const status = { remaining: 1000, daily_limit: 1000 }
+	for (const review_ids of [undefined, [], [8], [8, 10, 9], [9, 8, 10], [8, 8, 8], [8, -3, 10]]) {
+		const mounted = await mount({
+			status,
+			preview: input => prepare(input, { ...status, review_ids }),
+		})
+		await loadLists(mounted, 101)
+		const { page, dispatches } = mounted
+		page.batchReviewed.value = true
+		await page.preview()
+		assert.equal(page.prepared.value, null)
+		assert.equal(dispatches().length, 0)
+	}
+	const mounted = await mount({ status })
+	const { page, props, dispatches } = mounted
+	await loadLists(mounted, 1000)
+	assert.equal(page.withinLimit.value.length, 1000)
+	await review(page)
+	props.reviewIds[19]++
+	await page.send()
+	assert.equal(dispatches().length, 0)
+	await loadLists(mounted, 1001)
+	assert.equal(page.capacity.value, 0)
+	assert.equal(page.canPreview.value, false)
+	assert.equal(helpers.parseBatchCount('1001', 2000), null)
+	assert.equal(helpers.parseBatchCount('1000', 1000), 1000)
+})
+
+test('only an already started sequence can continue past ten minutes and stops at the batch deadline', async () => {
+	let elapsed = 0
+	const { page, dispatches } = await mount({
+		clock: { now: () => Date.now() + elapsed },
+		dispatch(input) {
+			elapsed = input.index === 0 ? 660_000 : 14_401_000
+			return receipt(input.recipients[input.index], 'accepted', input.index + 1)
+		},
+	})
+	await review(page)
+	await page.send()
+	assert.equal(dispatches().length, 2)
+	assert.match(page.message.value, /未提交 1 封/)
+	const later = await mount({ clock: { now: () => Date.now() + elapsed } })
+	elapsed = 0
+	await review(later.page)
+	elapsed = 601_000
+	await later.page.send()
+	assert.equal(later.dispatches().length, 0)
 })

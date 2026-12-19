@@ -37,7 +37,17 @@ func ReadInbox(ctx context.Context, dial func(context.Context, string, string) (
 }
 
 func readInbox(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), email, credential string, scan bool, roots *x509.CertPool) (Inbox, error) {
-	var empty Inbox
+	read := readInboxHeaders
+	if !scan {
+		read = nil
+	}
+	return readMailbox(ctx, dial, email, credential, roots, read)
+}
+
+// A nil reader checks authentication only. Both inbox readers use the same
+// verified TLS session, read-only mailbox and bounded sequence range.
+func readMailbox[T any](ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), email, credential string, roots *x509.CertPool, read func(*imapclient.Client, imap.SeqSet) (T, error)) (T, error) {
+	var empty T
 	if os.Getenv(AliEnabledEnv) != "true" || dial == nil {
 		return empty, ErrDisabled
 	}
@@ -75,7 +85,7 @@ func readInbox(ctx context.Context, dial func(context.Context, string, string) (
 	}
 	clear(secret)
 	defer func() { _ = c.Logout().Wait() }()
-	if !scan {
+	if read == nil {
 		return empty, nil
 	}
 	box, err := c.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
@@ -91,10 +101,14 @@ func readInbox(ctx context.Context, dial func(context.Context, string, string) (
 		first = box.NumMessages - maxMessages + 1
 	}
 	numbers.AddRange(first, box.NumMessages)
+	return read(c, numbers)
+}
+
+func readInboxHeaders(c *imapclient.Client, numbers imap.SeqSet) (Inbox, error) {
 	section := &imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: []string{"From", "In-Reply-To", "References", "Auto-Submitted"}, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
 	messages, err := c.Fetch(numbers, &imap.FetchOptions{BodySection: []*imap.FetchItemBodySection{section}}).Collect()
 	if err != nil || len(messages) > maxMessages {
-		return empty, ErrTransport
+		return Inbox{}, ErrTransport
 	}
 	out := Inbox{Scanned: len(messages)}
 	for _, m := range messages {
@@ -115,6 +129,11 @@ func replyHeader(raw []byte) (ReplyCandidate, bool) {
 		return zero, false
 	}
 	h := msg.Header
+	return replyCandidate(h)
+}
+
+func replyCandidate(h mail.Header) (ReplyCandidate, bool) {
+	var zero ReplyCandidate
 	if len(h["From"]) != 1 || len(h["In-Reply-To"]) > 1 || len(h["References"]) > 1 || len(h["Auto-Submitted"]) > 1 {
 		return zero, false
 	}

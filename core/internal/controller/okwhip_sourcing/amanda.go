@@ -8,6 +8,16 @@ import (
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
+func (c *ControllerV1) MailAmandaThreads(ctx context.Context, _ *v1.MailAmandaThreadsReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaConversations)
+}
+func (c *ControllerV1) MailAmandaReplyPreview(ctx context.Context, _ *v1.MailAmandaReplyPreviewReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.PreviewAmandaReply)
+}
+func (c *ControllerV1) MailAmandaReplyDispatch(ctx context.Context, _ *v1.MailAmandaReplyDispatchReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.DispatchAmandaReply)
+}
+
 func (c *ControllerV1) MailAmandaSelfTest(ctx context.Context, _ *v1.MailAmandaSelfTestReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.DispatchAmandaSelfTest)
 }
@@ -24,20 +34,21 @@ func (c *ControllerV1) MailAmandaPreview(ctx context.Context, _ *v1.MailAmandaPr
 // Keep fields explicit for strictjson. No sender, credentials, owner,
 // alternate provider, HTML, footer, or delivery status comes from the browser.
 type amandaConfirmRequest struct {
-	ReviewID    int64    `json:"review_id"`
-	Recipients  []string `json:"recipients"`
-	Subject     string   `json:"subject"`
-	Body        string   `json:"body"`
-	Requested   bool     `json:"requested"`
-	Confirmed   bool     `json:"confirmed"`
-	Fingerprint string   `json:"fingerprint"`
-	Index       *int     `json:"index"`
+	ReviewIDs     []int64  `json:"review_ids,omitempty"`
+	ReviewID      int64    `json:"review_id"`
+	Recipients    []string `json:"recipients"`
+	Subject       string   `json:"subject"`
+	Body          string   `json:"body"`
+	BatchReviewed bool     `json:"batch_reviewed"`
+	Confirmed     bool     `json:"confirmed"`
+	Fingerprint   string   `json:"fingerprint"`
+	Index         *int     `json:"index"`
 }
 
 func (c *ControllerV1) MailAmandaDispatch(ctx context.Context, _ *v1.MailAmandaDispatchReq) (*v1.Response, error) {
 	return healthAdmin(ctx, func(ctx context.Context, db gdb.DB, actor int64, in amandaConfirmRequest) (outreach.AmandaReceipt, error) {
 		return outreach.DispatchAmanda(ctx, db, actor, outreach.AmandaConfirm{
-			AmandaDraft: outreach.AmandaDraft{ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, Requested: in.Requested},
+			AmandaDraft: outreach.AmandaDraft{ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
 			Confirmed:   in.Confirmed, Fingerprint: in.Fingerprint, Index: in.Index,
 		})
 	})

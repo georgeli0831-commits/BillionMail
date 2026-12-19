@@ -17,7 +17,9 @@
 			<span v-else class="text-secondary">CSV、XLS、XLSX · 5 MiB 以内 · 最多 1000 行数据</span>
 		</n-flex>
 		<p class="text-secondary">
-			表格只在浏览器中读取。点击下方“群发预检”后，才会把勾选的邮箱提交到自有后台。不会上传原表和公司名，预检不会发信。
+			表格只在浏览器中读取。点击下方“{{
+				amanda ? '核对并保存所选名单' : '群发预检'
+			}}”后，才会把勾选的邮箱提交到自有后台。不会上传原表和公司名，也不会发信。
 		</p>
 		<div v-if="names.length" class="sheet-fields">
 			<div v-if="names.length > 1">
@@ -93,13 +95,36 @@
 					autocomplete="off" />
 			</div>
 			<n-flex align="center">
-				<strong aria-live="polite">已选 {{ selected.size }} / {{ RECIPIENT_LIMIT }}</strong>
-				<n-button :disabled="locked || !!selected.size || !first.length" @click="selectFirst">
+				<strong aria-live="polite">已选 {{ selected.size }} / {{ selectionLimit }}</strong>
+				<template v-if="amanda">
+					<n-input
+						v-model:value="pickCount"
+						placeholder="输入数量"
+						:input-props="{ inputmode: 'numeric', 'aria-label': '按顺序选择的邮箱数量' }"
+						:maxlength="4"
+						style="width: 110px"
+						:disabled="locked || !!selected.size" />
+					<n-button :disabled="locked || !!selected.size || !validCount" @click="selectCount">
+						按数量选择
+					</n-button>
+					<n-button :disabled="locked || !!selected.size || !first.length" @click="selectFirst">
+						全选当前结果（{{ first.length }}）
+					</n-button>
+				</template>
+				<n-button
+					v-else
+					:disabled="locked || !!selected.size || !first.length"
+					@click="selectFirst">
 					选择前 50 个
 				</n-button>
 				<n-button :disabled="locked || !selected.size" @click="clearSelection">清空选择</n-button>
 			</n-flex>
-			<p class="text-secondary">
+			<p v-if="amanda" class="text-secondary">
+				当前可选 {{ first.length }} 个，按筛选后的表格顺序选择，翻页保留勾选。
+				<template v-if="selected.size">可手动增减，重新按数量选择前请清空。</template>
+				<template v-else-if="pickCount && !validCount">请输入不超过当前可选数量的正整数。</template>
+			</p>
+			<p v-else class="text-secondary">
 				当前结果 {{ filtered.length }} 行。“选择前 50 个”按筛选结果从第一行选起，翻页保留勾选。
 			</p>
 			<div
@@ -114,7 +139,7 @@
 						:disabled="
 							locked ||
 							!canSelect(row) ||
-							(!selected.has(row.key) && selected.size >= RECIPIENT_LIMIT)
+							(!selected.has(row.key) && selected.size >= selectionLimit)
 						"
 						@update:checked="toggle(row, $event)">
 						<span class="sheet-address" dir="auto">{{ row.address || '—' }}</span>
@@ -146,7 +171,9 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { parseLocalFile } from '@/views/outreach/sourcing/parser-client'
 import type { ParsedSheet } from '@/views/outreach/sourcing/parser-core'
+import { parseBatchCount } from '../amanda'
 import {
+	AMANDA_SHEET_LIMIT,
 	PAGE_SIZE,
 	RECIPIENT_LIMIT,
 	ROW_LABELS,
@@ -162,7 +189,12 @@ import {
 	type SheetRecipient,
 } from '../sheet-recipients'
 
-const props = defineProps<{ disabled: boolean; processed?: string[]; reviewed?: string[] }>()
+const props = defineProps<{
+	disabled: boolean
+	processed?: string[]
+	reviewed?: string[]
+	amanda?: boolean
+}>()
 const emit = defineEmits<{ change: [addresses: string]; busy: [value: boolean] }>()
 const input = ref<HTMLInputElement>()
 const file = shallowRef<File>()
@@ -204,7 +236,10 @@ const filters = computed(() => [
 const filtered = computed(() =>
 	filterRecipients(report.value?.rows ?? [], filter.value, search.value, selected.value)
 )
-const first = computed(() => selectedAddresses(filtered.value))
+const selectionLimit = computed(() => (props.amanda ? AMANDA_SHEET_LIMIT : RECIPIENT_LIMIT))
+const first = computed(() => selectedAddresses(filtered.value, undefined, selectionLimit.value))
+const pickCount = ref('')
+const validCount = computed(() => parseBatchCount(pickCount.value, first.value.length))
 const pageRows = computed(() =>
 	filtered.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
 )
@@ -220,6 +255,7 @@ watch(
 	}
 )
 watch([processed, reviewed], resetSelection)
+watch(selectionLimit, resetSelection)
 watch(
 	() => props.disabled,
 	disabled => {
@@ -242,6 +278,7 @@ function setBusy(value: boolean) {
 
 function resetSelection() {
 	selected.value = new Set()
+	pickCount.value = ''
 	search.value = ''
 	filter.value = defaultFilter(reviewed.value)
 	page.value = 1
@@ -335,20 +372,24 @@ function chooseHeader(header: boolean) {
 
 function update(keys: Set<string>) {
 	if (locked.value) return
-	const addresses = selectedAddresses(report.value?.rows ?? [], keys)
+	const addresses = selectedAddresses(report.value?.rows ?? [], keys, selectionLimit.value)
 	selected.value = processedKeys(addresses)
 	emit('change', addresses.join('\n'))
 }
 function toggle(row: SheetRecipient, checked: boolean) {
 	if (locked.value || !canSelect(row)) return
 	const keys = new Set(selected.value)
-	if (checked && keys.size < RECIPIENT_LIMIT) keys.add(row.key)
+	if (checked && keys.size < selectionLimit.value) keys.add(row.key)
 	else if (!checked) keys.delete(row.key)
 	else return
 	update(keys)
 }
 function selectFirst() {
 	if (!selected.value.size) update(processedKeys(first.value))
+}
+function selectCount() {
+	if (props.amanda && validCount.value && !selected.value.size)
+		update(processedKeys(first.value.slice(0, validCount.value)))
 }
 function clearSelection() {
 	update(new Set())

@@ -1,0 +1,122 @@
+import { mailbox } from '../market/task/amanda'
+
+export interface ThreadMessage {
+	id: string
+	direction: 'in' | 'out'
+	state: string
+	body: string
+	at: number
+}
+export interface MailThread {
+	id: string
+	recipient: string
+	subject: string
+	updated_at: number
+	can_reply: boolean
+	block_reason: string
+	messages: ThreadMessage[]
+}
+export interface ThreadList {
+	threads: MailThread[]
+	daily_limit: number
+	remaining: number
+	scanned: number
+	synced: number
+}
+export interface ReplyPreview {
+	thread_id: string
+	recipient: string
+	subject: string
+	body: string
+	footer: string
+	sender: string
+	fingerprint: string
+	expires_at: number
+}
+function count(n: number, max: number) {
+	return Number.isSafeInteger(n) && n >= 0 && n <= max
+}
+function stamp(at: number) {
+	return Number.isSafeInteger(at) && at > 0 && Number.isFinite(new Date(at * 1000).getTime())
+}
+function validThread(thread: MailThread) {
+	const messages = thread?.messages
+	return (
+		!!thread &&
+		typeof thread.id === 'string' &&
+		/^ws-[a-f0-9]{32}$/.test(thread.id) &&
+		typeof thread.recipient === 'string' &&
+		/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(thread.recipient) &&
+		typeof thread.subject === 'string' &&
+		!/[\r\n]/.test(thread.subject) &&
+		stamp(thread.updated_at) &&
+		typeof thread.can_reply === 'boolean' &&
+		typeof thread.block_reason === 'string' &&
+		Array.isArray(messages) &&
+		messages.length > 0 &&
+		messages.every(
+			message =>
+				message &&
+				typeof message.id === 'string' &&
+				/^[1-9]\d*$/.test(message.id) &&
+				(message.direction === 'in' || message.direction === 'out') &&
+				stamp(message.at) &&
+				typeof message.state === 'string' &&
+				typeof message.body === 'string'
+		) &&
+		new Set(messages.map(message => message.id)).size === messages.length
+	)
+}
+
+export function readThreads(value: ThreadList) {
+	if (
+		!value ||
+		!Array.isArray(value.threads) ||
+		value.threads.length > 100 ||
+		!value.threads.every(validThread) ||
+		new Set(value.threads.map(thread => thread.id)).size !== value.threads.length ||
+		!count(value.daily_limit, 2000) ||
+		!count(value.remaining, value.daily_limit) ||
+		!count(value.scanned, 50) ||
+		!count(value.synced, value.scanned)
+	)
+		throw new Error('Invalid thread list')
+	return value
+}
+
+export function replyHold(thread: MailThread, list: ThreadList) {
+	if (!thread.messages.some(message => message.direction === 'in'))
+		return '最近的往来中没有客户来信，暂不能回复。'
+	if (thread.block_reason) return thread.block_reason
+	if (!thread.can_reply) return '本会话暂时无法回复。'
+	if (!list.remaining) return '今日额度已用完，请核对 Amanda 的每日上限。'
+	if (!thread.subject.trim() || Array.from(thread.subject).length > 160)
+		return '主题无效，无法直接回复。'
+	if (
+		thread.messages.some(
+			row => row.direction === 'out' && ['sending', 'unknown'].includes(row.state)
+		)
+	)
+		return '上一封结果待核对，请勿重复发送。'
+	return ''
+}
+
+// Neither the mailbox identity nor the destination may be edited by the client.
+export function validPreview(value: ReplyPreview, thread: MailThread, body: string, now: number) {
+	return (
+		!!value &&
+		value.thread_id === thread.id &&
+		value.sender === mailbox &&
+		value.recipient === thread.recipient &&
+		value.subject === thread.subject &&
+		value.body === body &&
+		!!body &&
+		typeof value.footer === 'string' &&
+		!!value.footer.trim() &&
+		stamp(value.expires_at) &&
+		value.expires_at > now &&
+		typeof value.fingerprint === 'string' &&
+		/^\d{10}\.[a-f0-9]{64}$/.test(value.fingerprint) &&
+		value.fingerprint.startsWith(String(value.expires_at) + '.')
+	)
+}

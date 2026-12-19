@@ -1,5 +1,5 @@
 <template>
-	<n-card size="small" title="2 · Amanda 商务回复" class="mt-16px amanda">
+	<n-card size="small" title="2 · Amanda 批量发送" class="mt-16px amanda">
 		<n-flex align="center" justify="space-between" class="mb-12px">
 			<span>阿里企业邮箱直接发送 · 每封只有一位收件人 · 不经 Resend</span>
 			<n-button
@@ -10,6 +10,9 @@
 				刷新额度和回执
 			</n-button>
 		</n-flex>
+		<p class="text-secondary mb-12px">
+			仅负责人本人可审核并确认发送。阿里邮箱禁止大量发送营销类开发信。
+		</p>
 		<template v-if="identity">
 			<dl>
 				<dt>发件人 From</dt>
@@ -40,7 +43,7 @@
 					</p>
 					<p class="my-12px">
 						手动上限为 1 到 2,000 封，持续生效。输入 0 恢复分周上限（每天 5、10、15、25、40
-						封）。每组仍最多 {{ RECIPIENT_LIMIT }} 人，仍需有效许可和客户明确请求。
+						封）。每批最多 {{ maxBatchSize }} 人，发送数量由你选定。
 					</p>
 					<n-flex align="center">
 						<n-input
@@ -97,32 +100,59 @@
 		>
 		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
 		<p v-else-if="!reviewId" class="text-secondary mt-12px">
-			请先完成群发预检并提交名单审核，或打开一份已提交的名单。
+			请先核对并保存所选名单，或打开一份已提交的名单。
 		</p>
 		<template v-else-if="identity">
 			<template v-if="!prepared">
-				<n-flex class="mt-16px" align="center">
-					<strong>名单 #{{ reviewId }} · 本次选中 {{ selected.length }} 人</strong>
+				<p class="mt-16px">
+					<strong>本次已选 {{ selected.length }} 人</strong>
+					<span v-if="!needsRefresh">
+						· 可选 {{ available.length }} 人 · 今日剩余 {{ status?.remaining }} 封
+					</span>
+				</p>
+				<n-flex class="mt-12px" align="center">
+					<n-input
+						v-model:value="countText"
+						:disabled="locked || !available.length"
+						:input-props="{ inputmode: 'numeric' }"
+						style="width: min(160px, 100%)"
+						placeholder="本次数量"
+						clearable
+						aria-label="本次发送数量"
+						@keydown.enter.prevent="selectCount">
+						<template #suffix>人</template>
+					</n-input>
+					<n-button size="small" :disabled="locked || targetCount === null" @click="selectCount">
+						按顺序选取
+					</n-button>
 					<n-button
 						size="small"
 						:disabled="locked || !withinLimit.length"
-						@click="selected = withinLimit">
-						选取额度内前 {{ withinLimit.length }} 人
+						@click="selectFirst(withinLimit.length)">
+						{{ withinLimit.length === available.length ? '全选' : '选取额度内前' }}
+						{{ withinLimit.length }} 人
 					</n-button>
-					<n-button size="small" text :disabled="locked || !selected.length" @click="selected = []"
+					<n-button
+						size="small"
+						text
+						:disabled="locked || (!selected.length && !countText)"
+						@click="selectFirst(0)"
 						>清空</n-button
 					>
 				</n-flex>
+				<p v-if="countText" class="mt-8px" role="status">
+					{{ countHint }}
+				</p>
 				<n-checkbox-group
 					v-model:value="selected"
-					:disabled="locked"
+					:disabled="locked || !!countText"
 					class="addresses my-12px"
-					aria-label="本次商务回复收件人">
+					aria-label="本次批量发送收件人">
 					<n-checkbox
 						v-for="email in expectedRecipients"
 						:key="email"
 						:value="email"
-						:disabled="blocked.has(email) || locked">
+						:disabled="blocked.has(email) || locked || !!countText">
 						{{ email }} <span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
 					</n-checkbox>
 				</n-checkbox-group>
@@ -131,7 +161,7 @@
 						<n-input
 							v-model:value="subject"
 							:maxlength="160"
-							placeholder="填写客户请求的资料或询价主题"
+							placeholder="填写本批邮件主题"
 							aria-label="Amanda 邮件主题" />
 					</n-form-item>
 					<n-form-item
@@ -147,8 +177,10 @@
 							aria-label="Amanda 纯文本正文" />
 					</n-form-item>
 				</n-form>
-				<n-checkbox v-model:checked="requested" :disabled="locked || !selected.length">
-					我确认每位收件人均明确要求本次资料或询价回复，本次不发送营销推广。
+				<n-checkbox
+					v-model:checked="batchReviewed"
+					:disabled="locked || !selected.length || !!countText">
+					我已核对本批 {{ selected.length }} 位收件人和邮件内容。
 				</n-checkbox>
 				<div class="mt-12px">
 					<n-button
@@ -162,8 +194,14 @@
 			</template>
 			<n-card v-else size="small" class="mt-16px" title="3 · 核对本次发送内容">
 				<p>
-					名单 #{{ prepared.review_id }} · {{ prepared.recipients.length }} 封 ·
-					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }} 前有效
+					本次共 {{ prepared.recipients.length }} 封 · 名单 #{{
+						(prepared.review_ids ?? [prepared.review_id]).join('、#')
+					}}
+				</p>
+				<p v-if="stage !== 'sending'" class="text-secondary">
+					首次发送须在预览后 10 分钟内确认，截止
+					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }}。本批从预览起最多连续发送
+					4 小时。
 				</p>
 				<ul class="addresses my-12px" aria-label="已审核收件人">
 					<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
@@ -172,7 +210,10 @@
 				<pre class="my-12px">{{ prepared.body }}</pre>
 				<pre class="signature">{{ prepared.footer }}</pre>
 				<n-flex v-if="stage === 'sending'" class="mt-16px" align="center">
-					<span role="status">正在提交第 {{ attempts.length }} 封，请保持本页打开。</span>
+					<span role="status"
+						>正在提交第 {{ attempts.length }} 封，共
+						{{ prepared.recipients.length }} 封。请保持本页打开。</span
+					>
 					<n-button :disabled="stopping" @click="stopping = true">{{
 						stopping ? '正在等本封回执' : '停止发送余件'
 					}}</n-button>
@@ -182,10 +223,12 @@
 						v-model:checked="approved"
 						:disabled="!!reason || confirming || disabled"
 						class="mt-16px">
-						我已核对客户请求、收件人、发件主体、地址、正文及退订信息。
+						我已核对最终收件名单、发件主体、地址、正文及退订信息。
 					</n-checkbox>
 					<n-alert v-if="confirming" type="warning" class="mt-12px"
-						>确认后将立即由 {{ prepared.sender }} 逐封发送，已提交的邮件无法撤回。</n-alert
+						>确认后将立即由
+						{{ prepared.sender }}
+						逐封发送。请保持页面开启，刷新或关闭将停止后续发送，已提交的邮件无法撤回。</n-alert
 					>
 					<n-flex class="mt-12px">
 						<n-button @click="edit">返回修改</n-button>
@@ -227,17 +270,20 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RECIPIENT_LIMIT } from '../sheet-recipients'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import {
 	type AmandaInput,
+	type AmandaLookup,
 	type AmandaStatus,
 	type AmandaReceipt,
 	type AmandaPreview,
+	batchCapacity,
 	dispositions,
 	hold,
 	matchesReceipt,
+	maxBatchSize,
+	parseBatchCount,
 	parseDailyLimit,
 	readStatus,
 	readPreview,
@@ -245,6 +291,7 @@ import {
 
 const props = defineProps<{
 	reviewId?: number
+	reviewIds?: number[]
 	expectedRecipients: string[]
 	disabled: boolean
 	otherCampaign: boolean
@@ -259,7 +306,8 @@ const message = ref('')
 const selected = ref<string[]>([])
 const subject = ref('')
 const body = ref('')
-const requested = ref(false)
+const batchReviewed = ref(false)
+const countText = ref('')
 const approved = ref(false)
 const confirming = ref(false)
 const stopping = ref(false)
@@ -274,11 +322,37 @@ const blocked = computed(() => {
 	for (const row of status.value?.receipts ?? []) map.set(row.recipient, dispositions[row.state])
 	return map
 })
-const withinLimit = computed(() =>
-	props.expectedRecipients
-		.filter(email => !blocked.value.has(email))
-		.slice(0, Math.min(RECIPIENT_LIMIT, status.value?.remaining ?? 0))
+const lookup = computed<AmandaLookup>(() => {
+	if (props.otherCampaign || !props.reviewId) return { review_id: 0 }
+	const ids = props.reviewIds
+	return {
+		review_id: props.reviewId,
+		...(ids === undefined ? {} : { review_ids: [...ids] }),
+	}
+})
+const capacity = computed(() => batchCapacity(lookup.value))
+const available = computed(() =>
+	props.expectedRecipients.filter(email => !blocked.value.has(email))
 )
+const withinLimit = computed(() =>
+	available.value.slice(0, Math.min(capacity.value, status.value?.remaining ?? 0))
+)
+const targetCount = computed(() => parseBatchCount(countText.value, withinLimit.value.length))
+const countHint = computed(() => {
+	if (targetCount.value !== null) return '点击「按顺序选取」将替换当前选择，或清除输入后手动勾选。'
+	if (parseBatchCount(countText.value, available.value.length) !== null)
+		return '超过今日剩余额度，请减少人数或先调整每日上限。当前选择未变动。'
+	return '请输入 1 到 ' + available.value.length + ' 之间的整数。'
+})
+function selectFirst(count: number) {
+	if (locked.value || count < 0 || count > withinLimit.value.length || !Number.isInteger(count))
+		return
+	selected.value = withinLimit.value.slice(0, count)
+	countText.value = ''
+}
+function selectCount() {
+	if (targetCount.value !== null) selectFirst(targetCount.value)
+}
 const reason = computed(() =>
 	identity.value && status.value
 		? hold(identity.value, selected.value.length) || hold(status.value, selected.value.length)
@@ -287,11 +361,11 @@ const reason = computed(() =>
 const working = computed(() => stage.value !== 'idle' || !!prepared.value)
 const locked = computed(() => props.disabled || working.value || needsRefresh.value)
 const input = computed<AmandaInput>(() => ({
-	review_id: props.reviewId ?? 0,
+	...lookup.value,
 	recipients: [...selected.value],
 	subject: subject.value.trim(),
 	body: body.value.replace(/\r\n?/g, '\n').trim(),
-	requested: requested.value,
+	batch_reviewed: batchReviewed.value,
 }))
 const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).length)
 const ready = computed(
@@ -300,17 +374,17 @@ const ready = computed(
 		!!user.login.token &&
 		!!status.value &&
 		!props.otherCampaign &&
-		Number.isSafeInteger(input.value.review_id) &&
-		input.value.review_id > 0 &&
+		!!capacity.value &&
+		!countText.value &&
 		!!input.value.subject &&
 		Array.from(input.value.subject).length <= 160 &&
 		!/[\r\n]/.test(input.value.subject) &&
 		!!input.value.body &&
 		bodyBytes.value <= 32000 &&
-		requested.value &&
+		batchReviewed.value &&
 		!!selected.value.length &&
-		selected.value.length <= RECIPIENT_LIMIT &&
-		new Set(selected.value).size === selected.value.length &&
+		selected.value.length <= capacity.value &&
+		new Set(selected.value.map(email => email.toLowerCase())).size === selected.value.length &&
 		selected.value.every(
 			email => props.expectedRecipients.includes(email) && !blocked.value.has(email)
 		)
@@ -321,15 +395,19 @@ let controller: AbortController | undefined
 
 watch(working, value => emit('busy', value), { flush: 'sync' })
 watch(
-	selected,
+	[selected, subject, body, countText],
 	() => {
-		requested.value = false
+		batchReviewed.value = false
+		approved.value = false
+		confirming.value = false
+		if (stage.value === 'idle') prepared.value = null
 	},
 	{ flush: 'sync', deep: true }
 )
 watch(
 	[
 		() => props.reviewId,
+		() => props.reviewIds?.join(','),
 		() => props.expectedRecipients.join('\n'),
 		() => props.otherCampaign,
 		() => user.login.token,
@@ -337,13 +415,16 @@ watch(
 	reset,
 	{ flush: 'post' }
 )
-onMounted(refresh)
+onMounted(() => loadStatus(true))
 onUnmounted(() => {
 	revision++
 	controller?.abort()
 })
 
 const savedNotice = '每日上限已更新。未发送邮件。'
+// The initial approval expires after ten minutes. Previously accepted items
+// allow the exact same ordered batch to continue until four hours from preview.
+const continuationSeconds = 4 * 3600 - 10 * 60
 const canSetLimit = computed(
 	() => status.value?.can_set_limit === true && status.value.custom_limit !== undefined
 )
@@ -404,6 +485,7 @@ async function saveLimit() {
 
 function edit() {
 	if (stage.value !== 'idle') return
+	batchReviewed.value = false
 	approved.value = false
 	confirming.value = false
 	prepared.value = null
@@ -417,7 +499,7 @@ function reset() {
 	attempts.value = []
 	selected.value = []
 	status.value = null
-	void refresh()
+	void loadStatus(true)
 }
 async function request(
 	action: 'amanda_status' | 'amanda_limit' | 'amanda_preview' | 'amanda_dispatch',
@@ -445,20 +527,24 @@ async function refresh() {
 	if (working.value) return
 	await loadStatus()
 }
-async function loadStatus() {
+async function loadStatus(initial = false) {
 	const version = ++revision
 	stage.value = 'loading'
 	message.value = ''
+	countText.value = ''
 	selected.value = []
 	try {
-		const value = await request('amanda_status', {
-			review_id: props.otherCampaign ? 0 : (props.reviewId ?? 0),
-		})
+		if (lookup.value.review_id && !capacity.value) throw new Error('Invalid review ids')
+		const value = await request('amanda_status', lookup.value)
 		if (version !== revision) return
 		status.value = readStatus(value, props.expectedRecipients)
 		for (const row of value.receipts) unresolved.value.delete(row.recipient)
 		needsRefresh.value = false
 		attempts.value = []
+		// The owner already picked this list. Preserve their whole choice even
+		// when it exceeds today's balance. Never dispatch a silently trimmed subset.
+		if (initial && capacity.value && available.value.length <= capacity.value)
+			selected.value = [...available.value]
 		return status.value
 	} catch (error) {
 		if (version !== revision) return
@@ -541,7 +627,7 @@ async function send() {
 			props.disabled ||
 			!ready.value ||
 			snapshot !== input.value ||
-			expires_at * 1000 <= Date.now()
+			(expires_at + (index === 0 ? 0 : continuationSeconds)) * 1000 <= Date.now()
 		)
 			break
 		const row = ref<Attempt>({ recipient, pending: true })

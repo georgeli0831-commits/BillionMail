@@ -131,7 +131,7 @@
 							type="primary"
 							tag="a"
 							href="/market/task/edit?mode=amanda"
-							>查看 Amanda 商务回复与发送限制</n-button
+							>查看 Amanda 批量直发与发送额度</n-button
 						>
 						<p v-if="!status.alimail_enabled" class="warning">服务器尚未启用阿里邮箱连接。</p>
 						<p v-else class="hint">

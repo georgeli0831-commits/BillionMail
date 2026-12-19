@@ -1,7 +1,7 @@
 <template>
 	<n-card size="small" :title="amanda ? '1 · 选择收件人' : '群发收件人'">
 		<p v-if="amanda" class="text-secondary mb-12px">
-			仅限回复已明确提出的询价或资料请求。名单审核不会发信，最终确认后才由阿里企业邮箱逐封发送。
+			你选择收件人并审核整批邮件。系统排除已退订、禁止联系、已发送或结果不明的邮箱。最后由你确认发送。
 		</p>
 		<n-radio-group
 			v-model:value="source"
@@ -16,13 +16,16 @@
 		</n-radio-group>
 		<sheet-recipients
 			v-show="source === 'sheet'"
+			:amanda="amanda"
 			:disabled="previewBusy || campaignBusy || campaignLocked || queuedSheet"
 			:processed="processed"
 			:reviewed="reviewed"
 			@busy="sheetBusy = $event"
 			@change="sheetChanged" />
 		<p v-if="source === 'saved'" class="mt-12px">
-			可重开你最近提交的 30 份表格或手动输入名单。客户批次的名单请在原批次中查看。
+			可重开你最近提交的 30 份表格或手动输入名单。<template v-if="amanda"
+				>超过 50 人的表格会分组保存，重新打开时每次查看一组。</template
+			><template v-else>客户批次的名单请在原批次中查看。</template>
 		</p>
 		<p v-if="source === 'sheet' && reviewed.length" class="text-secondary mt-12px">
 			本页已提交审核 {{ reviewed.length }} 个不同邮箱<span v-if="!amanda"
@@ -57,7 +60,8 @@
 			placeholder="每行一个邮箱，也可用逗号或分号分隔。最多 50 个地址。" />
 		<bulk-mail-preview
 			v-if="source !== 'customer' || selection"
-			:key="source"
+			:key="(amanda ? 'amanda-' : '') + source"
+			:amanda="amanda"
 			:batch-id="source === 'customer' ? (selection?.batchId ?? 0) : 0"
 			:company-ids="source === 'customer' ? (selection?.companyIds ?? emptyIds) : emptyIds"
 			:companies="selection?.companies ?? emptyCompanies"
@@ -74,12 +78,13 @@
 			@review="review = $event" />
 		<n-flex v-if="source === 'sheet' && review" align="center" class="mt-12px">
 			<n-button :disabled="locked" @click="nextGroup">继续选下一组</n-button>
-			<span>已保留名单 #{{ review.id }}。换组不会发送邮件，下一组需重新勾选。</span>
+			<span>已保存 {{ review.recipient_count }} 个邮箱。换组不会发送邮件，下一组需重新勾选。</span>
 		</n-flex>
 	</n-card>
 	<amanda-compose
 		v-if="amanda"
 		:review-id="readyReview?.id"
+		:review-ids="readyReview?.review_ids"
 		:disabled="!!inactive || previewBusy || sheetBusy"
 		:expected-recipients="eligibleRecipients"
 		:other-campaign="!!review?.campaign"
@@ -109,6 +114,7 @@ import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
 import AmandaCompose from './AmandaCompose.vue'
 import BulkRecipientPicker from './BulkRecipientPicker.vue'
 import SheetRecipients from './SheetRecipients.vue'
+import { canReviewAmanda } from '../amanda-sheet'
 
 type CustomerSelection = {
 	batchId: number
@@ -116,7 +122,7 @@ type CustomerSelection = {
 	companyIds: number[]
 	companies?: BatchCompany[]
 }
-defineProps<{ amanda?: boolean; inactive?: boolean }>()
+const props = defineProps<{ amanda?: boolean; inactive?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const source = ref<'customer' | 'manual' | 'sheet' | 'saved'>('sheet')
 const sheetAddresses = ref('')
@@ -138,7 +144,7 @@ const locked = computed(
 )
 const eligibleRecipients = computed(() =>
 	(review.value?.snapshot.rows ?? [])
-		.filter(row => row.status === 'eligible')
+		.filter(row => (props.amanda ? canReviewAmanda(row) : row.status === 'eligible'))
 		.map(row => row.delivery_address ?? '')
 )
 const selectedCustomers = computed(() => {
@@ -147,11 +153,16 @@ const selectedCustomers = computed(() => {
 	const names = new Map(current.companies?.map(company => [company.id, company.name]))
 	return current.companyIds.map(id => ({ id, name: names.get(id) || `公司 #${id}` }))
 })
-const readyReview = computed(() =>
-	review.value?.snapshot.rows.some(row => row.status === 'eligible') ? review.value : null
-)
+const readyReview = computed(() => (eligibleRecipients.value.length ? review.value : null))
 
 watch(locked, value => emit('busy', value), { flush: 'sync' })
+watch(
+	() => props.amanda,
+	() => {
+		review.value = null
+	},
+	{ flush: 'sync' }
+)
 watch(source, () => (review.value = null), { flush: 'sync' })
 watch(selection, () => (review.value = null), { flush: 'sync' })
 

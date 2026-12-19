@@ -8,18 +8,36 @@ import (
 )
 
 func TestAmandaRequestBoundary(t *testing.T) {
-	const valid = `{"review_id":1,"recipients":["user@example.invalid"],"subject":"quote","body":"details","requested":true,"confirmed":true,"index":0,"fingerprint":"proof"}`
+	const valid = `{"review_id":1,"recipients":["user@example.invalid"],"subject":"quote","body":"details","batch_reviewed":true,"confirmed":true,"index":0,"fingerprint":"proof"}`
 	var in amandaConfirmRequest
-	if decodeHealth([]byte(valid), &in) != nil || in.Index == nil || *in.Index != 0 || !in.Confirmed || !in.Requested {
+	if decodeHealth([]byte(valid), &in) != nil || in.Index == nil || *in.Index != 0 || !in.Confirmed || !in.BatchReviewed {
 		t.Fatal("invalid dispatch contract")
 	}
-	for _, extra := range []string{`"actor":1`, `"Requested":true`, `"index":1`, `"provider":"resend"`, `"reply_to":"other@example.invalid"`, `"footer":"other"`, `"sender":"other"`} {
+	for _, extra := range []string{`"actor":1`, `"requested":true`, `"BatchReviewed":true`, `"index":1`, `"provider":"resend"`, `"reply_to":"other@example.invalid"`, `"footer":"other"`, `"sender":"other"`} {
 		if decodeHealth([]byte(valid[:len(valid)-1]+","+extra+"}"), &amandaConfirmRequest{}) == nil {
 			t.Fatal("unsafe dispatch field accepted")
 		}
 	}
 	if decodeHealth([]byte(valid), &outreach.AmandaDraft{}) == nil {
 		t.Fatal("preview accepted a confirmation")
+	}
+}
+
+func TestAmandaReplyRequestBoundary(t *testing.T) {
+	const ok = `{"thread_id":"ws-00112233445566778899aabbccddeeff","body":"Thanks","fingerprint":"proof","confirmed":true}`
+	if decodeHealth([]byte(ok), &outreach.AmandaReplyConfirm{}) != nil {
+		t.Fatal("invalid reply schema")
+	}
+	for _, extra := range []string{`"to":"other@example.invalid"`, `"reply_to":"other@example.invalid"`, `"subject":"changed"`, `"actor":99`, `"thread_id":"other"`, `"sender":"alternate"`} {
+		if decodeHealth([]byte(ok[:len(ok)-1]+","+extra+"}"), &outreach.AmandaReplyConfirm{}) == nil {
+			t.Fatal("client controlled identity or header")
+		}
+	}
+	if decodeHealth([]byte(ok), &outreach.AmandaReplyInput{}) == nil {
+		t.Fatal("preview accepted confirmation")
+	}
+	if decodeHealth([]byte(`{"sync":true,"email":"wrong@example.invalid"}`), &outreach.AmandaThreadsInput{}) == nil {
+		t.Fatal("arbitrary mailbox")
 	}
 }
 
