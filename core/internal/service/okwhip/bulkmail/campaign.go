@@ -346,27 +346,63 @@ func verifyCampaignSources(ctx context.Context, tx gdb.TX, rows []PreviewRow) er
 	return nil
 }
 
-// The internal envelope leaves room under the initial Free plan for other
-// mail. Pending work counts regardless of age. Resend still enforces the
-// account-wide usage, including messages originating outside this backend.
-func campaignBudget(ctx context.Context, tx gdb.TX, requested int, now time.Time) error {
-	const dailyBudget = 80
-	const monthlyBudget = 2800
-	startDay := now.Truncate(24 * time.Hour).Unix()
-	startMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Unix()
-	usage, err := tx.Ctx(ctx).GetOne(`SELECT
- COUNT(*) FILTER (WHERE r.is_sent IN (0,2) OR d.updated_at>=?) AS daily,
- COUNT(*) FILTER (WHERE r.is_sent IN (0,2) OR d.updated_at>=?) AS monthly
- FROM okwhip_bulk_campaign_recipients m
- JOIN recipient_info r ON r.id=m.recipient_id
+// At admission, include the outstanding queue, even if it predates the
+// current limit. At dispatch, only count actual attempts so an oversized
+// legacy queue can drain. A/B runs share the provider but have their own
+// admission and can remain closed with unsent recipients.
+func campaignUsage(ctx context.Context, tx gdb.TX, day, month time.Time, pending bool, dispatch string) (gdb.Record, error) {
+	return tx.Ctx(ctx).GetOne(`SELECT
+ COUNT(*) FILTER (WHERE (m.queued AND r.is_sent IN (0,2)) OR d.updated_at>=?) AS daily,
+ COUNT(*) FILTER (WHERE (m.queued AND r.is_sent IN (0,2)) OR d.updated_at>=?) AS monthly
+ FROM (
+   SELECT task_id,recipient_id,CAST(? AS BOOLEAN) AS queued FROM okwhip_bulk_campaign_recipients
+   UNION ALL
+   SELECT task_id,recipient_id,FALSE FROM okwhip_bulk_ab_recipients
+ ) m
+ LEFT JOIN recipient_info r ON r.id=m.recipient_id AND r.task_id=m.task_id
  LEFT JOIN okwhip_mail_https_dispatch d ON
    d.dispatch_key='campaign:'||m.task_id::text||':'||m.recipient_id::text
-   AND d.state IN ('accepted','sending','unknown')`, startDay, startMonth)
+   AND d.dispatch_key<>? AND d.state IN ('accepted','sending','unknown')`, day.Unix(), month.Unix(), pending, dispatch)
+}
+
+func campaignBudget(ctx context.Context, tx gdb.TX, requested int, now time.Time) error {
+	day, month := mailprovider.UTCQuotaWindows(now)
+	usage, err := campaignUsage(ctx, tx, day, month, true, "")
 	if err != nil {
 		return err
 	}
-	if usage["daily"].Int()+requested > dailyBudget || usage["monthly"].Int()+requested > monthlyBudget {
+	if usage["daily"].Int()+requested > mailprovider.ManagedCampaignDailyLimit ||
+		usage["monthly"].Int()+requested > mailprovider.ManagedCampaignMonthlyLimit {
 		return ErrCampaignBudget
+	}
+	return nil
+}
+
+// CheckCampaignDispatchLimit runs after recipient checks in the transaction
+// that records the attempt. The provider quota lock serializes the local
+// count with other workers even when Resend returns no usage headers.
+func CheckCampaignDispatchLimit(ctx context.Context, tx gdb.TX, dispatch string) error {
+	if err := mailprovider.CheckCampaignLimitTx(ctx, tx); err != nil {
+		return err
+	}
+	now := time.Now()
+	day, month := mailprovider.UTCQuotaWindows(now)
+	usage, err := campaignUsage(ctx, tx, day, month, false, dispatch)
+	if err != nil {
+		return &suppression.LookupError{Err: err}
+	}
+	if usage["monthly"].Int() >= mailprovider.ManagedCampaignMonthlyLimit {
+		return &mailprovider.LimitError{Kind: "monthly_quota_reserved", RetryAt: month.AddDate(0, 1, 0)}
+	}
+	if usage["daily"].Int() >= mailprovider.ManagedCampaignDailyLimit {
+		return &mailprovider.LimitError{Kind: "daily_quota_reserved", RetryAt: day.AddDate(0, 0, 1)}
+	}
+	// begin() preserves the original attempt and idempotency key on replay.
+	// Reserve a slot when replaying an unresolved attempt across midnight.
+	// A refused replay rolls back this update along with its ledger transaction.
+	if _, err := tx.Ctx(ctx).Exec(`UPDATE okwhip_mail_https_dispatch SET updated_at=?
+ WHERE dispatch_key=? AND state IN ('sending','unknown') AND updated_at<?`, now.Unix(), dispatch, day.Unix()); err != nil {
+		return &suppression.LookupError{Err: err}
 	}
 	return nil
 }

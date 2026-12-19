@@ -58,6 +58,13 @@ func TestABCanaryRequiresMatchingAlignedHeaderCoverage(t *testing.T) {
 		"different passing signature": {"header.b=abcdef12", "header.b=notmatch"},
 		"misaligned header":           {"header.i=@example.org", "header.i=@example.net"},
 		"unauthenticated message":     {"dmarc=pass", "dmarc=fail"},
+		"SPF fail":                    {"spf=pass", "spf=fail"},
+		"SPF softfail":                {"spf=pass", "spf=softfail"},
+		"SPF not checked":             {"spf=pass", "spf=none"},
+		"SPF invalid suffix":          {"spf=pass", "spf=pass-invalid"},
+		"ambiguous SPF":               {"spf=pass", "spf=fail; spf=pass"},
+		"ambiguous DMARC":             {"dmarc=pass", "dmarc=fail; dmarc=pass"},
+		"duplicate From":              {"From: A", "From: A <spam@fixture.invalid>\nFrom: A"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := strings.Replace(valid, test[0], test[1], 1)

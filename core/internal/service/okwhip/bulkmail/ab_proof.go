@@ -26,7 +26,7 @@ type abAuthResults struct {
 }
 
 var (
-	abAuthResult   = regexp.MustCompile(`^([a-z]+)=([a-z]+)\b`)
+	abAuthResult   = regexp.MustCompile(`^([a-z]+)=([a-z]+)(?:\s|$)`)
 	abAuthProperty = regexp.MustCompile(`(?:^|\s)(header\.[a-z]+)\s*=\s*(?:"([^"]+)"|([^\s;]+))`)
 )
 
@@ -44,7 +44,8 @@ func abCheckedHeaders(raw string, canary ABReceipt, sender, expectedLink string)
 		return out, ErrABProof
 	}
 	h := message.Header
-	if !abAddressMatches(h.Get("Delivered-To"), canary.Email) || !abAddressMatches(h.Get("To"), canary.Email) ||
+	if len(h["Delivered-To"]) != 1 || len(h["To"]) != 1 || len(h["From"]) != 1 ||
+		!abAddressMatches(h.Get("Delivered-To"), canary.Email) || !abAddressMatches(h.Get("To"), canary.Email) ||
 		!abAddressMatches(h.Get("From"), sender) {
 		return out, ErrABProof
 	}
@@ -75,8 +76,14 @@ func abCheckedHeaders(raw string, canary ABReceipt, sender, expectedLink string)
 		}
 		switch match[1] {
 		case "spf":
+			if out.SPF != "" {
+				return abAuthResults{}, ErrABProof
+			}
 			out.SPF = match[2]
 		case "dmarc":
+			if out.DMARC != "" {
+				return abAuthResults{}, ErrABProof
+			}
 			out.DMARC = match[2]
 		case "dkim":
 			if match[2] == "pass" && abDKIMCoverage(h["Dkim-Signature"], section, domain) {
@@ -84,7 +91,7 @@ func abCheckedHeaders(raw string, canary ABReceipt, sender, expectedLink string)
 			}
 		}
 	}
-	if !hasSignedPass || out.SPF == "" || out.DMARC != "pass" {
+	if !hasSignedPass || out.SPF != "pass" || out.DMARC != "pass" {
 		return abAuthResults{}, ErrABProof
 	}
 	return out, nil

@@ -103,7 +103,7 @@ func (e *TaskExecutor) sendFrozenCampaign(ctx context.Context, task *entity.Emai
 			}
 			err := bulkmail.CheckCampaignRecipient(ctx, tx, int64(task.Id), int64(recipient.Id), recipient.Recipient)
 			if err == nil {
-				return mailprovider.CheckCampaignLimitTx(ctx, tx)
+				return bulkmail.CheckCampaignDispatchLimit(ctx, tx, dispatch)
 			}
 			if suppression.IsSuppressed(err) || errors.Is(err, bulkmail.ErrCampaignPolicy) || errors.Is(err, bulkmail.ErrABRejected) {
 				return err

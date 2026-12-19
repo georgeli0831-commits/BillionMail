@@ -11,13 +11,13 @@ import (
 )
 
 func TestInvalidQuotaHeadersDoNotInventUsage(t *testing.T) {
-	for _, values := range [][]string{nil, {""}, {"-1"}, {"0, 99"}, {"4e2"}, {" 80"}, {"0000000001"}, {"79", "80"}} {
+	for _, values := range [][]string{nil, {""}, {"-1"}, {"0, 99"}, {"4e2"}, {" 50"}, {"0000000001"}, {"49", "50"}} {
 		headers := http.Header{"X-Resend-Daily-Quota": values}
 		if err := ObserveCampaignQuota(context.Background(), nil, headers); err != nil {
 			t.Fatalf("malformed header unexpectedly triggered a write: %q: %v", values, err)
 		}
 	}
-	for _, raw := range []string{"0", "80", "2800"} {
+	for _, raw := range []string{"0", "50", "2800"} {
 		headers := http.Header{"X-Resend-Monthly-Quota": []string{raw}}
 		if err := ObserveCampaignQuota(context.Background(), nil, headers); !errors.Is(err, ErrStorage) {
 			t.Fatalf("valid header %q was ignored: %v", raw, err)
@@ -51,11 +51,11 @@ func TestCampaignQuotaObservationsReserveRoomUntilUTCReset(t *testing.T) {
 			t.Fatalf("want %s %s, got %#v %v", kind, retry, limit, err)
 		}
 	}
-	observe("79", "2799")
+	observe("49", "2799")
 	if err := CampaignLimit(ctx, db); err != nil {
 		t.Fatalf("usage below reserve threshold: %v", err)
 	}
-	observe("80", "")
+	observe("50", "")
 	observe("30", "")
 	requireHold("daily_quota_reserved", time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC))
 	if err := CampaignProviderCooldown(ctx, db); err != nil {
@@ -82,7 +82,7 @@ func TestProviderResponseProtectsQuotaForManagedDispatchOnly(t *testing.T) {
 	_, captured := ledgerFixture(t)
 	ctx := context.Background()
 	ledgerNow = func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
-	captured.daily = "80"
+	captured.daily = "50"
 	if _, err := Deliver(ctx, good()); err != nil {
 		t.Fatal(err)
 	}
