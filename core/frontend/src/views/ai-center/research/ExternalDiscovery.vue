@@ -1,7 +1,13 @@
 <template>
 	<provider-status @status="status = $event" />
-	<SearchPreview :text-only-whats-app-links="textOnlyWhatsAppLinks" />
-	<n-card title="外部关键词发现" class="mb-16px">
+	<section ref="previewSection" tabindex="-1" aria-label="临时搜客" style="scroll-margin-top: 64px">
+		<n-alert v-if="temporaryOnly" class="mb-12px" type="info">
+			Brave
+			已配置，尚未确认结果保存权。可在下方临时搜索，离开页面后结果清除。需要保存的搜索将保持关闭。
+		</n-alert>
+		<SearchPreview :text-only-whats-app-links="textOnlyWhatsAppLinks" />
+	</section>
+	<n-card title="搜索公网并保存记录" class="mb-16px">
 		<p>
 			使用上方选定的策略版本。每次只请求一页，最多 20
 			条；请求失败也可能已消耗供应商额度，不会自动重试。
@@ -44,8 +50,11 @@
 				>
 				<span class="text-secondary">本页搜索消耗 1 次请求额度；查询下一页另计。</span>
 				<n-button v-if="busy" @click="stop">停止本页等待</n-button>
-				<span v-if="!strategy">请先在上方选择开发策略。</span>
-				<span v-else-if="status?.status !== 'ready'">搜索服务或存储权利未就绪。</span>
+				<n-button v-if="temporaryOnly" type="primary" text attr-type="button" @click="focusPreview">
+					保存权待确认，改用临时搜客
+				</n-button>
+				<span v-else-if="!canStore">请先核对搜索服务与结果保存权限。</span>
+				<span v-else-if="!strategy">请先在上方选择开发策略。</span>
 			</n-flex>
 		</n-form>
 		<n-alert v-if="error" type="error" class="mt-16px">{{ error }}</n-alert>
@@ -90,6 +99,26 @@ const query = ref(''),
 	searchLang = ref('en'),
 	recordID = ref('')
 const status = ref<SearchProviderStatus | null>(null)
+const previewSection = ref<HTMLElement | null>(null)
+function focusPreview() {
+	previewSection.value?.focus({ preventScroll: true })
+	previewSection.value?.scrollIntoView({ block: 'start' })
+}
+defineExpose({ focusPreview })
+const canStore = computed(
+	() =>
+		status.value?.status === 'ready' &&
+		status.value.enabled === true &&
+		status.value.configured === true &&
+		status.value.storage_rights_confirmed === true
+)
+const temporaryOnly = computed(
+	() =>
+		status.value?.status === 'storage_rights_required' &&
+		status.value.enabled === true &&
+		status.value.configured === true &&
+		status.value.storage_rights_confirmed === false
+)
 const { run, busy, error, start, resume, stop } = useDiscovery()
 const route = useRoute()
 watch(
@@ -111,12 +140,7 @@ const languages = [
 	{ label: 'Português', value: 'pt-br' },
 ]
 const canSearch = computed(
-	() =>
-		!busy.value &&
-		!!props.strategy &&
-		!!count.value &&
-		!!query.value.trim() &&
-		status.value?.status === 'ready'
+	() => !busy.value && !!props.strategy && !!count.value && !!query.value.trim() && canStore.value
 )
 watch(
 	() => run.value?.id,
@@ -138,7 +162,7 @@ async function search(offset: number) {
 	})
 }
 async function nextPage(offset: number) {
-	if (!run.value || busy.value || status.value?.status !== 'ready') return
+	if (!run.value || busy.value || !canStore.value) return
 	await start({ ...structuredClone(toRaw(run.value.input)), offset })
 }
 </script>

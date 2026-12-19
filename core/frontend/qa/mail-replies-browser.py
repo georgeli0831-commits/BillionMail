@@ -64,6 +64,9 @@ def exercise(browser, root, width, screenshots):
             assert headers.get('x-okwhip-login') == '1'
             action = path[len(BASE):]
             inp = req.request.post_data_json
+            if action == 'ai_draft':
+                assert inp == dict(scenario='reply', language='en', tone='short', audience='general', confirmed=True)
+                return ok(dict(subject='Test subject', body='Hi {{contact}},\n\nWhat works for {{company}}?'))
             if action == 'preferences':
                 if inp != {'action': 'get'}:
                     assert set(inp) == set(prefs) | {'action', 'confirmed'}
@@ -350,6 +353,17 @@ def exercise(browser, root, width, screenshots):
     assert [item['through_id'] for item in reads] == ['2', '3', '19']
     assert draft.input_value() == 'Preserve this draft.'
     assert not sent
+    writer = page.locator('.compose .mail-writer')
+    writer.get_by_text('AI 拟回复', exact=True).click()
+    writer.get_by_text('生成草稿', exact=True).click()
+    writer.get_by_text('确认替换现有正文', exact=True).wait_for()
+    assert draft.input_value() == 'Preserve this draft.'
+    assert 'Hi there,' in writer.inner_text() and 'your team' in writer.inner_text()
+    assert page.evaluate(overflow), (width, 'manual AI draft overflow')
+    if screenshots:
+        page.screenshot(path=screenshots / ('manual-ai-reply-%d.png' % width), full_page=True)
+    writer.get_by_text('确认替换现有正文', exact=True).click()
+    assert draft.input_value() == 'Hi there,\n\nWhat works for your team?' and not sent
     for i, text in enumerate(['Here is our catalog.', 'Please let me know which sizes you need.']):
         checks.first.check()
         assert not batch.is_disabled()

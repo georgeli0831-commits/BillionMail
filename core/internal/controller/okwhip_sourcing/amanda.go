@@ -14,6 +14,9 @@ func (c *ControllerV1) MailAmandaInbox(ctx context.Context, _ *v1.MailAmandaInbo
 func (c *ControllerV1) MailAmandaPreferences(ctx context.Context, _ *v1.MailAmandaPreferencesReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaPreferences)
 }
+func (c *ControllerV1) MailAmandaAIDraft(ctx context.Context, _ *v1.MailAmandaAIDraftReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaAIDraft)
+}
 func (c *ControllerV1) MailAmandaComposeDraft(ctx context.Context, _ *v1.MailAmandaComposeDraftReq) (*v1.Response, error) {
 	return healthAdmin(ctx, outreach.AmandaComposeDraft)
 }
@@ -49,21 +52,22 @@ func (c *ControllerV1) MailAmandaPreview(ctx context.Context, _ *v1.MailAmandaPr
 // Keep fields explicit for strictjson. No sender, credentials, owner,
 // alternate provider, HTML, footer, or delivery status comes from the browser.
 type amandaConfirmRequest struct {
-	ReviewIDs     []int64  `json:"review_ids,omitempty"`
-	ReviewID      int64    `json:"review_id"`
-	Recipients    []string `json:"recipients"`
-	Subject       string   `json:"subject"`
-	Body          string   `json:"body"`
-	BatchReviewed bool     `json:"batch_reviewed"`
-	Confirmed     bool     `json:"confirmed"`
-	Fingerprint   string   `json:"fingerprint"`
-	Index         *int     `json:"index"`
+	Personalized  []outreach.AmandaPersonalized `json:"personalized,omitempty"`
+	ReviewIDs     []int64                       `json:"review_ids,omitempty"`
+	ReviewID      int64                         `json:"review_id"`
+	Recipients    []string                      `json:"recipients"`
+	Subject       string                        `json:"subject"`
+	Body          string                        `json:"body"`
+	BatchReviewed bool                          `json:"batch_reviewed"`
+	Confirmed     bool                          `json:"confirmed"`
+	Fingerprint   string                        `json:"fingerprint"`
+	Index         *int                          `json:"index"`
 }
 
 func (c *ControllerV1) MailAmandaDispatch(ctx context.Context, _ *v1.MailAmandaDispatchReq) (*v1.Response, error) {
 	return healthAdmin(ctx, func(ctx context.Context, db gdb.DB, actor int64, in amandaConfirmRequest) (outreach.AmandaReceipt, error) {
 		return outreach.DispatchAmanda(ctx, db, actor, outreach.AmandaConfirm{
-			AmandaDraft: outreach.AmandaDraft{ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
+			AmandaDraft: outreach.AmandaDraft{Personalized: in.Personalized, ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
 			Confirmed:   in.Confirmed, Fingerprint: in.Fingerprint, Index: in.Index,
 		})
 	})

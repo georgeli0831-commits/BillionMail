@@ -81,7 +81,18 @@ func decodeHealth[I any](body []byte, input *I) error {
 	switch any(input).(type) {
 	case *outreach.AmandaComposeDraftInput:
 		limit = 1 << 20
-	case *outreach.AmandaPreferenceInput, *outreach.AmandaGroupInput, *outreach.AmandaDraft, *amandaConfirmRequest:
+	case *outreach.AmandaDraft, *amandaConfirmRequest:
+		if len(body) > 1<<20 || strictjson.DecodeNested(body, input) != nil {
+			return strictjson.ErrInvalid
+		}
+		if len(body) > 384<<10 {
+			var rest map[string]json.RawMessage
+			if json.Unmarshal(body, &rest) != nil || len(rest["personalized"]) < 3 || len(body)-len(rest["personalized"]) > 384<<10 {
+				return strictjson.ErrInvalid
+			}
+		}
+		return nil
+	case *outreach.AmandaPreferenceInput, *outreach.AmandaGroupInput:
 		limit = 384 << 10
 	}
 	if len(body) > limit || strictjson.Decode(body, input) != nil {
@@ -131,7 +142,7 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 	result, err := operation(ctx, db, actor, input)
 	if err != nil {
 		switch any(input).(type) {
-		case outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
+		case outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
 			return fail(1006, outreach.PublicError(err))
 		}
 		if receipt, ok := any(result).(outreach.Receipt); ok {

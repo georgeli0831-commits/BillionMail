@@ -47,9 +47,10 @@
 		<n-alert v-if="run.budget.usage_uncertain" type="warning" class="mb-12px"
 			>模型用量未能完整确认，后续调用已停止。请核对供应商账单和任务结果。</n-alert
 		>
-		<n-alert v-if="run.error_code" type="warning" class="mb-12px"
-			>任务有未完成项目，请展开结果核实。错误标识：{{ run.error_code }}</n-alert
-		>
+		<n-alert v-if="run.error_code" type="warning" class="mb-12px">
+			{{ assessmentGuidance(run.error_code) }}
+			<router-link v-if="settings" :to="settings.to">{{ settings.label }}</router-link>
+		</n-alert>
 		<output-diagnostic
 			v-if="run.error_code === 'MODEL_OUTPUT_INVALID'"
 			:reason="run.output_error_reason" />
@@ -82,8 +83,10 @@ import { timeText } from '@/views/outreach/sourcing/state'
 import { aiStatusLabel, terminalStatuses } from './state'
 import FilterSnapshot from '../research/FilterSnapshot.vue'
 import OutputDiagnostic from './OutputDiagnostic.vue'
+import { assessmentGuidance, assessmentSettings } from './recovery'
 const props = defineProps<{ run: AIRun; busy: boolean; polling: boolean }>()
 const emit = defineEmits<{ cancel: [] }>()
+const settings = computed(() => assessmentSettings(props.run.error_code))
 const percent = computed(() =>
 	props.run.total > 0 ? Math.min(100, Math.round((props.run.completed * 100) / props.run.total)) : 0
 )

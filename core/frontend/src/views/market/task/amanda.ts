@@ -62,7 +62,68 @@ export interface AmandaStatus {
 	block_reason: string
 	receipts: AmandaReceipt[]
 }
+export type ContactInfo = { contact: string; company: string }
+export type PersonalCopy = { recipient: string; subject: string; body: string }
+
+const fields = /\{\{\s*(contact|company)\s*\}\}/gi
+export function hasFields(text: string) {
+	return /\{\{\s*(contact|company)\s*\}\}/i.test(text)
+}
+function cleanField(value?: string) {
+	const s = (value ?? '').trim()
+	return !s || s.length > 140 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}@{}<>]/u.test(s) || /^[=+-]/.test(s)
+		? ''
+		: s
+}
+
+export function personalizeText(text: string, person?: ContactInfo, greeting = text) {
+	const [fallback, organization] = greeting.startsWith('Hola ')
+		? ['', 'su empresa']
+		: greeting.startsWith('Bonjour ')
+			? ['', 'votre entreprise']
+			: greeting.startsWith('Guten Tag ')
+				? ['', 'Ihr Unternehmen']
+				: greeting.startsWith('Olá ')
+					? ['', 'sua empresa']
+					: /[\u3400-\u9fff]/.test(greeting)
+						? ['', '贵公司']
+						: ['there', 'your team']
+	const name = cleanField(person?.contact)
+	const company = cleanField(person?.company)
+	const source =
+		!name && !fallback
+			? text
+					.replace(/^\{\{contact\}\}，您好/, '您好')
+					.replace(/^(Hola|Bonjour|Guten Tag|Olá) \{\{contact\}\},/, '$1,')
+			: text
+	return source.replace(fields, (_, key: string) =>
+		key.toLowerCase() === 'contact' ? name || fallback : company || organization
+	)
+}
+
+export function copiesMatch(
+	actual: PersonalCopy[] | undefined,
+	expected: PersonalCopy[] | undefined,
+	recipients: string[]
+) {
+	if (expected === undefined) return actual === undefined
+	return (
+		Array.isArray(expected) &&
+		Array.isArray(actual) &&
+		actual.length === recipients.length &&
+		expected.length === actual.length &&
+		actual.every(
+			(item, i) =>
+				item &&
+				item.recipient === recipients[i] &&
+				expected[i]?.recipient === item.recipient &&
+				item.subject === expected[i].subject &&
+				item.body === expected[i].body
+		)
+	)
+}
 export interface AmandaInput extends AmandaLookup {
+	personalized?: PersonalCopy[]
 	recipients: string[]
 	subject: string
 	body: string
@@ -130,6 +191,7 @@ export function readPreview(
 		JSON.stringify(result.review_ids) !== JSON.stringify(input.review_ids) ||
 		result.subject !== input.subject ||
 		result.body !== input.body ||
+		!copiesMatch(result.personalized, input.personalized, input.recipients) ||
 		result.company !== current.company ||
 		result.postal_address !== current.postal_address ||
 		!Array.isArray(result.recipients) ||

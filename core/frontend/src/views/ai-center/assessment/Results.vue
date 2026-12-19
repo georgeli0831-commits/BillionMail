@@ -30,7 +30,20 @@
 			<n-alert v-if="item.screening.excluded" type="warning" class="my-12px"
 				>已排除：{{ item.screening.exclusion_reason || '请核实候选资料' }}</n-alert
 			>
-			<p v-if="item.error_code">有未完成项目：{{ item.error_code }}。请先核对已保存结果；不会自动重试。</p>
+			<n-alert v-if="item.error_code" type="warning" class="my-12px">
+				{{ assessmentGuidance(item.error_code) }}
+				<router-link
+					v-if="
+						!textOnlyWhatsAppLinks &&
+						!item.screening.excluded &&
+						reviewCompany(item.company_id, reviewStrategy)
+					"
+					:to="reviewCompany(item.company_id, reviewStrategy)!"
+					target="_blank"
+					rel="noopener noreferrer"
+					>单独核对这家公司（仅打开表单）</router-link
+				>
+			</n-alert>
 			<output-diagnostic
 				v-if="item.error_code === 'MODEL_OUTPUT_INVALID'"
 				:reason="item.output_error_reason" />
@@ -135,13 +148,21 @@ import CompanyDetail from '@/views/outreach/sourcing/CompanyDetail.vue'
 import { safeSource, timeText } from '@/views/outreach/sourcing/state'
 import { aiStatusLabel, findingLabel } from './state'
 import ScoreCard from './ScoreCard.vue'
+import { assessmentGuidance, reviewCompany } from './recovery'
 import FilterResult from './FilterResult.vue'
 import OutputDiagnostic from './OutputDiagnostic.vue'
 import OutputWarnings from './OutputWarnings.vue'
 import { sourceReferenceURL } from '@/views/whatsapp/acquisition/filter-state'
-withDefaults(defineProps<{ companies: AICompanyResult[]; textOnlyWhatsAppLinks?: boolean }>(), {
-	textOnlyWhatsAppLinks: false,
-})
+withDefaults(
+	defineProps<{
+		companies: AICompanyResult[]
+		reviewStrategy: number
+		textOnlyWhatsAppLinks?: boolean
+	}>(),
+	{
+		textOnlyWhatsAppLinks: false,
+	}
+)
 const copyResult = ref('')
 async function copy(value: string) {
 	try {

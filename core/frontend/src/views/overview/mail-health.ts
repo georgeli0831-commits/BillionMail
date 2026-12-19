@@ -84,6 +84,7 @@ export async function requestHealth(
 		| 'outreach_dispatch'
 		| 'amanda_status'
 		| 'amanda_groups'
+		| 'amanda_ai_draft'
 		| 'amanda_compose_draft'
 		| 'amanda_send_index'
 		| 'amanda_inbox'

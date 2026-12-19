@@ -45,6 +45,11 @@ func TestResearchPromptPublishesExactContractAndAValidExample(t *testing.T) {
 // provider; persistence and accounting run against the isolated PG fixture.
 func researchOverHTTP(t *testing.T, content string) (*aiFixture, Run, int64) {
 	t.Helper()
+	return researchHTTPFixture(t, "qwen", researchExampleOutput, content)
+}
+
+func researchHTTPFixture(t *testing.T, supplier, example, content string) (*aiFixture, Run, int64) {
+	t.Helper()
 	f := newAIFixture(t)
 	var requests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +57,7 @@ func researchOverHTTP(t *testing.T, content string) (*aiFixture, Run, int64) {
 		var body struct {
 			Messages []struct{ Role, Content string } `json:"messages"`
 		}
-		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) != 2 || body.Messages[0].Role != "system" || !strings.Contains(body.Messages[0].Content, researchExampleOutput) || !strings.Contains(body.Messages[1].Content, "https://example.com/") {
+		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) != 2 || body.Messages[0].Role != "system" || !strings.Contains(body.Messages[0].Content, example) || !strings.Contains(body.Messages[1].Content, "https://example.com/") {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -62,7 +67,7 @@ func researchOverHTTP(t *testing.T, content string) (*aiFixture, Run, int64) {
 	}))
 	t.Cleanup(server.Close)
 	f.store.loadModel = func(string, string) (modelConfig, error) {
-		return modelConfig{Supplier: "deepseek", Model: "synthetic-model", Key: "synthetic-key", BaseURL: server.URL + "/v1", MaxOutput: 1024}, nil
+		return modelConfig{Supplier: supplier, Model: "synthetic-model", Key: "synthetic-key", BaseURL: server.URL + "/v1", MaxOutput: 1024}, nil
 	}
 	f.store.modelCall = func(ctx context.Context, model modelConfig, request modelRequest) (modelResponse, error) {
 		f.modelCalls.Add(1)

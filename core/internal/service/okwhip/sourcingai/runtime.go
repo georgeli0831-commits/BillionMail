@@ -125,7 +125,7 @@ func (s *Store) process(parent context.Context, j job) {
 			result.OutputErrorReason = outputErrorReason(err)
 			status, code = "partial", result.ErrorCode
 			reason = result.OutputErrorReason
-		} else if len(result.OutputWarnings) > 0 || result.ErrorCode == modelNoUsableFindings {
+		} else if result.Status == "partial" || len(result.OutputWarnings) > 0 || result.ErrorCode == modelNoUsableFindings {
 			if status == "success" || code == modelOutputPartial || code == modelNoUsableFindings {
 				status, code = "partial", result.ErrorCode
 				reason = result.OutputErrorReason

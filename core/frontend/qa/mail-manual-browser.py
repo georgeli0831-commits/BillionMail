@@ -1,0 +1,192 @@
+"""Offline acceptance of Amanda manual entry, detection and review. All HTTP routes are synthetic."""
+import argparse
+import hashlib
+from pathlib import Path
+from runpy import run_path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from playwright.sync_api import expect, sync_playwright
+
+
+fixture = run_path(str(Path(__file__).with_name('mail-quick-browser.py')))
+ORIGIN = fixture['ORIGIN']
+FIRST = 'First@example.invalid'
+OTHER = 'other@example.invalid'
+SENT = 'sent@example.invalid'
+PENDING = 'pending@example.invalid'
+
+
+class ManualFixture(fixture['Fixture']):
+    def __init__(self, dist):
+        super().__init__(dist)
+        self.queries = 0
+        self.saved = []
+
+    def mail(self, action, inp):
+        if action == 'status':
+            assert inp.get('review_id') in range(0, len(self.saved) + 1)
+            return super().mail(action, dict(review_id=0))
+        if action != 'send_index':
+            return super().mail(action, inp)
+        assert inp == {}
+        self.queries += 1
+        salt = 'd' * 32
+
+        def key(address):
+            return hashlib.sha256((salt + ':' + address).encode()).hexdigest()
+
+        return dict(salt=salt, rows=[
+            dict(key=key(SENT), sent_at=self.now, pending=False),
+            dict(key=key(PENDING), sent_at=0, pending=True)])
+
+    def intercept(self, route):
+        req = route.request
+        url = urlsplit(req.url)
+        if url.path != fixture['BATCH'] + 'manual_submit':
+            return super().intercept(route)
+        assert req.url == ORIGIN + url.path and req.method == 'POST'
+        body = req.post_data_json
+        assert set(body) == {'addresses', 'idempotency_key'}
+        assert UUID(body['idempotency_key']).version == 4
+        addrs = body['addresses'].split('\n')
+        assert addrs == [[FIRST, OTHER], [FIRST]][len(self.saved)]
+        self.saved.append(addrs)
+        rows = [dict(email=a.lower(), delivery_address=a, status='eligible', company_ids=[],
+                     reason='opt_in_without_matching_send') for a in addrs]
+        review = dict(id=len(self.saved), batch_id=0, created_by=1, created_at=self.now,
+                      status='pending_review', recipient_count=len(rows),
+                      snapshot=dict(batch_id=0, rows=rows))
+        return route.fulfill(json=dict(code=0, success=True, data=review, msg='fixture'))
+
+
+def exercise(browser, dist, width, folder):
+    server = ManualFixture(dist)
+    context = browser.new_context(viewport=dict(width=width, height=960), service_workers='block')
+    context.route('**/*', server.intercept)
+    if hasattr(context, 'route_web_socket'):
+        context.route_web_socket('**/*', lambda sock: sock.close())
+    page = context.new_page()
+    page.set_default_timeout(6500)
+    page.on('pageerror', lambda exc: server.violations.append(str(exc)[:120]))
+    page.add_init_script("""localStorage.setItem('UserStore', JSON.stringify({login:{
+        token:'synthetic-fixture',expire:Date.now()+900000}}))""")
+
+    def button(label):
+        return page.get_by_role('button', name=label, exact=True)
+
+    def snapshot(name):
+        assert page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth + 1 &&
+            [...document.querySelectorAll('.sheet-picker,.manual-entry')].every(
+            el=>el.scrollWidth<=el.clientWidth+1)"""), (width, name, 'overflow')
+        if folder:
+            page.screenshot(path=folder / f'manual-{name}-{width}.png', animations='disabled')
+        assert not server.violations, server.violations
+
+    try:
+        page.goto(ORIGIN + '/market?mode=amanda')
+        save = button('核对并保存所选名单')
+        verify = button('核对是否发过')
+        single = button('单个输入')
+        many = button('批量输入')
+        expect(save).to_be_disabled()
+        for item in [verify, single, many]:
+            expect(item).to_be_enabled()
+        if width == 1280:
+            rects = [i.bounding_box() for i in (save, verify, single, many)]
+            assert len({round(r['y']) for r in rects}) == 1
+            assert [r['x'] for r in rects] == sorted(r['x'] for r in rects)
+        snapshot('blank')
+        verify.click()
+        expect(page.get_by_text('请先选择表格或手动输入邮箱', exact=False)).to_be_visible()
+        assert server.queries == 0
+        single.click()
+        manual = page.locator('.manual-picker:visible')
+        field = manual.get_by_placeholder('输入一个邮箱地址')
+        field.fill(FIRST)
+        manual.get_by_placeholder('联系人姓名').fill('Manual Name')
+        manual.get_by_placeholder('公司名称').fill('Manual Company')
+        snapshot('single')
+        button('添加收件人').click()
+        expect(manual).to_contain_text('未查到 1')
+        expect(manual).to_contain_text('已选 1 / 1000')
+        field.fill(OTHER)
+        expect(save).to_be_disabled()
+        verify.click()
+        expect(manual).to_contain_text('未查到 2')
+        expect(manual).to_contain_text('已选 2 / 1000')
+        many.click()
+        box = manual.locator('textarea')
+        box.fill('bad-address')
+        button('批量添加').click()
+        expect(manual).to_contain_text('邮箱格式不正确')
+        expect(save).to_be_disabled()
+        box.fill(FIRST.lower() + '；' + SENT + ', ' + PENDING + '\nextra@example.invalid\tExtra\tExample')
+        button('批量添加').click()
+        expect(manual).to_contain_text('跳过 1 个重复邮箱')
+        expect(manual).to_contain_text('已选 5 / 1000')
+        expect(manual).to_contain_text('已发过 1')
+        expect(manual).to_contain_text('结果待核实 1')
+        expect(manual).to_contain_text('未查到 3')
+        expect(manual).to_contain_text('Manual Name')
+        expect(manual).to_contain_text('Extra')
+        snapshot('batch')
+        button('只选未查到记录（3）').click()
+        manual.locator('.sheet-row', has_text='extra@').get_by_role('checkbox').click()
+        expect(manual).to_contain_text('已选 2 / 1000')
+        button('移除 ' + SENT).click()
+        expect(manual).to_contain_text('已发过 0')
+        expect(manual).to_contain_text('已选 2 / 1000')
+        queries = server.queries
+        with page.expect_response(lambda r: r.url == ORIGIN + fixture['BASE'] + 'send_index'):
+            verify.click()
+        assert server.queries == queries + 1 and not server.saved
+        save.click()
+        expect(page.get_by_text('名单 #1', exact=False).first).to_be_visible()
+        page.locator('.n-radio', has_text='从表格选择').click()
+        sheet = page.locator('.sheet-picker:visible')
+        expect(sheet).not_to_contain_text('Manual Name')
+        expect(sheet.locator('input[type=file]')).to_be_enabled()
+        sheet.locator('input[type=file]').set_input_files(dict(
+            name='test.csv', mimeType='text/csv', buffer=('Email,Contact,Company\n' + FIRST +
+                                                        ',Sheet Name,Sheet Company\n').encode()))
+        expect(sheet).to_contain_text('未查到 1')
+        button('全选本次导入（1）').click()
+        expect(sheet).to_contain_text('Sheet Name')
+        save.click()
+        expect(page.get_by_text('名单 #2', exact=False).first).to_be_visible()
+        single.click()
+        expect(manual).to_contain_text('Manual Name')
+        expect(manual).not_to_contain_text('Sheet Name')
+        expect(manual).to_contain_text('已选 2 / 1000')
+        button('清空手动名单').click()
+        expect(manual).to_contain_text('已添加 0 / 1000')
+        expect(save).to_be_disabled()
+        assert server.saved == [[FIRST, OTHER], [FIRST]] and not server.writes
+        assert not server.violations, server.violations
+        print(width, 'passed: blank tools, manual entry, batch paste, duplicate, detection, exclusion, two isolated lists, no delivery')
+    except Exception:
+        if folder:
+            page.screenshot(path=folder / f'failure-{width}.png')
+        print(server.violations, page.locator('body').inner_text()[:670])
+        raise
+    finally:
+        context.close()
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise SystemExit('Run without -O: assertions are required')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('dist', type=Path)
+    parser.add_argument('--screenshots', type=Path)
+    args = parser.parse_args()
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        chromium = pw.chromium.launch()
+        try:
+            for viewport in (1280, 768, 375):
+                exercise(chromium, args.dist.resolve(), viewport, args.screenshots)
+        finally:
+            chromium.close()

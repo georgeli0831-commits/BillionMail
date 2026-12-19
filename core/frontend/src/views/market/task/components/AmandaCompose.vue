@@ -109,6 +109,16 @@
 			role="status"
 			>{{ message }}</n-alert
 		>
+		<AmandaWriter
+			v-if="!otherCampaign && !prepared && status?.can_set_limit"
+			:disabled="locked"
+			:replace="!!(body || subject || overridesCount)"
+			@apply="applyAI" />
+		<div v-if="!reviewId && !otherCampaign && (body || subject)" class="draft-sample">
+			<strong>{{ subject }}</strong>
+			<pre>{{ body }}</pre>
+			<small>保存名单后可以逐封修改和审核。</small>
+		</div>
 		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
 		<p v-else-if="!reviewId" class="text-secondary mt-12px">
 			请先核对并保存所选名单，或打开一份已提交的名单。
@@ -167,6 +177,23 @@
 						{{ email }} <span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
 					</n-checkbox>
 				</n-checkbox-group>
+				<n-flex align="center" class="my-12px">
+					<n-button size="small" :disabled="locked" @click="insertField('contact')"
+						>插入联系人</n-button
+					>
+					<n-button size="small" :disabled="locked" @click="insertField('company')"
+						>插入公司</n-button
+					>
+					<n-button
+						size="small"
+						:disabled="locked || !!overridesCount || hasFields(subject + body)"
+						@click="fieldMode = !fieldMode"
+						>{{ personal ? '使用统一正文' : '逐人编辑' }}</n-button
+					>
+					<small v-if="personal"
+						>只在本页代入，缺少姓名或公司时使用通用称呼。已单独修改的邮件保留独立内容。</small
+					>
+				</n-flex>
 				<n-form label-placement="top" :disabled="locked">
 					<n-form-item label="邮件主题">
 						<n-input
@@ -188,6 +215,59 @@
 							aria-label="Amanda 纯文本正文" />
 					</n-form-item>
 				</n-form>
+				<section v-if="current" class="personal-copy">
+					<n-flex align="center">
+						<strong>逐封核对 · {{ cursor + 1 }} / {{ copies.length }}</strong>
+						<n-button size="small" :disabled="locked || !cursor" @click="cursor--">上一封</n-button>
+						<n-button
+							size="small"
+							:disabled="locked || cursor + 1 >= copies.length"
+							@click="cursor++"
+							>下一封</n-button
+						>
+						<n-button
+							v-if="overrides[current.recipient]"
+							size="small"
+							:disabled="locked"
+							@click="undoCopy"
+							>恢复共用文案</n-button
+						>
+					</n-flex>
+					<select
+						v-model.number="cursor"
+						class="choose-copy"
+						:disabled="locked"
+						aria-label="选择要编辑的收件人">
+						<option v-for="(item, i) in copies" :key="item.recipient" :value="i">
+							{{ i + 1 }} · {{ item.recipient
+							}}{{ overrides[item.recipient] ? ' · 已单独修改' : '' }}
+						</option>
+					</select>
+					<AmandaWriter
+						:key="current.recipient"
+						individual
+						:replace="true"
+						:disabled="locked || !!otherCampaign || !subject.trim() || !body.trim()"
+						@apply="applyIndividual" />
+					<n-input
+						:value="current.subject"
+						aria-label="此人邮件主题"
+						:disabled="locked"
+						:maxlength="160"
+						@update:value="revise('subject', $event)" />
+					<n-input
+						:value="current.body"
+						type="textarea"
+						aria-label="此人邮件正文"
+						:disabled="locked"
+						:autosize="{ minRows: 4, maxRows: 12 }"
+						:maxlength="32000"
+						@update:value="revise('body', $event)" />
+					<small
+						>这里的修改只用于当前收件人，不写入共用草稿。切换名单或离开页面后需重新编辑。</small
+					>
+					<p v-if="copyError" role="alert">{{ copyError }}</p>
+				</section>
 				<n-checkbox
 					v-model:checked="batchReviewed"
 					:disabled="locked || !selected.length || !!countText">
@@ -214,11 +294,21 @@
 					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }}。本批从预览起最多连续发送
 					4 小时。
 				</p>
-				<ul class="addresses my-12px" aria-label="已审核收件人">
-					<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
-				</ul>
-				<strong>{{ prepared.subject }}</strong>
-				<pre class="my-12px">{{ prepared.body }}</pre>
+				<div v-if="prepared.personalized" class="personal-review" aria-label="逐封最终内容">
+					<article v-for="(item, i) in prepared.personalized" :key="item.recipient">
+						<strong>{{ i + 1 }} · {{ item.recipient }}</strong>
+						<h4>{{ item.subject }}</h4>
+						<pre>{{ item.body }}</pre>
+					</article>
+				</div>
+				<template v-else>
+					<ul class="addresses my-12px" aria-label="已审核收件人">
+						<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
+					</ul>
+					<strong>{{ prepared.subject }}</strong>
+					<pre class="my-12px">{{ prepared.body }}</pre>
+				</template>
+				<small v-if="prepared.personalized">每封邮件都会附上以下签名和独立退订链接。</small>
 				<pre class="signature">{{ prepared.footer }}</pre>
 				<n-flex v-if="stage === 'sending'" class="mt-16px" align="center">
 					<span role="status"
@@ -280,12 +370,17 @@
 </template>
 
 <script setup lang="ts">
+import AmandaWriter from './AmandaWriter.vue'
 import ComposeDraft from './ComposeDraft.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import {
 	type AmandaInput,
+	type ContactInfo,
+	type PersonalCopy,
+	personalizeText,
+	hasFields,
 	type AmandaLookup,
 	type AmandaStatus,
 	type AmandaReceipt,
@@ -305,6 +400,7 @@ const props = defineProps<{
 	reviewId?: number
 	reviewIds?: number[]
 	expectedRecipients: string[]
+	contacts?: Record<string, ContactInfo>
 	disabled: boolean
 	otherCampaign: boolean
 }>()
@@ -319,6 +415,100 @@ const selected = ref<string[]>([])
 const subject = ref('')
 const body = ref('')
 const batchReviewed = ref(false)
+const overrides = ref<Record<string, PersonalCopy>>({})
+const fieldMode = ref(false)
+const cursor = ref(0)
+const overridesCount = computed(() => Object.keys(overrides.value).length)
+const personal = computed(
+	() => fieldMode.value || hasFields(subject.value + body.value) || overridesCount.value > 0
+)
+function applyAI(copy: { subject: string; body: string }) {
+	if (locked.value || props.otherCampaign) return
+	overrides.value = {}
+	cursor.value = 0
+	subject.value = copy.subject
+	body.value = copy.body
+	fieldMode.value = true
+	batchReviewed.value = false
+}
+function applyIndividual(copy: { subject: string; body: string }) {
+	const recipient = current.value?.recipient
+	if (!recipient || locked.value || props.otherCampaign) return
+	const person = props.contacts?.[recipient.toLowerCase()]
+	overrides.value[recipient] = {
+		recipient,
+		subject: personalizeText(copy.subject, person, copy.body).trim(),
+		body: personalizeText(copy.body, person).replace(/\r\n?/g, '\n').trim(),
+	}
+	batchReviewed.value = false
+}
+function insertField(which: 'contact' | 'company') {
+	if (locked.value) return
+	body.value += (body.value && !/\s$/.test(body.value) ? ' ' : '') + '{{' + which + '}}'
+}
+const copies = computed<PersonalCopy[]>(() =>
+	personal.value
+		? selected.value.map(recipient => {
+				const person = props.contacts?.[recipient.toLowerCase()]
+				return (
+					overrides.value[recipient] ?? {
+						recipient,
+						subject: personalizeText(subject.value, person, body.value).trim(),
+						body: personalizeText(body.value, person).replace(/\r\n?/g, '\n').trim(),
+					}
+				)
+			})
+		: []
+)
+const current = computed(() => copies.value[cursor.value])
+function revise(field: 'subject' | 'body', value: string) {
+	const row = current.value
+	if (!row || locked.value) return
+	overrides.value[row.recipient] = { ...row, [field]: value }
+}
+function undoCopy() {
+	if (current.value && !locked.value) delete overrides.value[current.value.recipient]
+}
+const finalCopies = computed(() =>
+	copies.value.map(row => ({
+		recipient: row.recipient,
+		subject: row.subject.trim(),
+		body: row.body.replace(/\r\n?/g, '\n').trim(),
+	}))
+)
+const copyError = computed(() => {
+	if (!personal.value) return ''
+	const bytes = new TextEncoder()
+	const invalid = finalCopies.value.findIndex(
+		item =>
+			!item.subject ||
+			!item.body ||
+			Array.from(item.subject).length > 160 ||
+			/[\r\n]/.test(item.subject) ||
+			bytes.encode(item.body).length > 32000 ||
+			hasFields(item.subject + item.body)
+	)
+	if (invalid !== -1) return '请检查第 ' + (invalid + 1) + ' 封的主题、正文长度和未填写的变量。'
+	const escaped = JSON.stringify(finalCopies.value).replace(/[<>&\u2028\u2029]/g, '______')
+	if (bytes.encode(escaped).length > 768 * 1024)
+		return '逐封内容合计超过 768 KiB，请缩短正文或分批审核。'
+	return ''
+})
+watch(
+	selected,
+	() => {
+		cursor.value = 0
+	},
+	{ deep: true, flush: 'sync' }
+)
+watch(
+	() => props.contacts,
+	() => {
+		overrides.value = {}
+		cursor.value = 0
+	},
+	{ flush: 'sync' }
+)
 const countText = ref('')
 const approved = ref(false)
 const confirming = ref(false)
@@ -375,6 +565,7 @@ const locked = computed(() => props.disabled || working.value || needsRefresh.va
 const input = computed<AmandaInput>(() => ({
 	...lookup.value,
 	recipients: [...selected.value],
+	...(personal.value ? { personalized: finalCopies.value } : {}),
 	subject: subject.value.trim(),
 	body: body.value.replace(/\r\n?/g, '\n').trim(),
 	batch_reviewed: batchReviewed.value,
@@ -393,6 +584,7 @@ const ready = computed(
 		!/[\r\n]/.test(input.value.subject) &&
 		!!input.value.body &&
 		bodyBytes.value <= 32000 &&
+		!copyError.value &&
 		batchReviewed.value &&
 		!!selected.value.length &&
 		selected.value.length <= capacity.value &&
@@ -407,7 +599,7 @@ let controller: AbortController | undefined
 
 watch(working, value => emit('busy', value), { flush: 'sync' })
 watch(
-	[selected, subject, body, countText],
+	[selected, subject, body, countText, personal, finalCopies],
 	() => {
 		batchReviewed.value = false
 		approved.value = false
@@ -503,6 +695,8 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	overrides.value = {}
+	cursor.value = 0
 	revision++
 	controller?.abort()
 	stage.value = 'idle'
@@ -682,6 +876,47 @@ async function send() {
 </script>
 
 <style scoped>
+.personal-copy,
+.draft-sample {
+	display: grid;
+	gap: 10px;
+	background: var(--color-bg-2, #f6f9fb);
+	border: 1px solid var(--color-border-1);
+	border-radius: 8px;
+	min-width: 0;
+	padding: 14px;
+	margin-bottom: 12px;
+	overflow-wrap: anywhere;
+}
+.choose-copy {
+	border: 1px solid var(--color-border-1);
+	border-radius: 6px;
+	padding: 8px;
+	width: 100%;
+	min-width: 0;
+	color: inherit;
+	background: transparent;
+}
+.personal-copy p {
+	color: #bb2433;
+}
+.personal-review {
+	max-height: 55vh;
+	overflow: auto;
+	margin-block: 12px;
+	border: 1px solid var(--color-border-1);
+	border-radius: 8px;
+}
+.personal-review article {
+	padding: 14px;
+	overflow-wrap: anywhere;
+}
+.personal-review article + article {
+	border-top: 1px solid var(--color-border-1);
+}
+.personal-review h4 {
+	margin: 10px 0;
+}
 .amanda {
 	overflow-wrap: anywhere;
 }

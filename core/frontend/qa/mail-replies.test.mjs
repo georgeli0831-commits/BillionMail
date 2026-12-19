@@ -78,6 +78,7 @@ async function fixture({ list, preview, dispatch, group = groupResult, read } = 
 			'../market/task/amanda': amanda,
 			'@/views/mail-groups/GroupManager.vue': {},
 			'@/views/mail-groups/QuickGroups.vue': {},
+			'../market/task/components/AmandaWriter.vue': {},
 			'@/views/mail-groups/groups': groups,
 			'./thread': model,
 			'./ReplySettings.vue': {},

@@ -83,6 +83,7 @@ async function mount({
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
 			'./ComposeDraft.vue': {},
+            './AmandaWriter.vue': {},
 		},
 		{
 			window: { setTimeout, clearTimeout },
@@ -117,6 +118,54 @@ async function review(page) {
 	page.approved.value = true
 	page.confirm()
 }
+
+test('only the locally expanded and approved copies can reach the selected recipient',async()=>{
+ const {page,props,dispatches}=await mount()
+ props.contacts={[recipients[0]]:{contact:'Alex',company:'West'},[recipients[1]]:{contact:'Bo',company:'East'}}
+ page.applyAI({subject:'A question for {{company}}',body:'Hi {{contact}},\n\nCan we send details to {{company}}?'})
+ assert.equal(page.input.value.personalized[0].subject,'A question for West')
+ assert.match(page.input.value.personalized[1].body,/Hi Bo,/)
+ assert.match(page.input.value.personalized[2].body,/Hi there,/)
+ assert.equal(dispatches().length,0)
+ page.cursor.value=1
+ page.batchReviewed.value=true
+ page.revise('subject','Revised only for East')
+ assert.equal(page.batchReviewed.value,false)
+ assert.equal(page.input.value.personalized[0].subject,'A question for West')
+ assert.equal(page.input.value.personalized[1].subject,'Revised only for East')
+ await review(page)
+ assert.equal(dispatches().length,0)
+ await page.send()
+ assert.equal(dispatches().length,3)
+ for (const {input} of dispatches()){
+   const row=input.personalized[input.index]
+   assert.equal(row.recipient,recipients[input.index])
+   assert.ok(!row.body.includes('{{'))
+ }
+})
+test('missing or reordered rendered rows, oversized copies, stale approvals and unsafe fields cannot slip through',async()=>{
+ const {page,props,dispatches}=await mount({preview:input=>prepare(input,{personalized:[...input.personalized].reverse()})})
+ props.contacts={[recipients[0]]:{contact:'someone@hidden.invalid',company:'Evil\r\nBcc: trap'}}
+ page.applyAI({subject:'For {{company}}',body:'Hi {{contact}},\n\nA question.'})
+ assert.equal(page.input.value.personalized[0].subject,'For your team')
+ assert.match(page.input.value.personalized[0].body,/Hi there,/)
+ page.batchReviewed.value=true
+ await page.preview()
+ assert.equal(page.prepared.value,null)
+ assert.equal(helpers.copiesMatch(undefined,page.input.value.personalized,recipients),false)
+ page.revise('body','Unresolved {{contact}}')
+ assert.equal(page.canPreview.value,false)
+ page.undoCopy()
+ assert.equal(page.copyError.value,'')
+ page.revise('subject','bad\nTo: bogus')
+ page.batchReviewed.value=true
+ assert.equal(page.canPreview.value,false)
+ assert.ok(page.copyError.value)
+ props.reviewId=9
+ await nextTick()
+ assert.equal(page.overridesCount.value,0)
+ assert.equal(dispatches().length,0)
+})
 
 test('a direct Amanda review requires batch review, preview, approval, then a separate final action', async () => {
 	const { page, busy, calls, dispatches } = await mount()
