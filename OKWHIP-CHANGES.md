@@ -1,5 +1,13 @@
 # Downstream change notices
 
+## 2026-12-19 — AliMail mailbox verification and manual reply tracking
+
+- Add a separate authenticated AliMail account format, two fixed broker targets,
+  login-only checks and manual read-only reply matching in the admin console.
+- Keep AliMail out of the dispatch pool. Retain the five-address restriction,
+  the existing Gmail credentials and independent Resend campaign settings.
+- See [the operator guide](docs/okwhip/ALIMAIL.md) for controls and limitations.
+
 ## 2026-11-30 — WhatsApp acquisition and focused research
 
 - Add keyword/parameter and channel-source/identity/follow-up screening inside the

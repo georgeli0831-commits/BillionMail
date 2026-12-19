@@ -23,17 +23,19 @@ const (
 )
 
 var (
-	ErrIdentity = errors.New("请使用开发域名的个人邮箱和本人姓名")
-	ErrMessage  = errors.New("请检查单个收件地址、正文、运营主体、邮寄地址和退订链接")
-	senderLocal = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
-	personName  = regexp.MustCompile(`^[\p{L}][\p{L}\p{M} .’'·-]*$`)
-	dnsDomain   = regexp.MustCompile(`(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+	ErrIdentity      = errors.New("请使用开发域名的个人邮箱和本人姓名")
+	ErrMessage       = errors.New("请检查单个收件地址、正文、运营主体、邮寄地址和退订链接")
+	referencePattern = regexp.MustCompile(`^ws-[0-9a-f]{32}$`)
+	senderLocal      = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
+	personName       = regexp.MustCompile(`^[\p{L}][\p{L}\p{M} .’'·-]*$`)
+	dnsDomain        = regexp.MustCompile(`(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 )
 
 // Message is an internal, single-recipient delivery envelope. The sender,
 // company and address come from the approved server-side settings. The U2
 // issuer must have created the URL for this exact recipient and task.
 type Message struct {
+	Reference              string `json:"-"`
 	Email, Name            string
 	Credential             string `json:"-"`
 	To, Subject, Body      string
@@ -108,15 +110,23 @@ func render(m Message) ([]byte, error) {
 		!validText(body, 1, 32000, true) || !validText(m.Company, 2, 200, false) || !validText(postal, 10, 600, true) {
 		return nil, ErrMessage
 	}
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return nil, ErrTransport
+	// Bind the wire Message-ID to the random delivery reference. No recipient
+	// data, credentials, or unsubscribe secret is used as an identifier.
+	id := m.Reference
+	if id == "" {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, ErrTransport
+		}
+		id = fmt.Sprintf("%x", b)
+	} else if !referencePattern.MatchString(id) {
+		return nil, ErrMessage
 	}
 	from := (&mail.Address{Name: m.Name, Address: m.Email}).String()
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, from, m.To)
 	fmt.Fprintf(&out, "Subject: %s\r\n", mime.BEncoding.Encode("utf-8", m.Subject))
-	fmt.Fprintf(&out, "Date: %s\r\nMessage-ID: <%x@%s>\r\n", time.Now().UTC().Format(time.RFC1123Z), id, Domain)
+	fmt.Fprintf(&out, "Date: %s\r\nMessage-ID: <%s@%s>\r\n", time.Now().UTC().Format(time.RFC1123Z), id, Domain)
 	fmt.Fprintf(&out, "List-Unsubscribe: <%s>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", m.UnsubscribeURL)
 	out.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	w := quotedprintable.NewWriter(&out)

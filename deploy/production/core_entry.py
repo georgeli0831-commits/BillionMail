@@ -3,11 +3,13 @@
 
 Okwhip modification, 2026-11-30.
 """
+import base64
 import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/opt/billionmail/production")
+if __name__ == "__main__":
+    sys.path.insert(0, "/opt/billionmail/production")
 from attest import guard, private  # noqa: E402
 
 FIXED = {
@@ -21,7 +23,37 @@ FIXED = {
     "BILLIONMAIL_OKWHIP_ADMIN_PASSWORD_FILE": "/run/secrets/okwhip-admin/initial-password",
 }
 
-try:
+
+def outreach_key(directory, ai_token, ai_master):
+    """Validate provisioned files on the host and again inside the core."""
+    raw = private(directory / "outreach-key", 44, b"[A-Za-z0-9+/]{43}=", mode=0o600)
+    token = private(directory / "outreach-broker-token", 64, b"[0-9a-f]{64}", mode=0o600)
+    key = base64.b64decode(raw, validate=True)
+    values = {key, bytes.fromhex(token.decode("ascii")), ai_master, bytes.fromhex(ai_token.decode("ascii"))}
+    if len(key) != 32 or base64.b64encode(key) != raw or bytes(32) in values or len(values) != 4:
+        raise ValueError("independent canonical AliMail secrets required")
+    return raw.decode("ascii")
+
+
+def configure_alimail(directory, ai_token, ai_master):
+    # Neither runtime.env nor an image may supply credentials or turn on delivery.
+    if any(name in os.environ for name in ("BILLIONMAIL_OKWHIP_OUTREACH_KEY",
+                                          "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE",
+                                          "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED")):
+        raise ValueError("unexpected outreach environment")
+    switches = (os.getenv("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "false"),
+                os.getenv("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"))
+    # Only the broker and its egress filters consume these reviewed addresses.
+    pins = [os.environ.pop(name, "") for name in ("ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4")]
+    if switches == ("false", "false") and not any(pins):
+        return
+    if switches != ("true", "true") or not all(pins) or len(os.getenv("OKWHIP_AB_TEST_RECIPIENTS", "").split(",")) != 5:
+        raise ValueError("incomplete AliMail opt-in")
+    os.environ["BILLIONMAIL_OKWHIP_OUTREACH_KEY"] = outreach_key(directory, ai_token, ai_master)
+    os.environ["BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE"] = str(directory / "outreach-broker-token")
+
+
+def main():
     for key, value in FIXED.items():
         if os.getenv(key) != value:
             raise ValueError("fixed production safety environment changed")
@@ -68,8 +100,9 @@ try:
     ready = guard("core")
     if os.getenv("BILLIONMAIL_AI_BROKER_URL") != "http://" + ready["broker_ipv4"] + ":8088":
         raise ValueError("guard broker mismatch")
-    private(Path("/run/secrets/ai-broker-token"), 64, b"[0-9a-f]{64}")
-    private(Path("/run/secrets/ai-master-key"), 32)
+    ai_token = private(Path("/run/secrets/ai-broker-token"), 64, b"[0-9a-f]{64}")
+    ai_master = private(Path("/run/secrets/ai-master-key"), 32)
+    configure_alimail(Path("/run/secrets"), ai_token, ai_master)
     # Origin certificate pair is mounted read-only; nothing may regenerate it.
     for name in ("cert.pem", "key.pem"):
         item = Path("/etc/ssl/mail") / name
@@ -87,6 +120,11 @@ try:
         target.chmod(0o700)
     os.chdir("/opt/billionmail/core")
     os.execv("/opt/billionmail/core/billionmail", ["/opt/billionmail/core/billionmail"])
-except Exception as error:
-    print("Production core startup refused: " + str(error), file=sys.stderr)
-    sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("Production core startup refused: " + str(error), file=sys.stderr)
+        sys.exit(1)

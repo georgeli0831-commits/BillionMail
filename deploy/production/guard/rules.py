@@ -6,7 +6,8 @@ network namespace (never the host firewall):
 - core:      the BillionMail core namespace. Inbound only HTTPS from the
              connector; outbound only Redis and the broker. No other egress.
 - broker:    the provider broker. Inbound only from core to 8088; outbound
-             only TCP 443 to public addresses and DNS to one fixed resolver.
+             TCP 443 to public addresses and DNS to one fixed resolver.
+             AliMail opt-in adds reviewed IPv4 and protocol-specific pairs only.
 - connector: cloudflared. Outbound only to core:443, TCP 7844 to the reviewed
              Cloudflare edge addresses and DNS to one fixed resolver.
 
@@ -69,6 +70,37 @@ def _public_networks(raw, version):
     return items
 
 
+def alimail_targets(env):
+    """Optional, operator-reviewed public IPv4 literals, pinned per service.
+
+    No resolution occurs while rendering the policy. The broker also checks
+    its live DNS answers against the same per-port lists when dialing.
+    """
+    switches = (env.get("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "false"),
+                env.get("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"))
+    fields = {465: "ALIMAIL_SMTP_IPV4", 993: "ALIMAIL_IMAP_IPV4"}
+    if switches == ("false", "false") and all(env.get(key, "") == "" for key in fields.values()):
+        return {}
+    if switches != ("true", "true"):
+        raise ValueError("incomplete AliMail network opt-in")
+    denied = [ipaddress.ip_network(p) for p in NON_PUBLIC4 + (
+        "168.63.129.16/32", "192.31.196.0/24", "192.52.193.0/24", "192.88.99.0/24", "192.175.48.0/24")]
+    result = {}
+    for port, key in fields.items():
+        raw = env.get(key)
+        if not isinstance(raw, str) or not raw or len(raw) > 255:
+            raise ValueError("reviewed AliMail IPv4 list required")
+        items = raw.split(",")
+        if len(items) > 16 or len(items) != len(set(items)):
+            raise ValueError("duplicate or excessive AliMail addresses")
+        for literal in items:
+            ip = ipaddress.IPv4Address(literal)
+            if str(ip) != literal or not ip.is_global or any(ip in prefix for prefix in denied):
+                raise ValueError("exact public AliMail IPv4 required")
+        result[port] = items
+    return result
+
+
 def configuration(env, role):
     if role not in ROLES:
         raise ValueError("unknown guard role")
@@ -87,6 +119,8 @@ def configuration(env, role):
         if resolver.version != 4 or resolver.is_loopback or resolver.is_unspecified or resolver.is_multicast or resolver.is_link_local:
             raise ValueError("one explicit IPv4 resolver required")
         result["RESOLVER_IPV4"] = str(resolver)
+    if role == "broker":
+        result["ALIMAIL"] = alimail_targets(env)
     if role == "connector":
         result["EDGE_IPV4"] = _public_networks(env.get("EDGE_IPV4", ""), 4)
         result["EDGE_IPV6"] = _public_networks(env.get("EDGE_IPV6", ""), 6)
@@ -99,9 +133,10 @@ def _set(values):
     return "{ " + ", ".join(values) + " }"
 
 
-def _common_head(role, names):
+def _common_head(role, mail):
     lines = ["table inet " + TABLE + " {"]
-    lines += [" counter " + name + " {}" for name in COUNTERS[role] + DROPS]
+    extra = ("alimail_out", "alimail_reply") if mail else ()
+    lines += [" counter " + name + " {}" for name in COUNTERS[role] + extra + DROPS]
     lines += [" chain input {", "  type filter hook input priority -10; policy drop;",
               '  iifname "lo" ip saddr 127.0.0.0/8 ip daddr 127.0.0.0/8 accept',
               '  iifname "lo" ip6 saddr ::1 ip6 daddr ::1 accept', "  ct state invalid drop"]
@@ -143,7 +178,8 @@ def rules(config, interfaces, replace=False):
     inner = interfaces["internal"]
     names = [inner] + ([interfaces["egress"]] if role != "core" else [])
     c4, c6 = config["CORE_IPV4"], config["CORE_IPV6"]
-    lines = (["delete table inet " + TABLE] if replace else []) + _common_head(role, names)
+    mail = config.get("ALIMAIL", {}) if role == "broker" else {}
+    lines = (["delete table inet " + TABLE] if replace else []) + _common_head(role, mail)
     original = "ct direction original"
     reply = "ct state established ct direction reply"
     if role == "core":
@@ -167,18 +203,24 @@ def rules(config, interfaces, replace=False):
     elif role == "broker":
         egress = interfaces["egress"]
         resolver = config["RESOLVER_IPV4"]
+        local = config["EGRESS_IPV4"]
+        mail_in = [f'  iifname "{egress}" ip saddr {_set(ips)} ip daddr {local} tcp sport {port} '
+                   f'{reply} counter name alimail_reply accept' for port, ips in mail.items()]
+        mail_out = [f'  oifname "{egress}" ip saddr {local} ip daddr {_set(ips)} tcp dport {port} '
+                    f'ct state {{ new, established }} {original} counter name alimail_out accept'
+                    for port, ips in mail.items()]
         lines += [
             f'  iifname "{inner}" ip saddr {c4} tcp dport {BROKER_PORT} ct state {{ new, established }} {original} counter name api_in accept',
             f'  iifname "{inner}" ip6 saddr {c6} tcp dport {BROKER_PORT} ct state {{ new, established }} {original} counter name api_in accept',
             f'  iifname "{egress}" tcp sport 443 {reply} counter name https_reply accept',
             f'  iifname "{egress}" ip saddr {resolver} meta l4proto {{ tcp, udp }} th sport 53 {reply} counter name dns_reply accept',
-        ] + _nd("in", names) + _tail_in() + _out_head() + [
+        ] + mail_in + _nd("in", names) + _tail_in() + _out_head() + [
             f'  oifname "{inner}" ip daddr {c4} tcp sport {BROKER_PORT} {reply} counter name api_reply accept',
             f'  oifname "{inner}" ip6 daddr {c6} tcp sport {BROKER_PORT} {reply} counter name api_reply accept',
             f'  oifname "{egress}" ip daddr {resolver} meta l4proto {{ tcp, udp }} th dport 53 ct state {{ new, established }} {original} counter name dns_out accept',
             f'  oifname "{egress}" ip daddr != {_set(NON_PUBLIC4)} tcp dport 443 ct state {{ new, established }} {original} counter name https_out accept',
             f'  oifname "{egress}" ip6 daddr != {_set(NON_PUBLIC6)} tcp dport 443 ct state {{ new, established }} {original} counter name https_out accept',
-        ] + _nd("out", names) + _tail_out()
+        ] + mail_out + _nd("out", names) + _tail_out()
     else:
         egress = interfaces["egress"]
         resolver = config["RESOLVER_IPV4"]

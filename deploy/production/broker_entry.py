@@ -19,7 +19,7 @@ from attest import guard  # noqa: E402
 
 def main():
     guard("broker")
-    import server  # the reviewed broker module, unchanged
+    import server
 
     token = server.secret(os.environ.get("BILLIONMAIL_AI_BROKER_TOKEN_FILE"))
     catalog = json.loads(Path(os.environ["BILLIONMAIL_AI_PROVIDER_CATALOG"]).read_text())
@@ -29,6 +29,12 @@ def main():
     with server.BrokerServer(("::", 8088), server.Handler) as api:
         api.daemon_threads = True
         api.token, api.catalog, api.core_ips = token, catalog, core_ips
+        if (os.environ.get("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED") == "true" and
+                os.environ.get("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED") == "true"):
+            # No Gmail or submission route in production. Only the core's
+            # signed AliMail authentication and read-only IMAP paths.
+            from outreach_smtp import configured
+            api.workspace = configured(server.secret, token, verification_only=True)
         api.serve_forever()
 
 

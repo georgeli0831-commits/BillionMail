@@ -55,7 +55,21 @@ func send(ctx context.Context, dial func(context.Context, string, string) (net.C
 	if err != nil {
 		return err
 	}
-	secret, err := openCredential(msg.Email, msg.Credential)
+	return withSMTP(ctx, dial, msg.Email, msg.Credential, roots, func(ctx context.Context, c *smtp.Client) error {
+		return submit(ctx, c, msg, data)
+	})
+}
+
+func withSMTP(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), email, credential string, roots *x509.CertPool, action func(context.Context, *smtp.Client) error) error {
+	ali := ProviderOf(credential) == ProviderAliyun
+	target, server := Endpoint, host
+	if ali {
+		if os.Getenv(AliEnabledEnv) != "true" {
+			return ErrDisabled
+		}
+		target, server = AliSMTPAddress, aliSMTPHost
+	}
+	secret, err := openCredential(email, credential)
 	if err != nil {
 		return err
 	}
@@ -65,7 +79,7 @@ func send(ctx context.Context, dial func(context.Context, string, string) (net.C
 	if ctx.Err() != nil {
 		return ErrTransport
 	}
-	conn, err := dial(ctx, "tcp", Endpoint)
+	conn, err := dial(ctx, "tcp", target)
 	if err != nil || conn == nil {
 		return ErrTransport
 	}
@@ -79,33 +93,56 @@ func send(ctx context.Context, dial func(context.Context, string, string) (net.C
 
 	// Never surface peer-supplied diagnostics. Even a negative SMTP reply
 	// can contain the original AUTH payload, recipient or unsubscribe URL.
-	client, err := smtp.NewClient(conn, host)
+	config := &tls.Config{ServerName: server, MinVersion: tls.VersionTLS12, RootCAs: roots}
+	var transport net.Conn = conn
+	if ali {
+		// Port 465 is encrypted before even the server greeting.
+		secure := tls.Client(conn, config)
+		if secure.HandshakeContext(ctx) != nil {
+			return ErrTransport
+		}
+		transport = secure
+	}
+	client, err := smtp.NewClient(transport, server)
 	if err != nil || client.Hello(Domain) != nil {
 		return ErrTransport
 	}
-	if ok, _ := client.Extension("STARTTLS"); !ok {
-		return ErrTransport
-	}
-	if client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots}) != nil {
-		return ErrTransport
+	if !ali {
+		if ok, _ := client.Extension("STARTTLS"); !ok || client.StartTLS(config) != nil {
+			return ErrTransport
+		}
 	}
 	state, ok := client.TLSConnectionState()
 	if !ok || !state.HandshakeComplete || len(state.VerifiedChains) == 0 {
 		return ErrTransport
 	}
-	// Check capabilities again after STARTTLS. Never trust pre-TLS AUTH.
+	// Only trust capabilities from the verified TLS session.
 	supported, methods := client.Extension("AUTH")
-	if !supported || !slices.Contains(strings.Fields(methods), "PLAIN") {
+	if !supported {
 		return ErrAuth
 	}
-	if client.Auth(smtp.PlainAuth("", msg.Email, string(secret), host)) != nil {
+	var auth smtp.Auth
+	available := strings.Fields(strings.ToUpper(methods))
+	switch {
+	case slices.Contains(available, "PLAIN"):
+		auth = smtp.PlainAuth("", email, string(secret), server)
+	case ali && slices.Contains(available, "LOGIN"):
+		auth = &aliLogin{email: email, password: secret}
+	default:
+		return ErrAuth
+	}
+	if client.Auth(auth) != nil {
 		return ErrAuth
 	}
 	clear(secret)
+	return action(ctx, client)
+}
+
+func submit(ctx context.Context, client *smtp.Client, msg Message, data []byte) error {
 	if ctx.Err() != nil || client.Mail(msg.Email) != nil {
 		return ErrTransport
 	}
-	if err = client.Rcpt(msg.To); err != nil {
+	if err := client.Rcpt(msg.To); err != nil {
 		if invalidDestination(err) {
 			return ErrHardBounce
 		}

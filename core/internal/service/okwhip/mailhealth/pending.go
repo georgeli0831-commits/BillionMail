@@ -67,7 +67,7 @@ func pendingReviews(ctx context.Context, tx gdb.TX, now time.Time) ([]Receipt, e
 	}
 	out := make([]Receipt, 0, len(list))
 	for _, r := range list {
-		out = append(out, Receipt{r["line"].String(), r["reference"].String(), r["mailbox"].String(), r["email"].String(), r["state"].String(), r["stamp"].Int64()})
+		out = append(out, Receipt{0, r["line"].String(), r["reference"].String(), r["mailbox"].String(), r["email"].String(), r["state"].String(), r["stamp"].Int64()})
 	}
 	return out, nil
 }

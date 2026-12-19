@@ -11,7 +11,11 @@ import json
 import os
 import re
 import stat
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "guard"))
+from rules import alimail_targets  # noqa: E402
 
 PROJECT = "okwhip-production"
 PROFILE = "production-v1"
@@ -54,7 +58,8 @@ OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CL
             "BILLIONMAIL_OKWHIP_ACCESS_TEAM_DOMAIN", "BILLIONMAIL_OKWHIP_ACCESS_AUD", "EDGE_IPV6",
             "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE", "BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING",
             "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "BILLIONMAIL_OKWHIP_MCP_IMPORT",
-            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", U2_ORIGIN}
+            "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", "OKWHIP_AB_TEST_RECIPIENTS", U2_ORIGIN,
+            "ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4"}
 # Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
 # a Unix socket in this host directory, created at boot by tmpfiles.
 MCP_SOCKET_DIR = "/run/okwhip-mcp"
@@ -69,6 +74,7 @@ REQUIRED = (set(FIXED) | GENERATED | {
             | {k + "_IPV" + v for k in HOSTS for v in "46"})
 # Feature switches the owner may turn on; anything else BILLIONMAIL_OKWHIP_* is refused.
 FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", U2_ISSUANCE, "BILLIONMAIL_OKWHIP_U3_ENABLED",
+            "BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED",
             "BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "BILLIONMAIL_OKWHIP_U5_ENABLED",
             "BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "BILLIONMAIL_OKWHIP_W1_ENABLED", "BILLIONMAIL_OKWHIP_W2_ENABLED"}
 
@@ -215,9 +221,27 @@ def load(path, check_owner_files=True):
         raise ValueError("exact internal broker endpoint required")
     _sso(values)
     _mcp(values)
+    enabled = bool(alimail_targets(values))
+    if enabled or "OKWHIP_AB_TEST_RECIPIENTS" in values:
+        # Preserve the existing private test lock. The mailer still enforces
+        # its own exact cohort before dispatch, including for legacy states.
+        cohort = values.get("OKWHIP_AB_TEST_RECIPIENTS", "").lower().split(",")
+        allowed_counts = (5,) if enabled else (5, 10)
+        if (len(cohort) not in allowed_counts or len(set(cohort)) != len(cohort)
+                or not all(re.fullmatch(r"[^@,\s]+@[^@,\s]+", item) for item in cohort)):
+            raise ValueError("existing private A/B test cohort required")
     if check_owner_files:
         files(path, state)
+        if enabled:
+            alimail_files(path)
     return values, subnets
+
+
+def alimail_files(path):
+    from core_entry import outreach_key
+    for name in ("outreach-key", "outreach-broker-token"):
+        owner_path(path / name)
+    outreach_key(path, owner_path(path / "ai-broker-token").read_bytes(), owner_path(path / "ai-master-key").read_bytes())
 
 
 def _sso(values):

@@ -10,6 +10,14 @@ type MailHealthMailboxReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_health_mailbox" method:"post" tags:"邮件营销" summary:"保存开发邮箱"`
 }
 
+type MailHealthCheckReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_health_check" method:"post" tags:"邮件营销" summary:"验证邮箱收发连接，不发信"`
+}
+
+type MailHealthSyncReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_health_sync" method:"post" tags:"邮件营销" summary:"按邮件头登记开发信回复"`
+}
+
 type MailHealthEventReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_health_event" method:"post" tags:"邮件营销" summary:"登记邮件反馈"`
 }

@@ -14,15 +14,17 @@ import (
 
 type Status struct {
 	Report
-	Recent    []Receipt `json:"recent"`
-	Pending   []Receipt `json:"pending"`
-	KeyReady  bool      `json:"key_ready"`
-	Mailboxes []Box     `json:"mailboxes"`
+	AliMailEnabled bool      `json:"alimail_enabled"`
+	Recent         []Receipt `json:"recent"`
+	Pending        []Receipt `json:"pending"`
+	KeyReady       bool      `json:"key_ready"`
+	Mailboxes      []Box     `json:"mailboxes"`
 }
 
 // The browser-only feedback form needs a way to locate a missing receipt.
 // Keep these fields out of Report and the separately authorized MCP tool.
 type Receipt struct {
+	RepliedAt int64  `json:"replied_at"`
 	Line      string `json:"line"`
 	Reference string `json:"reference"`
 	Mailbox   string `json:"mailbox"`
@@ -36,21 +38,26 @@ func Inspect(ctx context.Context, db gdb.DB, actor int64, _ struct{}) (out Statu
 		return out, ErrInvalid
 	}
 	out.KeyReady = outreachsmtp.KeyReady()
+	out.AliMailEnabled = mailboxEnabled()
 	err = db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		var e error
 		out.Mailboxes, e = boxes(ctx, tx)
 		if e != nil {
 			return e
 		}
-		list, e := tx.Ctx(ctx).GetAll(receipts + `SELECT line,reference,mailbox,email,'accepted' AS state,sent_at FROM sent
+		list, e := tx.Ctx(ctx).GetAll(receipts + `, recent AS (
+ SELECT line,reference,mailbox,email,'accepted' AS state,sent_at FROM sent
  UNION ALL SELECT 'outreach',reference,mailbox,email,state,scheduled_at FROM okwhip_outreach_deliveries
- WHERE state<>'accepted' ORDER BY sent_at DESC,reference DESC LIMIT 20`)
+ WHERE state<>'accepted' ORDER BY sent_at DESC,reference DESC LIMIT 20)
+ SELECT r.*,COALESCE(f.stamp,0) AS replied_at FROM recent r LEFT JOIN okwhip_mail_feedback f
+ ON f.line=r.line AND f.reference=r.reference AND f.mailbox=r.mailbox AND f.kind='reply'
+ ORDER BY r.sent_at DESC,r.reference DESC`)
 		if e != nil {
 			return e
 		}
 		out.Recent = make([]Receipt, 0, len(list))
 		for _, r := range list {
-			out.Recent = append(out.Recent, Receipt{r["line"].String(), r["reference"].String(), r["mailbox"].String(), r["email"].String(), r["state"].String(), r["sent_at"].Int64()})
+			out.Recent = append(out.Recent, Receipt{r["replied_at"].Int64(), r["line"].String(), r["reference"].String(), r["mailbox"].String(), r["email"].String(), r["state"].String(), r["sent_at"].Int64()})
 		}
 		out.Pending, e = pendingReviews(ctx, tx, time.Now())
 		if e != nil {
@@ -66,6 +73,7 @@ func Inspect(ctx context.Context, db gdb.DB, actor int64, _ struct{}) (out Statu
 }
 
 type Mailbox struct {
+	Provider string `json:"provider"`
 	Email    string `json:"email"`
 	Name     string `json:"name"`
 	Limits   []int  `json:"limits"`
@@ -77,10 +85,17 @@ func Save(ctx context.Context, db gdb.DB, actor int64, in Mailbox) (bool, error)
 	if actor <= 0 || db == nil || outreachsmtp.ValidateIdentity(in.Email, in.Name) != nil || outreachpolicy.ValidateLimits(in.Limits) != nil {
 		return false, ErrInvalid
 	}
+	// Older clients omit provider. They can only operate on Workspace credentials.
+	if in.Provider == "" {
+		in.Provider = outreachsmtp.ProviderGmail
+	}
+	if in.Provider != outreachsmtp.ProviderGmail && in.Provider != outreachsmtp.ProviderAliyun || in.Provider == outreachsmtp.ProviderAliyun && in.Active {
+		return false, ErrInvalid
+	}
 	var sealed string
 	if in.Password != "" {
 		var err error
-		sealed, err = outreachsmtp.Seal(in.Email, in.Password)
+		sealed, err = outreachsmtp.SealFor(in.Provider, in.Email, in.Password)
 		if err != nil {
 			return false, ErrInvalid
 		}
@@ -98,6 +113,9 @@ func Save(ctx context.Context, db gdb.DB, actor int64, in Mailbox) (bool, error)
 		found := false
 		for _, r := range list {
 			if r["email"].String() == in.Email {
+				if outreachsmtp.ProviderOf(r["credential"].String()) != in.Provider {
+					return ErrInvalid
+				}
 				found = true
 				if sealed == "" {
 					sealed = r["credential"].String()

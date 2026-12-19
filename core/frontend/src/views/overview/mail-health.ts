@@ -1,6 +1,9 @@
 // This endpoint accepts only the existing administrator session. Keep the
 // write-only app password out of the global axios request de-duplication map.
-export const lineNames = { resend: 'Resend · 订阅邮件', outreach: 'Workspace · 商务联系' }
+export const lineNames = { resend: 'Resend · 订阅邮件', outreach: '企业邮箱 · 商务联系' }
+export const providerNames = { aliyun: '阿里企业邮箱', gmail: 'Google Workspace' }
+export type Provider = keyof typeof providerNames
+export type MailboxAction = 'check' | 'sync'
 export type Line = keyof typeof lineNames
 export const feedbackKinds = {
 	reply: '已回复',
@@ -20,6 +23,7 @@ export const reviewKinds = {
 export type ReviewKind = keyof typeof reviewKinds
 
 export interface Mailbox {
+	provider: Provider
 	email: string
 	name: string
 	limits: number[]
@@ -44,11 +48,13 @@ export interface RecentReceipt {
 	recipient: string
 	state: string
 	sent_at: number
+	replied_at: number
 }
 export interface Health {
 	recent: RecentReceipt[]
 	pending: RecentReceipt[]
 	key_ready: boolean
+	alimail_enabled: boolean
 	feedback_ready: boolean
 	mailboxes: Mailbox[]
 	rows: HealthRow[]
@@ -70,7 +76,7 @@ export class ReviewRefused extends Error {
 }
 
 export async function requestHealth(
-	action: 'status' | keyof HealthWrites | 'outreach_preview' | 'outreach_dispatch',
+	action: 'status' | keyof HealthWrites | MailboxAction | 'outreach_preview' | 'outreach_dispatch',
 	payload: object,
 	token: string,
 	signal: AbortSignal
@@ -104,6 +110,7 @@ export async function requestHealth(
 
 export function newMailbox(existing?: Mailbox): HealthWrites['mailbox'] {
 	return {
+		provider: existing ? (existing.provider ?? 'gmail') : 'aliyun',
 		email: existing?.email || '',
 		name: existing?.name || '',
 		limits: existing ? [...existing.limits] : [5, 10, 15, 25, 40],
@@ -122,6 +129,9 @@ function validLimits(limits: number[]) {
 }
 
 export function mailboxError(input: HealthWrites['mailbox'], boxes: Mailbox[], editing: string) {
+	const provider = input.provider ?? 'gmail'
+	if (provider !== 'gmail' && provider !== 'aliyun') return '请选择邮箱服务商。'
+	if (provider === 'aliyun' && input.active) return '阿里企业邮箱暂不参与发信排期。'
 	const email = input.email.trim().toLowerCase()
 	const [local] = email.split('@')
 	if (
@@ -131,15 +141,21 @@ export function mailboxError(input: HealthWrites['mailbox'], boxes: Mailbox[], e
 	)
 		return '请使用本人名下的 @okwhiptrade.com 邮箱。'
 	if (editing && editing !== email) return '已登记的邮箱地址不能更换。'
+	if (editing) {
+		const saved = boxes.find(box => box.email === editing)
+		if (!saved || (saved.provider ?? 'gmail') !== provider) return '已登记的邮箱不能更换服务商。'
+	}
 	if (!editing && boxes.some(box => box.email === email)) return '邮箱已登记，请选择编辑。'
 	if (!editing && boxes.length >= 2) return '最多可登记两个发件邮箱。'
 	if (!/^[\p{L}][\p{L}\p{M} .’'·-]*$/u.test(input.name.trim()) || input.name.trim().length > 80)
 		return '请填写真实发件人姓名。'
-	if (
-		(!editing || input.password) &&
-		!/^(?:[a-zA-Z0-9]{16}|[a-zA-Z0-9]{4}(?: [a-zA-Z0-9]{4}){3})$/.test(input.password)
-	)
-		return '请输入 Google 生成的 16 位应用专用密码。'
+	if (!editing || input.password) {
+		if (provider === 'aliyun') {
+			if (!/^(?:[!-~]{16}|[!-~]{4}(?: [!-~]{4}){3})$/.test(input.password))
+				return '请输入阿里邮箱生成的 16 位客户端安全密码。'
+		} else if (!/^(?:[a-zA-Z0-9]{16}|[a-zA-Z0-9]{4}(?: [a-zA-Z0-9]{4}){3})$/.test(input.password))
+			return '请输入 Google 生成的 16 位应用专用密码。'
+	}
 	if (!input.admin_password?.trim()) return '请输入当前后台登录密码。'
 	if (!validLimits(input.limits)) return '每个阶段的每日上限须为 0 到 50 的整数。'
 	return ''
@@ -174,16 +190,24 @@ export function reviewActions(item: RecentReceipt): ReviewKind[] {
 }
 
 // Only the console can show these identifiers. Never store them outside this view.
-function readReceipt({ line, reference, mailbox, recipient, state, sent_at }: RecentReceipt) {
+function readReceipt({
+	line,
+	reference,
+	mailbox,
+	recipient,
+	state,
+	sent_at,
+	replied_at = 0,
+}: RecentReceipt) {
 	if (
 		!Object.hasOwn(lineNames, line) ||
 		![reference, mailbox, recipient, state].every(field => typeof field === 'string') ||
-		!Number.isSafeInteger(sent_at) ||
-		sent_at < 0 ||
-		sent_at > 8640000000000
+		![sent_at, replied_at].every(
+			time => Number.isSafeInteger(time) && time >= 0 && time <= 8640000000000
+		)
 	)
 		throw new Error()
-	return { line, reference, mailbox, recipient, state, sent_at }
+	return { line, reference, mailbox, recipient, state, sent_at, replied_at }
 }
 
 export function readHealth(data: Health): Health {
@@ -230,25 +254,64 @@ export function readHealth(data: Health): Health {
 			replies_7d,
 		}
 	})
-	const mailboxes = (data.mailboxes || []).map(({ email, name, limits, active }) => {
-		if (
-			!validLimits(limits) ||
-			typeof email !== 'string' ||
-			typeof name !== 'string' ||
-			typeof active !== 'boolean'
-		)
-			throw new Error()
-		return { email, name, limits, active }
-	})
+	const mailboxes = (data.mailboxes || []).map(
+		({ email, name, limits, active, provider = 'gmail' }) => {
+			if (
+				(provider !== 'gmail' && provider !== 'aliyun') ||
+				(provider === 'aliyun' && active) ||
+				!validLimits(limits) ||
+				typeof email !== 'string' ||
+				typeof name !== 'string' ||
+				typeof active !== 'boolean'
+			)
+				throw new Error()
+			return { email, name, limits, active, provider }
+		}
+	)
 	const recent = (data.recent || []).slice(0, 20).map(readReceipt)
 	const pending = (data.pending || []).map(readReceipt)
 	return {
 		key_ready: data.key_ready,
+		alimail_enabled: data.alimail_enabled === true,
 		feedback_ready: data.feedback_ready,
 		rows,
 		mailboxes,
 		recent,
 		pending,
+	}
+}
+
+export function mailboxResult(action: MailboxAction, data: unknown) {
+	if (!data || typeof data !== 'object') throw new Error()
+	if (action === 'check') {
+		if (
+			!('smtp_ok' in data) ||
+			!('imap_ok' in data) ||
+			typeof data.smtp_ok !== 'boolean' ||
+			typeof data.imap_ok !== 'boolean'
+		)
+			throw new Error()
+		return {
+			ok: data.smtp_ok && data.imap_ok,
+			message: `发信连接${data.smtp_ok ? '正常' : '未通过'}，收信连接${data.imap_ok ? '正常' : '未通过'}。未发送邮件。`,
+		}
+	}
+	if (
+		!('scanned' in data) ||
+		!('matched' in data) ||
+		typeof data.scanned !== 'number' ||
+		typeof data.matched !== 'number' ||
+		!Number.isInteger(data.scanned) ||
+		!Number.isInteger(data.matched) ||
+		data.scanned < 0 ||
+		data.scanned > 50 ||
+		data.matched < 0 ||
+		data.matched > data.scanned
+	)
+		throw new Error()
+	return {
+		ok: true,
+		message: `已检查 ${data.scanned} 封邮件，新增 ${data.matched} 条回复记录。可在“回执与反馈”查看。`,
 	}
 }
 

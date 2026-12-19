@@ -71,6 +71,8 @@ test('mail health uses authenticated same-origin POST without logging or followi
 	for (const action of [
 		'status',
 		'mailbox',
+		'check',
+		'sync',
 		'event',
 		'resume',
 		'outreach_preview',
@@ -129,6 +131,148 @@ test('mailbox credentials are write-only, activation is explicit and only two de
 	]) {
 		assert.ok(health.mailboxError({ ...input, email }, [], ''))
 	}
+})
+
+const ali = { ...sender, provider: 'aliyun' }
+const mailStatus = { ...status, mailboxes: [ali], alimail_enabled: true }
+
+test('new identities default to locked AliMail, while legacy mailboxes remain on Google', async () => {
+	assert.equal(health.newMailbox().provider, 'aliyun')
+	assert.equal(health.newMailbox(sender).provider, 'gmail')
+	assert.equal(health.readHealth(status).mailboxes[0].provider, 'gmail')
+	assert.equal(health.readHealth(status).alimail_enabled, false)
+	for (const unsupported of [
+		{ ...ali, provider: 'unknown' },
+		{ ...ali, active: true },
+	])
+		assert.throws(() => health.readHealth({ ...status, mailboxes: [unsupported] }))
+	const data = { ...ali, password: 'abcd #fGh X123 42.-', admin_password: 'synthetic' }
+	assert.equal(health.mailboxError(data, [], ''), '')
+	assert.equal(health.mailboxError({ ...data, password: '' }, [ali], ali.email), '')
+	for (const password of [
+		'',
+		'x'.repeat(15),
+		'x'.repeat(17),
+		'x'.repeat(15) + '\n',
+		'a '.repeat(8),
+	])
+		assert.ok(health.mailboxError({ ...data, password }, [], ''))
+	assert.ok(health.mailboxError({ ...data, provider: 'gmail' }, [], ''))
+	assert.ok(health.mailboxError(data, [sender], sender.email))
+	assert.ok(health.mailboxError({ ...data, active: true }, [], ''))
+})
+
+test('switching providers discards both passwords and schedule consent, saving AliMail cannot enable sending', async () => {
+	const calls = []
+	const page = await mount(async (action, payload) => {
+		if (action === 'status') return calls.length ? mailStatus : { ...status, mailboxes: [] }
+		calls.push([action, payload])
+	})
+	await page.refresh()
+	page.openBox()
+	page.selectProvider('gmail')
+	const form = page.boxForm.value
+	Object.assign(form, sender, { password: 'discard', admin_password: 'discard', active: true })
+	page.selectProvider('aliyun')
+	assert.equal(form.password, '')
+	assert.equal(form.admin_password, '')
+	assert.equal(form.active, false)
+	Object.assign(form, { password: 'abCd#fGhX12342.-', admin_password: 'synthetic', active: true })
+	await page.saveBox()
+	assert.equal(calls.length, 0)
+	form.active = false
+	const saving = page.saveBox()
+	assert.equal(form.password, '')
+	assert.equal(form.admin_password, '')
+	await saving
+	assert.equal(calls.length, 1)
+	assert.equal(calls[0][0], 'mailbox')
+	assert.equal(calls[0][1].provider, 'aliyun')
+	assert.equal(calls[0][1].active, false)
+	assert.equal(page.dialog.value, 'boxes')
+	page.openBox(page.status.value.mailboxes[0])
+	page.selectProvider('gmail')
+	assert.equal(page.boxForm.value.provider, 'aliyun')
+	assert.equal(page.boxForm.value.password, '')
+})
+
+test('AliMail actions only operate on an explicitly selected saved mailbox via secure enabled access', async () => {
+	for (const [props, secure] of [
+		[mailStatus, false],
+		[{ ...mailStatus, key_ready: false }, true],
+		[{ ...mailStatus, alimail_enabled: 'true' }, true],
+		[{ ...mailStatus, mailboxes: [sender] }, true],
+		[{ ...mailStatus, mailboxes: [] }, true],
+	]) {
+		const calls = []
+		const page = await mount(async action => {
+			calls.push(action)
+			return props
+		}, secure)
+		await page.refresh()
+		page.openBoxes()
+		await page.useMailbox('check', ali.email)
+		await page.useMailbox('sync', ali.email)
+		assert.deepEqual(calls, ['status'])
+	}
+})
+
+test('connection probe and reply sync send only mailbox address, preserve lock and refresh receipt timestamps', async () => {
+	const calls = []
+	const matched = { ...pendingWorkspace, state: 'accepted', replied_at: 0 }
+	const page = await mount(async (action, payload) => {
+		calls.push([action, JSON.parse(JSON.stringify(payload))])
+		if (action === 'status') return { ...mailStatus, recent: [matched] }
+		if (action === 'check') return { smtp_ok: false, imap_ok: true, error: 'discard' }
+		matched.replied_at = 123459
+		return { scanned: 50, matched: 1, body: 'discard' }
+	})
+	await page.refresh()
+	await page.useMailbox('check', ali.email)
+	page.openBoxes()
+	await page.useMailbox('sync', 'other@okwhiptrade.com')
+	await page.useMailbox('outreach_dispatch', ali.email)
+	await Promise.all([page.useMailbox('check', ali.email), page.useMailbox('check', ali.email)])
+	assert.equal(page.operation.value.result.ok, false)
+	assert.match(page.operation.value.result.message, /发信连接未通过，收信连接正常/)
+	assert.doesNotMatch(JSON.stringify(page.operation.value), /discard/)
+	await page.useMailbox('sync', ali.email)
+	assert.deepEqual(calls, [
+		['status', {}],
+		['check', { email: ali.email }],
+		['sync', { email: ali.email }],
+		['status', {}],
+	])
+	assert.match(page.operation.value.result.message, /50 封.*新增 1/)
+	assert.doesNotMatch(JSON.stringify(page.operation.value), /discard/)
+	assert.equal(page.status.value.recent[0].replied_at, matched.replied_at)
+	assert.equal(page.status.value.mailboxes[0].active, false)
+	page.close()
+	assert.equal(page.operation.value, null)
+})
+
+test('unknown connection, sync and receipt values never present successes or expose provider errors', async () => {
+	for (const result of [null, { smtp_ok: true }, { smtp_ok: 'true', imap_ok: true }])
+		assert.throws(() => health.mailboxResult('check', result))
+	for (const matched of [-1, 0.5, '1', 51, undefined])
+		assert.throws(() => health.mailboxResult('sync', { scanned: 50, matched }))
+	assert.throws(() => health.mailboxResult('sync', { scanned: 51, matched: 0 }))
+	assert.throws(() =>
+		health.readHealth({ ...status, recent: [{ ...pendingWorkspace, replied_at: -1 }] })
+	)
+	const page = await mount(async action => {
+		if (action === 'status') return mailStatus
+		if (action === 'sync') throw new health.NoAccess()
+		throw new Error('sensitive provider error')
+	})
+	await page.refresh()
+	page.openBoxes()
+	await page.useMailbox('check', ali.email)
+	assert.ok(page.formError.value)
+	assert.doesNotMatch(page.formError.value, /sensitive/)
+	await page.useMailbox('sync', ali.email)
+	assert.equal(page.hidden.value, true)
+	assert.equal(page.operation.value, null)
 })
 
 test('a denied status hides controls and a missing key or insecure context disables credential entry', async () => {

@@ -81,6 +81,50 @@ func TestCredentialBinding(t *testing.T) {
 	}
 }
 
+func TestProviderBoundClientPasswords(t *testing.T) {
+	m := sample(t)
+	if ProviderOf(m.Credential) != ProviderGmail || !strings.HasPrefix(m.Credential, "v1.") {
+		t.Fatal("Workspace envelope changed")
+	}
+	ali, err := SealFor(ProviderAliyun, m.Email, testPassword)
+	if err != nil || ProviderOf(ali) != ProviderAliyun || CheckCredential(m.Email, ali) != nil {
+		t.Fatal("AliMail credential round trip failed")
+	}
+	if CheckCredential("other@"+Domain, ali) != ErrCredential ||
+		CheckCredential(m.Email, strings.Replace(ali, aliCredentialVersion, credentialVersion, 1)) != ErrCredential ||
+		CheckCredential(m.Email, strings.Replace(m.Credential, credentialVersion, aliCredentialVersion, 1)) != ErrCredential {
+		t.Fatal("changed provider or sender accepted")
+	}
+	grouped := "abcd fghi jklm no!q"
+	special, err := SealFor(ProviderAliyun, m.Email, grouped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := openCredential(m.Email, special)
+	defer clear(plain)
+	if err != nil || string(plain) != strings.ReplaceAll(grouped, " ", "") {
+		t.Fatal("grouped AliMail password changed")
+	}
+	if _, err := SealFor(ProviderGmail, m.Email, grouped); err != ErrCredential {
+		t.Fatal("Workspace syntax changed")
+	}
+	for _, bad := range []string{"", "Aliyun", "smtp.example.org"} {
+		if _, err := SealFor(bad, m.Email, testPassword); err != ErrCredential {
+			t.Fatal("invalid provider accepted")
+		}
+	}
+	for _, bad := range []string{"", "short", testPassword + "a", testPassword[:15] + "\n", "abcd fghijklmnopq", testPassword[:15] + "\x00"} {
+		if _, err := SealFor(ProviderAliyun, m.Email, bad); err != ErrCredential {
+			t.Fatal("invalid AliMail password accepted")
+		}
+	}
+	for _, bad := range []string{"", "v1.", "aliyun.v1.", ali + "=", "invalid." + ali, ali[:len(ali)-1] + "!"} {
+		if ProviderOf(bad) != "" {
+			t.Fatal("unknown or malformed ciphertext labeled as a usable provider")
+		}
+	}
+}
+
 func TestEnvelopeAndHeaderRejection(t *testing.T) {
 	m := sample(t)
 	for _, sender := range []string{"a@okwhipwholesale.com", "a@sub." + Domain, "sales@" + Domain, "Alex <" + testAccount + ">", testAccount + "\nBcc: b@example.org", "user+alias@" + Domain} {

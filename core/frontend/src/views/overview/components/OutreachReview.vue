@@ -3,7 +3,7 @@
 	<n-modal
 		:show="visible"
 		preset="card"
-		title="Workspace 单封审核"
+		title="商务联系单封审核"
 		:style="{ width: 'min(600px, calc(100vw - 24px))', margin: '20px auto' }"
 		:closable="!busy"
 		:close-on-esc="!busy"
@@ -172,7 +172,7 @@ const ready = computed(
 		window.isSecureContext &&
 		window.location.protocol === 'https:' &&
 		props.status.key_ready &&
-		props.status.mailboxes.some(box => box.active)
+		props.status.mailboxes.some(box => (box.provider ?? 'gmail') === 'gmail' && box.active)
 )
 const complete = computed(() => {
 	const { candidate: c, subject, body } = draft.value
