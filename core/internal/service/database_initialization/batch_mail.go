@@ -55,6 +55,7 @@ func init() {
 			`CREATE TABLE IF NOT EXISTS email_templates (
                 id SERIAL PRIMARY KEY,
                 temp_name VARCHAR(255),
+                subject TEXT NOT NULL DEFAULT '',
                 chat_id VARCHAR(255),  -- ai chat id
                 add_type SMALLINT NOT NULL DEFAULT 0,  -- // 0 html  1 drag  2 AI
                 content TEXT NOT NULL DEFAULT '',
@@ -63,6 +64,8 @@ func init() {
                 update_time INTEGER NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()),
     			UNIQUE(temp_name)
             )`,
+
+			`ALTER TABLE email_templates ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT ''`,
 
 			`CREATE TABLE IF NOT EXISTS email_tasks (
                 id SERIAL PRIMARY KEY,

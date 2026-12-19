@@ -50,7 +50,11 @@ type ownerFixture struct {
 func ownerFixtureDB(t *testing.T) gdb.DB {
 	t.Helper()
 	ctx := context.Background()
-	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: "25439", User: "bm1_fixture", Pass: "synthetic-bm1-local-only", Name: "bm1_fixture"}
+	port := os.Getenv("BILLIONMAIL_TEST_POSTGRES_PORT")
+	if port == "" {
+		port = "25439"
+	}
+	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: port, User: "bm1_fixture", Pass: "synthetic-bm1-local-only", Name: "bm1_fixture"}
 	admin, err := gdb.New(node)
 	if err != nil {
 		t.Fatal(err)

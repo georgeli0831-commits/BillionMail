@@ -39,7 +39,7 @@ func (c *ControllerV1) legacyConfirm(ctx context.Context, r *ghttp.Request, raw 
 			displayError(ctx, r, err)
 			return
 		}
-		manual(r, http.StatusOK, "This link cannot be used. Enter your email address below.")
+		unsignedRequest(r, http.StatusOK, "This unsubscribe link cannot be used.")
 		return
 	}
 	exists, err := unsubscribe.New(g.DB()).HasTokenStorage(ctx)
@@ -55,7 +55,7 @@ func (c *ControllerV1) legacyConfirm(ctx context.Context, r *ghttp.Request, raw 
 }
 func (c *ControllerV1) legacySubmit(ctx context.Context, r *ghttp.Request, raw string) {
 	if r.PostForm.Get("confirm") != "yes" && r.PostForm.Get("List-Unsubscribe") != "One-Click" {
-		manual(r, http.StatusBadRequest, "Please confirm your unsubscribe request.")
+		unsignedRequest(r, http.StatusBadRequest, "Please confirm your unsubscribe request.")
 		return
 	}
 	ref, err := verifiedLegacy(ctx, raw)
@@ -64,7 +64,7 @@ func (c *ControllerV1) legacySubmit(ctx context.Context, r *ghttp.Request, raw s
 			displayError(ctx, r, err)
 			return
 		}
-		manual(r, http.StatusOK, "This link cannot be used. Enter your email address below.")
+		unsignedRequest(r, http.StatusOK, "This unsubscribe link cannot be used.")
 		return
 	}
 

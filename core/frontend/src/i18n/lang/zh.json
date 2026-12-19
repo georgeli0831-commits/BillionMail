@@ -415,6 +415,8 @@
 			},
 			"form": {
 				"name": "模板名称",
+				"subject": "默认邮件主题",
+				"subjectPlaceholder": "选用此模板时自动填入（可选）",
 				"type": "模板类型",
 				"content": "模板内容",
 				"html": "HTML",

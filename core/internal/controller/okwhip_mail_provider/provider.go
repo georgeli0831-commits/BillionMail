@@ -80,6 +80,10 @@ func (c *ControllerV1) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq
 		res.SetError(errors.New("发件域名最多 10 个"))
 		return res, nil
 	}
+	if len(req.SenderIdentities) > mailprovider.MaxSenderIdentities {
+		res.SetError(errors.New("HTTPS 发件身份最多 5 个"))
+		return res, nil
+	}
 	accountID, ok := liveAdmin(ctx)
 	if !ok || !jsonPost(r) {
 		res.SetError(errAdmin)
@@ -89,7 +93,11 @@ func (c *ControllerV1) SettingsSave(ctx context.Context, req *v1.SettingsSaveReq
 		res.SetError(err)
 		return res, nil
 	}
-	view, err := saveProviderSettings(mailprovider.SettingsInput{Enabled: req.Enabled, APIKey: req.APIKey, ClearAPIKey: req.ClearAPIKey, Domains: req.Domains})
+	view, err := saveProviderSettings(mailprovider.SettingsInput{
+		Enabled: req.Enabled, APIKey: req.APIKey, ClearAPIKey: req.ClearAPIKey,
+		Domains: req.Domains, SenderIdentities: req.SenderIdentities,
+		DefaultSenderEmail: req.DefaultSenderEmail, PostalAddress: req.PostalAddress,
+	})
 	if err != nil {
 		if errors.Is(err, mailprovider.ErrStorage) {
 			err = errors.New("HTTPS 邮件服务配置保存失败：私密存储不可用")

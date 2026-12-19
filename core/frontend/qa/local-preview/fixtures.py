@@ -14,11 +14,11 @@ IMAGE = '''<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240">
 <text x="240" y="220" text-anchor="middle" font-family="sans-serif" font-size="18">No real product or customer</text></svg>'''
 
 TEMPLATES = [
-    {'id': 101, 'temp_name': '合成预览 · HTML 图文邮件', 'add_type': 0,
+    {'id': 101, 'temp_name': '合成预览 · HTML 图文邮件', 'subject': '合成验收 · 模板主题一', 'add_type': 0,
      'html_content': HTML, 'drag_data': '', 'chat_id': ''},
     {'id': 102, 'temp_name': '合成预览 · 模块式邮件', 'add_type': 1,
      'html_content': HTML, 'drag_data': '', 'chat_id': ''},
-    {'id': 103, 'temp_name': '合成预览 · AI 邮件', 'add_type': 2,
+    {'id': 103, 'temp_name': '合成预览 · AI 邮件', 'subject': '合成验收 · 模板主题二', 'add_type': 2,
      'html_content': HTML, 'drag_data': '', 'chat_id': 'fixture-chat'},
 ]
 for template in TEMPLATES:

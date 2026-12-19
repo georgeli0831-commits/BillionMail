@@ -17,6 +17,7 @@ import (
 	"net/mail"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -41,7 +42,10 @@ func SchemaStatements() []string {
  idempotency_key VARCHAR(64) NOT NULL DEFAULT '', payload BYTEA, payload_hash CHAR(64) NOT NULL DEFAULT '',
  state VARCHAR(16) NOT NULL, provider_id VARCHAR(200) NOT NULL DEFAULT '', error_code VARCHAR(32) NOT NULL DEFAULT '',
  first_attempt_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
- CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`}
+ CHECK(state IN ('reserved','sending','accepted','rejected','unknown')))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_mail_test_batches (
+ batch_key CHAR(64) PRIMARY KEY, confirmation_hash CHAR(64) NOT NULL, created_at BIGINT NOT NULL)`,
+		campaignLimitSchema, campaignQuotaSchema}
 }
 
 // ValidDispatchKey reports whether key can identify one ledger row.
@@ -99,9 +103,16 @@ func idempotencyFor(key string, attempt int) string {
 
 // begin decides, under a row lock, whether this dispatch may call the provider
 // and with which exact bytes. It commits the decision before any network I/O.
-func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte) (plan, error) {
+func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, currentReq request, payload []byte, beforeDispatch func(context.Context, gdb.TX) error, noRetryAfterRejection bool) (plan, error) {
 	var p plan
+	var policyErr error
 	err := db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if beforeDispatch != nil {
+			policyErr = beforeDispatch(ctx, tx)
+			if policyErr != nil {
+				return policyErr
+			}
+		}
 		current := ledgerNow().Unix()
 		if _, err := tx.Exec(`INSERT INTO okwhip_mail_https_dispatch(dispatch_key,message_id,state,created_at,updated_at) VALUES (?,?,'reserved',?,?) ON CONFLICT (dispatch_key) DO NOTHING`, key, messageID, current, current); err != nil {
 			return err
@@ -114,7 +125,17 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 			// The message was built with another Message-ID than the reserved one.
 			return ErrMessage
 		}
-		switch state := row["state"].String(); state {
+		if strings.HasPrefix(key, "manual-test:") && len(row["payload"].Bytes()) > 0 {
+			sum := sha256.Sum256(payload)
+			if row["payload_hash"].String() != hex.EncodeToString(sum[:]) {
+				return ErrIdentityDrift
+			}
+		}
+		state := row["state"].String()
+		if state == "rejected" && noRetryAfterRejection {
+			return ErrRejected
+		}
+		switch state {
 		case "accepted":
 			// Acceptance only confirms the frozen sender and recipients.
 			if !sameIdentity(cfg, row["payload"].Bytes(), currentReq) {
@@ -135,9 +156,28 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 			if !sameIdentity(cfg, p.payload, currentReq) {
 				return ErrIdentityDrift
 			}
-			return nil
+			// A second call might already be in flight. From now on, a later
+			// refusal must never prove that this entire attempt was unsent.
+			_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET error_code='replay_started' WHERE dispatch_key=? AND state='sending'`, key)
+			return err
 		default: // reserved, or rejected (definitely not sent): a fresh attempt
 			attempt := row["attempt"].Int() + 1
+			if state == "rejected" && knownLimit(row["error_code"].String()) {
+				payload = row["payload"].Bytes()
+				if !sameIdentity(cfg, payload, currentReq) {
+					return ErrIdentityDrift
+				}
+				if current-row["first_attempt_at"].Int64() < int64(replayWindow.Seconds()) {
+					p.payload, p.key, p.attempt = payload, row["idempotency_key"].String(), row["attempt"].Int()
+					if p.key == "" {
+						return ErrStorage
+					}
+					_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET state='sending',error_code='',updated_at=? WHERE dispatch_key=?`, current, key)
+					return err
+				}
+				// This attempt was definitively refused. A newer key is safe
+				// past the provider's window, using the same frozen bytes.
+			}
 			sum := sha256.Sum256(payload)
 			p.payload, p.key, p.attempt = payload, idempotencyFor(key, attempt), attempt
 			_, err = tx.Exec(`UPDATE okwhip_mail_https_dispatch SET state='sending',attempt=?,idempotency_key=?,payload=?,payload_hash=?,provider_id='',error_code='',first_attempt_at=?,updated_at=? WHERE dispatch_key=?`,
@@ -145,7 +185,10 @@ func begin(ctx context.Context, db gdb.DB, cfg config, key, messageID string, cu
 			return err
 		}
 	})
-	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) || errors.Is(err, ErrIdentityDrift) {
+	if policyErr != nil {
+		return plan{}, policyErr
+	}
+	if errors.Is(err, ErrNeedsReview) || errors.Is(err, ErrMessage) || errors.Is(err, ErrIdentityDrift) || errors.Is(err, ErrRejected) {
 		return plan{}, err
 	}
 	if err != nil {
@@ -168,6 +211,9 @@ func finish(db gdb.DB, key string, attempt int, idempotencyKey, outcome, provide
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	allowed := "state='sending'"
+	if outcome == "rejected" {
+		allowed += " AND error_code<>'replay_started'"
+	}
 	if outcome == "accepted" {
 		// Explicit acceptance of this exact attempt/key outranks an earlier
 		// rejection or unknown from a concurrent call; accepted stays terminal.

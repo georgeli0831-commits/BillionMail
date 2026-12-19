@@ -27,6 +27,16 @@ try:
             raise ValueError("fixed production safety environment changed")
     if os.getenv("ADMIN_PASSWORD") is not None:
         raise ValueError("administrator password must come from the owner file, not the environment")
+    u2 = os.getenv("BILLIONMAIL_OKWHIP_U2_ENABLED", "false")
+    u2_origin = os.getenv("BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN", "")
+    if u2 not in ("true", "false"):
+        raise ValueError("U2 issuance must be explicitly true or false")
+    console_host = os.getenv("CONSOLE_HOST")
+    if u2_origin and (not console_host or u2_origin != "https://" + console_host or
+                      u2_origin != os.getenv("BILLIONMAIL_OKWHIP_PUBLIC_URL")):
+        raise ValueError("U2 public origin must be the exact validated HTTPS console origin")
+    if u2 == "true" and (not u2_origin or os.getenv("BILLIONMAIL_OKWHIP_U1_ENABLED") != "true"):
+        raise ValueError("U2 issuance requires the public HTTPS origin and U1 enabled")
     # MCP exists in production only as the remote read-only SSH socket mode.
     mcp, mode = os.getenv("BILLIONMAIL_OKWHIP_MCP_ENABLED", "false"), os.getenv("BILLIONMAIL_OKWHIP_MCP_MODE")
     drafts = os.getenv("BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING", "false")

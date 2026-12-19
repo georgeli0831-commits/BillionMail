@@ -17,11 +17,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -32,6 +35,8 @@ const (
 var (
 	ErrDisabled = errors.New("HTTPS 邮件服务尚未配置或未启用")
 	ErrStorage  = errors.New("HTTPS 邮件服务配置存储不可用")
+
+	errPostalAddress = errors.New("企业邮寄地址须为 10 至 600 个字符，可换行填写")
 )
 
 var settingsPath = func() string { return filepath.Join(askai.SUPPLIER_CONFIG_PATH, ".okwhip-mail-provider.json") }
@@ -46,11 +51,14 @@ var (
 const maxDomains = 10
 
 type saved struct {
-	Enabled   bool     `json:"enabled"`
-	Provider  string   `json:"provider"`
-	APIKey    string   `json:"encrypted_api_key"`
-	Domains   []string `json:"domains"`
-	UpdatedAt int64    `json:"updated_at"`
+	Enabled            bool             `json:"enabled"`
+	Provider           string           `json:"provider"`
+	APIKey             string           `json:"encrypted_api_key"`
+	Domains            []string         `json:"domains"`
+	SenderIdentities   []SenderIdentity `json:"sender_identities,omitempty"`
+	DefaultSenderEmail string           `json:"default_sender_email,omitempty"`
+	PostalAddress      string           `json:"postal_address,omitempty"`
+	UpdatedAt          int64            `json:"updated_at"`
 }
 
 // SettingsInput is what the owner submits. An empty key keeps the stored key.
@@ -59,15 +67,23 @@ type SettingsInput struct {
 	APIKey      string
 	ClearAPIKey bool
 	Domains     []string
+	// A nil list keeps existing identities whose domains are still allowed.
+	SenderIdentities []SenderIdentity
+	// Nil preserves the saved preference, and an empty string clears it.
+	DefaultSenderEmail *string
+	PostalAddress      *string
 }
 
 // SettingsView never contains the API key.
 type SettingsView struct {
-	Enabled  bool     `json:"enabled"`
-	Provider string   `json:"provider"`
-	Endpoint string   `json:"endpoint"`
-	HasKey   bool     `json:"has_api_key"`
-	Domains  []string `json:"domains"`
+	Enabled            bool             `json:"enabled"`
+	Provider           string           `json:"provider"`
+	Endpoint           string           `json:"endpoint"`
+	HasKey             bool             `json:"has_api_key"`
+	Domains            []string         `json:"domains"`
+	SenderIdentities   []SenderIdentity `json:"sender_identities"`
+	DefaultSenderEmail string           `json:"default_sender_email"`
+	PostalAddress      string           `json:"postal_address"`
 	// Ready: the saved configuration is complete and switched on.
 	Ready bool `json:"ready"`
 	// BrokerReady and DeliveryEnabled are deployment facts the UI only shows.
@@ -163,6 +179,24 @@ func normalizeDomains(input []string) ([]string, error) {
 	return out, nil
 }
 
+func normalizePostalAddress(input string) (string, error) {
+	if len(input) > 2400 || !utf8.ValidString(input) || strings.ContainsFunc(input, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\r' && r != '\n'
+	}) {
+		return "", errPostalAddress
+	}
+	lines := strings.FieldsFunc(input, func(r rune) bool { return r == '\r' || r == '\n' })
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	lines = slices.DeleteFunc(lines, func(line string) bool { return line == "" })
+	address := strings.Join(lines, ", ")
+	if size := utf8.RuneCountInString(address); size != 0 && (size < 10 || size > 600) {
+		return "", errPostalAddress
+	}
+	return address, nil
+}
+
 // SaveSettings validates and stores the owner's configuration.
 func SaveSettings(input SettingsInput) (SettingsView, error) {
 	value, err := saveSettings(input)
@@ -182,6 +216,32 @@ func saveSettings(input SettingsInput) (saved, error) {
 	domains, err := normalizeDomains(input.Domains)
 	if err != nil {
 		return saved{}, err
+	}
+	if input.SenderIdentities != nil {
+		value.SenderIdentities, err = normalizeSenderIdentities(input.SenderIdentities, domains)
+		if err != nil {
+			return saved{}, err
+		}
+	} else {
+		value.SenderIdentities = slices.DeleteFunc(value.SenderIdentities, func(sender SenderIdentity) bool {
+			return !slices.Contains(domains, domainOf(sender.Email))
+		})
+	}
+	if input.DefaultSenderEmail != nil {
+		requested := strings.TrimSpace(*input.DefaultSenderEmail)
+		value.DefaultSenderEmail = confirmedSenderEmail(value.SenderIdentities, requested, domains)
+		if requested != "" && value.DefaultSenderEmail == "" {
+			return saved{}, ErrSenderIdentity
+		}
+	} else {
+		// Domain and identity changes also invalidate a previously saved default.
+		value.DefaultSenderEmail = confirmedSenderEmail(value.SenderIdentities, value.DefaultSenderEmail, domains)
+	}
+	if input.PostalAddress != nil {
+		value.PostalAddress, err = normalizePostalAddress(*input.PostalAddress)
+		if err != nil {
+			return saved{}, err
+		}
 	}
 	key := strings.TrimSpace(input.APIKey)
 	if key != "" && !keyPattern.MatchString(key) {
@@ -221,8 +281,13 @@ func viewOf(value saved) SettingsView {
 	if domains == nil {
 		domains = []string{}
 	}
-	_, cfgErr := loadConfig()
+	senders := value.SenderIdentities
+	if senders == nil {
+		senders = []SenderIdentity{}
+	}
+	_, cfgErr := configFromSaved(value)
 	return SettingsView{Enabled: value.Enabled, Provider: Provider, Endpoint: Endpoint, HasKey: value.APIKey != "", Domains: domains,
+		SenderIdentities: senders, DefaultSenderEmail: confirmedSenderEmail(senders, value.DefaultSenderEmail, domains), PostalAddress: value.PostalAddress,
 		Ready: cfgErr == nil, BrokerReady: brokerhttp.Enabled(), DeliveryEnabled: outboundpolicy.Enabled(), HTTPSPermitted: outboundpolicy.HTTPSPermitted(), UpdatedAt: value.UpdatedAt}
 }
 
@@ -257,7 +322,14 @@ func loadConfig() (config, error) {
 	settingsMu.Lock()
 	value, err := readSaved()
 	settingsMu.Unlock()
-	if err != nil || !value.Enabled || value.APIKey == "" || len(value.Domains) == 0 {
+	if err != nil {
+		return config{}, ErrDisabled
+	}
+	return configFromSaved(value)
+}
+
+func configFromSaved(value saved) (config, error) {
+	if !value.Enabled || value.APIKey == "" || len(value.Domains) == 0 {
 		return config{}, ErrDisabled
 	}
 	key, err := askai.DecryptLocalSecret(value.APIKey)

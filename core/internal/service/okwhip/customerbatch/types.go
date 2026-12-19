@@ -58,12 +58,14 @@ type Batch struct {
 	UpdatedAt int64 `json:"updated_at"`
 }
 type ListInput struct {
-	Date     string `json:"date"`
-	Family   string `json:"family"`
-	Provider string `json:"provider"`
-	Status   string `json:"status"`
-	Limit    int    `json:"limit"`
-	Offset   int    `json:"offset"`
+	Date       string `json:"date"`
+	Family     string `json:"family"`
+	Provider   string `json:"provider"`
+	Status     string `json:"status"`
+	OriginKind string `json:"origin_kind,omitempty"`
+	OriginID   string `json:"origin_id,omitempty"`
+	Limit      int    `json:"limit"`
+	Offset     int    `json:"offset"`
 }
 type Page struct {
 	List  []Batch `json:"list"`

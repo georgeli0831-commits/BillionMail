@@ -13,8 +13,13 @@ import (
 const PublicOriginEnv = "BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN"
 const PublicPath = "/api/okwhip/unsubscribe"
 
-// Enabled controls issuance only. Acceptance deliberately ignores all flags.
+// Enabled controls issuance only. Issued links remain usable after it is disabled.
 func Enabled() bool { return os.Getenv("BILLIONMAIL_OKWHIP_U2_ENABLED") == "true" }
+
+// AllowManualAcceptance retains the original exact-email form in the local
+// profile. A deployed profile requires a recipient-bound link even when
+// issuance is disabled.
+func AllowManualAcceptance() bool { return os.Getenv("BILLIONMAIL_OKWHIP_DEPLOY_PROFILE") == "" }
 
 func ValidateConfig() error {
 	if !Enabled() {

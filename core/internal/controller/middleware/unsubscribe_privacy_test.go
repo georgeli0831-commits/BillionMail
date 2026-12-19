@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"billionmail-core/internal/service/okwhip/abtracking"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 )
@@ -34,13 +35,18 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 	server.BindHookHandler("/*", ghttp.HookAfterServe, RedactUnsubscribeRequest)
 	var received string
 	server.BindHandler("/api/okwhip/unsubscribe", func(r *ghttp.Request) { received = r.URL.Query().Get("token"); r.Response.Write("confirmed") })
+	var trackingReceived string
+	server.BindHandler(abtracking.PublicPath, func(r *ghttp.Request) {
+		trackingReceived = r.URL.Query().Get("token")
+		r.Response.Write("accepted")
+	})
 	server.BindHandler("/normal", func(r *ghttp.Request) { r.Response.Write("normal") })
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer server.Shutdown()
 	origin := fmt.Sprintf("http://127.0.0.1:%d", server.GetListenedPort())
-	for _, path := range []string{"/api/okwhip/unsubscribe?token=opaque-private-token&email=private%40example.invalid", "/unsubscribe.html?jwt=legacy-private-token&email=private%40example.invalid", "/normal?keep=visible"} {
+	for _, path := range []string{"/api/okwhip/unsubscribe?token=opaque-private-token&email=private%40example.invalid", "/unsubscribe.html?jwt=legacy-private-token&email=private%40example.invalid", abtracking.PublicPath + "?token=private-ab-token", "/normal?keep=visible"} {
 		req, err := http.NewRequest("GET", origin+path, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -60,6 +66,9 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 	if received != "opaque-private-token" {
 		t.Fatal("privacy hook altered token before consumption", received)
 	}
+	if trackingReceived != "private-ab-token" {
+		t.Fatal("privacy hook altered the tracking token before consumption")
+	}
 	var contents string
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -76,10 +85,20 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 		time.Sleep(time.Millisecond * 10)
 	}
 	var unsubLines []string
+	var trackingLine string
 	for _, line := range strings.Split(contents, "\n") {
 		if strings.Contains(line, "/api/okwhip/unsubscribe") || strings.Contains(line, "/unsubscribe.html") {
 			unsubLines = append(unsubLines, line)
 		}
+		if strings.Contains(line, abtracking.PublicPath) {
+			trackingLine = line
+		}
+	}
+	if !strings.Contains(trackingLine, "public-ab-tracking") ||
+		strings.Contains(trackingLine, "private-ab-token") ||
+		strings.Contains(trackingLine, "private-referer-token") ||
+		strings.Contains(trackingLine, "private-user-agent") {
+		t.Fatal("tracking request was not safely logged", trackingLine)
 	}
 	if len(unsubLines) != 2 {
 		t.Fatal("missing real unsubscribe access log lines", contents)

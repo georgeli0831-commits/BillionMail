@@ -1,12 +1,13 @@
 export interface Template {
 	id: number
 	temp_name: string
+	subject?: string
 	add_type: number
 	html_content: string
 	drag_data: string
 	create_time: number
 	update_time: number
-	chat_id?:string
+	chat_id?: string
 }
 
 export interface TemplateParams {

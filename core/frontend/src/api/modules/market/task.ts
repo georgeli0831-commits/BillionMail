@@ -18,7 +18,11 @@ export function getTaskOverview(params: { task_id: number; start_time: number; e
 	return instance.get('/batch_mail/task/stat_chart', { params })
 }
 
-export function getTaskSendCount(params: { task_id: number; start_time: number; end_time: number }) {
+export function getTaskSendCount(params: {
+	task_id: number
+	start_time: number
+	end_time: number
+}) {
 	return instance.get('/batch_mail/task/send_count', { params })
 }
 
@@ -115,6 +119,9 @@ export function sendTestEmail(params: {
 	subject: string
 	recipient: string
 	template_id: number
+	template_sha256?: string
+	request_id?: string
+	require_identity?: boolean
 }) {
 	return instance.post('/batch_mail/task/send_test', params, {
 		fetchOptions: {
@@ -122,6 +129,38 @@ export function sendTestEmail(params: {
 			successMessage: true,
 		},
 	})
+}
+
+export interface TestBatchRequest {
+	addresser: string
+	subject: string
+	recipients: string[]
+	template_id: number
+	template_sha256: string
+	request_id: string
+	confirmed: true
+}
+
+export interface TestBatchRow {
+	recipient: string
+	status: 'accepted' | 'blocked' | 'failed' | 'unknown' | 'not_attempted'
+	provider_id?: string
+	message?: string
+}
+
+interface TestBatchReceipt {
+	request_id: string
+	results: TestBatchRow[]
+}
+
+export function sendTestBatch(params: TestBatchRequest) {
+	return instance.post<TestBatchReceipt, TestBatchReceipt>(
+		'/batch_mail/task/send_test_batch',
+		params,
+		{
+			headers: { 'X-Okwhip-Login': '1' },
+		}
+	)
 }
 
 export function getMailProvider(params: { task_id: number; status: number }) {

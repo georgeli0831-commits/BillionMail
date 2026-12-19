@@ -26,7 +26,7 @@
     <input type="hidden" name="jwt" value="{{.JWT}}">
     <button type="submit" name="confirm" value="yes">{{if .Button}}{{.Button}}{{else}}Stop all marketing emails{{end}}</button>
   </form>
-  {{else}}
+  {{else if .Manual}}
   <form method="post" action="/api/okwhip/unsubscribe">
     <label for="email">Email address</label>
     <input id="email" type="email" name="email" maxlength="320" required autocomplete="email">

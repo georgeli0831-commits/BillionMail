@@ -2,7 +2,9 @@
 import { defineConfig } from '@rsbuild/core'
 import original from '../../rsbuild.config'
 
-const origin = 'http://127.0.0.1:4360'
+const port = Number(process.env.U3_PREVIEW_PORT || 4360)
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid preview port')
+const origin = `http://127.0.0.1:${port}`
 
 export default defineConfig({
 	...original,
@@ -20,6 +22,6 @@ export default defineConfig({
 			}),
 		},
 	},
-	server: { host: '127.0.0.1', port: 4360, https: false, proxy: {} },
+	server: { host: '127.0.0.1', port, https: false, proxy: {} },
 	output: { ...original.output, distPath: { root: 'dist-local-preview' } },
 })

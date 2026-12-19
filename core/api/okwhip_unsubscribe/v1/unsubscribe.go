@@ -6,6 +6,6 @@ type ConfirmReq struct {
 	g.Meta `path:"/okwhip/unsubscribe" method:"get" tags:"Unsubscribe" summary:"Confirm an unsubscribe request without mutation"`
 }
 type SubmitReq struct {
-	g.Meta `path:"/okwhip/unsubscribe" method:"post" tags:"Unsubscribe" summary:"Public one-click or manual unsubscribe"`
+	g.Meta `path:"/okwhip/unsubscribe" method:"post" tags:"Unsubscribe" summary:"Public one-click or browser-confirmed unsubscribe"`
 }
 type PublicRes struct{}

@@ -25,6 +25,9 @@ type capture struct {
 	keys   []string
 	bodies []string
 	status int
+	reply  string
+	retry  string
+	daily  string
 }
 
 func ledgerFixture(t *testing.T) (gdb.DB, *capture) {
@@ -35,7 +38,11 @@ func ledgerFixture(t *testing.T) (gdb.DB, *capture) {
 	configure(t)
 	t.Setenv(outboundpolicy.EnvDeliveryEnabled, "true")
 	ctx := context.Background()
-	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: "25439", User: "bm1_fixture", Pass: "synthetic-bm1-local-only", Name: "bm1_fixture"}
+	port := os.Getenv("BILLIONMAIL_TEST_POSTGRES_PORT")
+	if port == "" {
+		port = "25439"
+	}
+	node := gdb.ConfigNode{Type: "pgsql", Host: "127.0.0.1", Port: port, User: "bm1_fixture", Pass: "synthetic-bm1-local-only", Name: "bm1_fixture"}
 	admin, err := gdb.New(node)
 	if err != nil {
 		t.Fatal(err)
@@ -66,11 +73,19 @@ func ledgerFixture(t *testing.T) (gdb.DB, *capture) {
 		raw, _ := io.ReadAll(r.Body)
 		c.mu.Lock()
 		c.keys, c.bodies = append(c.keys, r.Header.Get("Idempotency-Key")), append(c.bodies, string(raw))
-		status := c.status
+		status, reply, retry, daily := c.status, c.reply, c.retry, c.daily
 		c.mu.Unlock()
+		if retry != "" {
+			w.Header().Set("Retry-After", retry)
+		}
+		if daily != "" {
+			w.Header().Set("X-Resend-Daily-Quota", daily)
+		}
 		w.WriteHeader(status)
 		if status == 200 {
 			_, _ = w.Write([]byte(`{"id":"synthetic-email-id"}`))
+		} else {
+			_, _ = w.Write([]byte(reply))
 		}
 	}))
 	t.Cleanup(server.Close)

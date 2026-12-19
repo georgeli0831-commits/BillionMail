@@ -28,6 +28,8 @@ const (
 	maxHeaders    = 20
 )
 
+const TestBatchDispatchPrefix = "manual-test:batch_"
+
 var (
 	ErrMessage   = errors.New("邮件内容不符合 HTTPS 邮件服务的发送规则")
 	ErrSender    = errors.New("发件人域名不在已允许的发件域名中")
@@ -64,6 +66,12 @@ type Mail struct {
 	// the ledger: MessageID must be the one ReserveMessageID returned.
 	DispatchKey string
 	MessageID   string
+	// BeforeDispatch validates a durable managed recipient in the same
+	// database transaction that commits the decision to start the attempt.
+	BeforeDispatch func(context.Context, gdb.TX) error
+	// NoRetryAfterRejection keeps a definitive refusal terminal for an
+	// approved one-attempt campaign. It retains same-key uncertainty recovery.
+	NoRetryAfterRejection bool
 }
 
 type Result struct {
@@ -156,7 +164,8 @@ func build(cfg config, m Mail) (request, error) {
 // recovered dispatch replays the identical request instead of a new one.
 //
 // Error classes: outbound-policy disabled (nothing attempted, keep pending),
-// ErrRejected (provider answered 4xx, not sent), ErrUncertain (may be sent),
+// LimitError (provider rate or quota, keep pending), ErrRejected (provider
+// answered a definitive 4xx, not sent), ErrUncertain (may be sent),
 // ErrNeedsReview (unresolved and older than the provider's dedupe window).
 func Deliver(ctx context.Context, m Mail) (Result, error) {
 	if err := outboundpolicy.RequireHTTPS(); err != nil {
@@ -167,7 +176,15 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 		return Result{}, notStarted(err)
 	}
 	durable := m.DispatchKey != ""
+	campaign := durable && strings.HasPrefix(m.DispatchKey, "campaign:")
+	testBatch := durable && strings.HasPrefix(m.DispatchKey, TestBatchDispatchPrefix)
 	if durable && (!ValidDispatchKey(m.DispatchKey) || m.MessageID == "") {
+		return Result{}, ErrMessage
+	}
+	if (m.BeforeDispatch != nil && !campaign && !testBatch) || (testBatch && m.BeforeDispatch == nil) {
+		return Result{}, ErrMessage
+	}
+	if m.NoRetryAfterRejection && (!campaign || m.BeforeDispatch == nil) {
 		return Result{}, ErrMessage
 	}
 	if !durable && !idemKey.MatchString(m.IdempotencyKey) {
@@ -176,6 +193,9 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 	req, err := build(cfg, m)
 	if err != nil {
 		return Result{}, err
+	}
+	if err := requireABTestEnvelope(campaign, m.BeforeDispatch != nil, req.To); err != nil {
+		return Result{}, notStarted(err)
 	}
 	raw, err := json.Marshal(req)
 	if err != nil || len(raw) > MaxBody {
@@ -186,18 +206,35 @@ func Deliver(ctx context.Context, m Mail) (Result, error) {
 		return Result{}, notStarted(err)
 	}
 	key, attempt := m.IdempotencyKey, 0
+	var deliveryPlan plan
 	if durable {
-		p, err := begin(ctx, ledgerDB(), cfg, m.DispatchKey, m.MessageID, req, raw)
+		db := ledgerDB()
+		if campaign {
+			if err := CampaignProviderCooldown(ctx, db); err != nil {
+				return Result{}, err
+			}
+		}
+		deliveryPlan, err = begin(ctx, db, cfg, m.DispatchKey, m.MessageID, req, raw, m.BeforeDispatch, m.NoRetryAfterRejection)
 		if err != nil {
 			return Result{}, err
 		}
-		if p.done != nil {
-			return *p.done, nil
+		if deliveryPlan.done != nil {
+			return *deliveryPlan.done, nil
 		}
-		raw, key, attempt = p.payload, p.key, p.attempt
+		raw, key, attempt = deliveryPlan.payload, deliveryPlan.key, deliveryPlan.attempt
 	}
 	result, state, code, err := post(ctx, client, cfg, raw, key)
 	if durable {
+		var limit *LimitError
+		if campaign && errors.As(err, &limit) {
+			if saveErr := persistCampaignLimit(ledgerDB(), m.DispatchKey, attempt, key, limit, deliveryPlan.replay); saveErr != nil {
+				return Result{}, errors.Join(err, notStarted(ErrStorage))
+			}
+			return Result{}, err
+		}
+		if deliveryPlan.replay && state == "rejected" {
+			state, err = "unknown", ErrUncertain
+		}
 		if ledgerErr := finish(ledgerDB(), m.DispatchKey, attempt, key, state, result.ID, code); ledgerErr != nil && err == nil {
 			// Accepted but not recorded: a recovery replays the same key and bytes.
 			return result, nil
@@ -228,6 +265,11 @@ func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key 
 		return Result{}, "unknown", "network", ErrUncertain
 	}
 	defer resp.Body.Close()
+	if resp.Header.Get("X-Resend-Daily-Quota") != "" || resp.Header.Get("X-Resend-Monthly-Quota") != "" {
+		if err := ObserveCampaignQuota(ctx, ledgerDB(), resp.Header); err != nil {
+			g.Log().Warning(ctx, "could not save HTTPS mail quota observation")
+		}
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	code := "http_" + strconv.Itoa(resp.StatusCode)
 	switch {
@@ -239,6 +281,11 @@ func post(ctx context.Context, client *http.Client, cfg config, raw []byte, key 
 			return Result{}, "unknown", code, ErrUncertain
 		}
 		return Result{ID: out.ID}, "accepted", "", nil
+	case resp.StatusCode == http.StatusTooManyRequests:
+		if limit := responseLimit(resp.Header, body, ledgerNow()); limit != nil {
+			return Result{}, "rejected", limit.Kind, limit
+		}
+		return Result{}, "unknown", code, ErrUncertain
 	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusConflict:
 		// 409 is an idempotency-key collision whose original outcome is unknown.
 		return Result{}, "rejected", code, fmt.Errorf("%w（HTTP %d）", ErrRejected, resp.StatusCode)

@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/email_template"
 	"billionmail-core/internal/service/public"
 	"context"
+	"errors"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 
@@ -28,7 +29,12 @@ func (c *ControllerV1) UpdateTemplate(ctx context.Context, req *v1.UpdateTemplat
 	}
 
 	// Update template
-	err = email_template.UpdateTemplate(ctx, req.Id, req.TempName, req.Content, req.Render)
+	err = email_template.UpdateTemplate(ctx, req.Id, req.TempName, req.Content, req.Render, req.Subject)
+	if errors.Is(err, email_template.ErrInvalidSubject) {
+		res.Code = 400
+		res.SetError(gerror.New(public.LangCtx(ctx, "Email subject must be single-line and no longer than 220 characters")))
+		return res, nil
+	}
 	if err != nil {
 		res.Code = 500
 		res.SetError(gerror.New(public.LangCtx(ctx, "Failed to update template")))

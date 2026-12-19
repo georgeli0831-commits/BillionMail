@@ -9,7 +9,8 @@
 					{{ isEdit ? $t('market.task.edit.editTitle') : $t('market.task.edit.addTitle') }}
 				</n-breadcrumb-item>
 			</n-breadcrumb>
-			<div class="task-edit-box" :style="{ minHeight: height + 'px' }">
+			<https-compose v-if="!isExistingTask && !legacyCompose" @legacy="enableLegacyCompose" />
+			<div v-else class="task-edit-box" :style="{ minHeight: height + 'px' }">
 				<bt-form ref="formRef" class="task-edit-form" :model="form" :rules="rules">
 					<div ref="formContentRef">
 						<n-card class="mb-24px">
@@ -153,7 +154,7 @@
 			</div>
 		</div>
 		<!-- Action buttons -->
-		<div class="action-buttons">
+		<div v-if="isExistingTask || legacyCompose" class="action-buttons">
 			<n-button type="primary" @click="handleSubmit">
 				{{ $t('common.actions.confirm') }}
 			</n-button>
@@ -174,6 +175,7 @@ import { addTask, getTaskDetails, sendTestEmail, updateTask } from '@/api/module
 import { Task } from './interface'
 import { Template } from '../template/interface'
 
+import HttpsCompose from './components/HttpsCompose.vue'
 import FromSelect from './components/FromSelect.vue'
 import GroupSelect from './components/GroupSelect.vue'
 import TagSelect from './components/TagSelect.vue'
@@ -193,6 +195,8 @@ const formContentRef = useTemplateRef('formContentRef')
 
 const { height } = useElementBounding(formContentRef)
 
+const isExistingTask = computed(() => !!route.query.task_id && route.query.type === 'edit')
+const legacyCompose = ref(false)
 const isEdit = ref(false)
 
 const taskId = ref(0)
@@ -454,7 +458,12 @@ const initForm = async () => {
 	}
 }
 
-initForm()
+function enableLegacyCompose() {
+	legacyCompose.value = true
+	void initForm()
+}
+
+if (isExistingTask.value) void initForm()
 </script>
 
 <style lang="scss" scoped>

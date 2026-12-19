@@ -13,6 +13,12 @@
 					</n-select>
 				</n-form-item-gi>
 			</n-grid>
+			<n-form-item :label="t('market.template.form.subject')" path="subject">
+				<n-input
+					v-model:value="form.subject"
+					:maxlength="220"
+					:placeholder="t('market.template.form.subjectPlaceholder')" />
+			</n-form-item>
 			<n-form-item :label="typeLabel" :show-feedback="false">
 				<div class="flex flex-col flex-1 h-580px">
 					<div class="flex justify-end gap-12px mb-8px">
@@ -65,6 +71,7 @@ const id = ref(0)
 
 const form = reactive({
 	temp_name: '',
+	subject: '',
 	add_type: 0,
 	html_content: '',
 	drag_data: '',
@@ -106,6 +113,7 @@ const [Modal, modalApi] = useModal({
 			if (row) {
 				id.value = row.id
 				form.temp_name = row.temp_name
+				form.subject = row.subject ?? ''
 				form.add_type = row.add_type
 				form.html_content = row.html_content
 				form.drag_data = row.drag_data
@@ -113,6 +121,7 @@ const [Modal, modalApi] = useModal({
 		} else {
 			id.value = 0
 			form.temp_name = ''
+			form.subject = ''
 			form.add_type = 0
 			form.html_content = ''
 			form.drag_data = ''

@@ -3,6 +3,7 @@ package okwhip_agent_test
 import (
 	acquisitioncontroller "billionmail-core/internal/controller/okwhip_acquisition"
 	aicontroller "billionmail-core/internal/controller/okwhip_ai"
+	mailprovidercontroller "billionmail-core/internal/controller/okwhip_mail_provider"
 	searchcontroller "billionmail-core/internal/controller/okwhip_search"
 	sourcingcontroller "billionmail-core/internal/controller/okwhip_sourcing"
 	suppressioncontroller "billionmail-core/internal/controller/okwhip_suppression"
@@ -24,6 +25,7 @@ import (
 	"github.com/gogf/gf/v2/os/gsession"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +80,9 @@ func newSourcingOwnerFixture(t *testing.T) *ownerFixture {
 		group.Middleware(signing.JWTAuthMiddleware, middlewares.NewRBACMiddleware(catalog).PermissionCheck, middlewares.HandleApiResponse)
 		group.Bind(sourcingcontroller.NewV1())
 		group.Bind(suppressioncontroller.NewV1())
+		if os.Getenv("U3_BULK_BROWSER_PREVIEW") == "true" {
+			group.Bind(mailprovidercontroller.NewV1())
+		}
 		if sourcingsearch.Enabled() {
 			group.Bind(searchcontroller.NewV1())
 		}

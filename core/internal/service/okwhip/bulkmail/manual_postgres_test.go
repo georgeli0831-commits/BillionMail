@@ -1,0 +1,114 @@
+package bulkmail
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gogf/gf/v2/database/gdb"
+)
+
+// The fixture has no delivery worker. Queue tests verify queue rows only.
+func verifyManualCampaign(t *testing.T, ctx context.Context, db gdb.DB) {
+	t.Helper()
+	for _, statement := range []string{
+		`INSERT INTO okwhip_sourcing_companies VALUES
+ (40,'Manual contact','manual.invalid','candidate'),
+ (41,'Excluded contact','excluded.invalid','excluded'),
+ (42,'Domain suppressed company','stop.invalid','candidate'),
+ (43,'Opted-out contact','opted-out.invalid','candidate')`,
+		`INSERT INTO okwhip_sourcing_contacts VALUES
+ (40,40,' Source@manual.invalid '),(41,41,'excluded@manual.invalid'),
+ (42,42,'domain@manual.invalid'),(43,43,'opted@manual.invalid')`,
+		`INSERT INTO bm_contacts VALUES (43,0)`,
+		`INSERT INTO okwhip_sourcing_prospects VALUES (43,43,43)`,
+	} {
+		if _, err := db.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, email := range []string{"Source@manual.invalid", "direct@manual.invalid", "excluded@manual.invalid", "domain@manual.invalid", "opted@manual.invalid", "archive@example.invalid"} {
+		if _, err := RecordConsent(ctx, db, 9, ConsentInput{Email: email, Source: "recipient_reply", Reference: "synthetic opt-in", OccurredAt: time.Now().Add(-time.Minute).Unix(), Explicit: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	initialTasks, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialReviews, err := db.GetCount(ctx, "SELECT COUNT(*) FROM okwhip_bulk_mail_reviews")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := "Source@manual.invalid； source@manual.invalid\ndirect@manual.invalid,blocked@sub.stop.invalid;quiet@example.invalid;uncertain@example.invalid;excluded@manual.invalid;domain@manual.invalid;opted@manual.invalid;archive@example.invalid;RSVP@fixture.invalid;legacy@smtp.invalid"
+	preview, err := PreviewManual(ctx, db, addresses)
+	want := []string{"eligible", "eligible", "suppressed", "missing_email_opt_in", "pending_or_unknown_send", "company_excluded", "suppressed", "contact_opted_out", "archived_duplicate", "email_opt_in_revoked", "positive_send_evidence"}
+	if err != nil || preview.BatchID != 0 || len(preview.Rows) != len(want) {
+		t.Fatalf("manual preview got %#v, %v", preview, err)
+	}
+	for i, row := range preview.Rows {
+		reason := row.Reason
+		if row.Status == StatusEligible {
+			reason = "eligible"
+		}
+		if reason != want[i] || len(row.CompanyIDs) != 0 {
+			t.Fatalf("row %d got %#v, want %s", i, row, want[i])
+		}
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM okwhip_bulk_mail_reviews"); n != initialReviews || err != nil {
+		t.Fatalf("preview created a review: %d, %v", n, err)
+	}
+	request := ManualReviewInput{Addresses: addresses, IdempotencyKey: "035c037e-d8ba-419c-9bed-00314fe44efb"}
+	saved, err := SubmitManualReview(ctx, db, 9, request)
+	if err != nil || saved.ID <= 0 || saved.BatchID != 0 || !reflect.DeepEqual(saved.Snapshot, preview) {
+		t.Fatalf("saved manual review got %#v, %v", saved, err)
+	}
+	request.Addresses = strings.Replace(request.Addresses, "；", ";", 1)
+	if replay, err := SubmitManualReview(ctx, db, 9, request); err != nil || !reflect.DeepEqual(replay, saved) {
+		t.Fatalf("manual review replay got %#v, %v", replay, err)
+	}
+	request.Addresses = "other@manual.invalid"
+	if _, err := SubmitManualReview(ctx, db, 9, request); !errors.Is(err, ErrReviewConflict) {
+		t.Fatalf("reused key with a changed manual selection got %v", err)
+	}
+	if reopened, err := GetReview(ctx, db, saved.ID); err != nil || !reflect.DeepEqual(reopened, saved) {
+		t.Fatalf("reopened manual review got %#v, %v", reopened, err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks"); n != initialTasks || err != nil {
+		t.Fatalf("manual review submitted a task: %d, %v", n, err)
+	}
+	in := CampaignInput{ReviewID: saved.ID, TemplateID: 1, Sender: "sales@fixture.invalid",
+		Subject: "Synthetic manual subject", PostalAddress: "100 Fictional Fixture Lane"}
+	details, err := CampaignDetails(ctx, db, in)
+	if err != nil || !reflect.DeepEqual(details.Recipients, []string{"Source@manual.invalid", "direct@manual.invalid"}) {
+		t.Fatalf("manual campaign details got %#v, %v", details, err)
+	}
+	confirm := CampaignConfirm{ReviewID: in.ReviewID, TemplateID: in.TemplateID, Subject: in.Subject,
+		Sender: in.Sender, PostalAddress: in.PostalAddress, Fingerprint: details.Fingerprint, Confirmed: true}
+	if _, err := db.Exec(ctx, "UPDATE okwhip_sourcing_companies SET status='excluded' WHERE id=40"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := QueueCampaign(ctx, db, 9, confirm); !errors.Is(err, ErrCampaignChanged) {
+		t.Fatalf("manually entered excluded company was queued: %v", err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM email_tasks"); n != initialTasks || err != nil {
+		t.Fatalf("failed confirmation created a task: %d, %v", n, err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE okwhip_sourcing_companies SET status='candidate' WHERE id=40"); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := QueueCampaign(ctx, db, 9, confirm)
+	if err != nil || queued.TaskID <= 0 || queued.RecipientCount != 2 {
+		t.Fatalf("manual queue got %#v, %v", queued, err)
+	}
+	if n, err := db.GetCount(ctx, "SELECT COUNT(*) FROM recipient_info WHERE task_id=? AND is_sent=0", queued.TaskID); n != 2 || err != nil {
+		t.Fatalf("queue should have 2 untouched recipients, got %d, %v", n, err)
+	}
+	if reopened, err := GetReview(ctx, db, saved.ID); err != nil || reopened.Campaign == nil || *reopened.Campaign != queued {
+		t.Fatalf("reopened manual review lacks queue receipt: %#v, %v", reopened, err)
+	}
+}

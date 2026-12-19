@@ -87,6 +87,9 @@ func List(ctx context.Context, db gdb.DB, in ListInput) (Page, error) {
 	if db == nil || in.Limit < 1 || in.Limit > 50 || in.Offset < 0 || in.Offset > 1000000 || in.Family != "" && !validFamily(in.Family) || !validText(in.Provider, 100) || !validText(in.Status, 24) {
 		return page, ErrInvalid
 	}
+	if (in.OriginKind == "") != (in.OriginID == "") || !validText(in.OriginKind, 40) || !validText(in.OriginID, 128) {
+		return page, ErrInvalid
+	}
 	if in.Date != "" {
 		if _, err := time.Parse("2006-01-02", in.Date); err != nil {
 			return page, ErrInvalid
@@ -94,6 +97,10 @@ func List(ctx context.Context, db gdb.DB, in ListInput) (Page, error) {
 	}
 	where := ` WHERE (?='' OR batch_date=?) AND (?='' OR family=?) AND (?='' OR provider=?) AND (?='' OR status=?)`
 	args := []any{in.Date, in.Date, in.Family, in.Family, in.Provider, in.Provider, in.Status, in.Status}
+	if in.OriginID != "" {
+		where += ` AND origin_kind=? AND origin_id=?`
+		args = append(args, in.OriginKind, in.OriginID)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := Sync(ctx, db); err != nil {

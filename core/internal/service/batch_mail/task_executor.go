@@ -5,6 +5,7 @@ import (
 	"billionmail-core/internal/service/domains"
 	"billionmail-core/internal/service/mail_service"
 	"billionmail-core/internal/service/maillog_stat"
+	"billionmail-core/internal/service/okwhip/bulkmail"
 	"billionmail-core/internal/service/okwhip/mailprovider"
 	"billionmail-core/internal/service/okwhip/suppression"
 	"billionmail-core/internal/service/okwhip/unsubscribe"
@@ -99,6 +100,9 @@ func ProcessEmailTasks(ctx context.Context) {
 	if outboundpolicy.RequireMessages() != nil {
 		return
 	}
+	if campaignProviderLimit(ctx, false) != nil {
+		return
+	}
 
 	// get pending tasks
 	var tasks []*entity.EmailTask
@@ -117,11 +121,15 @@ func ProcessEmailTasks(ctx context.Context) {
 	if len(tasks) == 0 {
 		return
 	}
+	managedOnHold := campaignProviderLimit(ctx, true) != nil
 
 	//g.Log().Debug(ctx, "Found %d pending email tasks", len(tasks))
 
 	// process each task
 	for _, task := range tasks {
+		if managedOnHold && bulkmail.ManagedTask(task.TaskName) {
+			continue
+		}
 		// check if task already has executor and is running
 		executor := GetTaskExecutor(task.Id)
 		if executor != nil && executor.IsRunning() {
@@ -130,16 +138,25 @@ func ProcessEmailTasks(ctx context.Context) {
 
 		// create new executor
 		newCtx := gctx.New()
-		executor = NewTaskExecutor(newCtx)
-		RegisterTaskExecutor(task.Id, executor)
+		executor = GetOrCreateTaskExecutor(newCtx, task.Id)
 
 		// start task processing
-		go func(taskId int) {
+		go func(taskId int, executor *TaskExecutor) {
 			if err := executor.ProcessTask(newCtx); err != nil {
 				g.Log().Error(newCtx, "Error processing task %d: %v", taskId, err)
 			}
-		}(task.Id)
+		}(task.Id, executor)
 	}
+}
+
+func campaignProviderLimit(ctx context.Context, managed bool) error {
+	if !mail_service.HTTPSProviderActive() {
+		return nil
+	}
+	if managed {
+		return mailprovider.CampaignLimit(ctx, g.DB())
+	}
+	return mailprovider.CampaignProviderCooldown(ctx, g.DB())
 }
 
 // TaskExecutor task executor
@@ -154,8 +171,9 @@ type TaskExecutor struct {
 	lastActivity time.Time
 
 	// task configuration cache
-	taskConfig   *entity.EmailTask
-	configLoaded time.Time
+	taskConfig     *entity.EmailTask
+	configLoaded   time.Time
+	frozenCampaign *bulkmail.FrozenCampaign
 
 	spintaxTemplate *SpintaxTemplate
 
@@ -262,9 +280,7 @@ func (e *TaskExecutor) ProcessTask(ctx context.Context) error {
 	}
 
 	// set pause status
-	if task.Pause == 1 {
-		e.isPaused.Store(true)
-	}
+	e.isPaused.Store(task.Pause == 1)
 
 	// check campaign warmup association
 	warmupAssociated := false
@@ -278,14 +294,11 @@ func (e *TaskExecutor) ProcessTask(ctx context.Context) error {
 	e.configureRateController(task)
 
 	// get template info
-	template, err := e.getTemplateInfo(ctx, task.TemplateId)
+	emailContent, err := e.campaignContent(ctx, task)
 	if err != nil {
 		g.Log().Error(ctx, "failed to get template: %v", err)
 		return fmt.Errorf("failed to get template: %w", err)
 	}
-
-	// process email content
-	emailContent := e.processEmailContent(ctx, template.Content, task)
 
 	// create worker pool
 	poolSize := task.Threads
@@ -520,6 +533,8 @@ func (e *TaskExecutor) ResumeTask(taskId int) error {
 
 // getTaskIdFromContext
 func (e *TaskExecutor) getTaskIdFromContext(ctx context.Context) (int, error) {
+	taskExecutorsMutex.RLock()
+	defer taskExecutorsMutex.RUnlock()
 	for id, executor := range taskExecutors {
 		if executor == e {
 			return id, nil
@@ -569,6 +584,19 @@ func (e *TaskExecutor) getTaskConfig() *entity.EmailTask {
 func (e *TaskExecutor) processTaskRecipients(ctx context.Context, task *entity.EmailTask, emailContent string) error {
 	const batchSize = 50
 	var lastId = 0
+	managed := bulkmail.ManagedTask(task.TaskName)
+	if err := campaignProviderLimit(ctx, managed); err != nil {
+		return err
+	}
+	if mail_service.HTTPSProviderActive() && managed {
+		// A restarted campaign must pick up fetched recipients. The HTTPS
+		// ledger replays the same request and key, or refuses expired ambiguity.
+		if _, err := e.resetFetchedRecords(task.Id); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	// add performance monitoring timer
 	statsTicker := time.NewTicker(15 * time.Second)
@@ -649,6 +677,9 @@ func (e *TaskExecutor) processTaskRecipients(ctx context.Context, task *entity.E
 			}
 		}
 
+		if err := campaignProviderLimit(ctx, managed); err != nil {
+			return err
+		}
 		// get a batch of recipients to send
 		recipients, err := e.getNextRecipientBatch(ctx, task.Id, lastId, batchSize)
 		if err != nil {
@@ -668,6 +699,9 @@ func (e *TaskExecutor) processTaskRecipients(ctx context.Context, task *entity.E
 
 		// process this batch of recipients
 		if err := e.processRecipientBatch(ctx, task, recipients, emailContent); err != nil {
+			if mailprovider.IsLimit(err) {
+				return err
+			}
 			var lookup *suppression.LookupError
 			if errors.As(err, &lookup) {
 				lastId = 0
@@ -738,7 +772,7 @@ func (e *TaskExecutor) getNextRecipientBatch(ctx context.Context, taskId, lastId
 
 // processRecipientBatch
 func (e *TaskExecutor) processRecipientBatch(ctx context.Context, task *entity.EmailTask, recipients []*entity.RecipientInfo, emailContent string) error {
-	if suppression.Enabled() {
+	if suppression.Enabled() || mail_service.HTTPSProviderActive() {
 		return e.processRecipientBatchU1(ctx, task, recipients, emailContent)
 	}
 	// create result channel, buffer size same as recipient count
@@ -940,6 +974,7 @@ func (e *TaskExecutor) processRecipientBatch(ctx context.Context, task *entity.E
 // processSendResults
 func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan *SendResult) error {
 	var deferredErr error
+	var limitErr error
 	const batchSize = 50
 	const flushInterval = 200 * time.Millisecond
 
@@ -1036,9 +1071,19 @@ func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan
 			if !ok {
 				// channel closed, process remaining results
 				flushUpdates()
+				if limitErr != nil {
+					return errors.Join(limitErr, deferredErr)
+				}
 				return deferredErr
 			}
 
+			if mailprovider.IsLimit(result.Error) {
+				limitErr = result.Error
+				if err := retryFetched(ctx, []int{result.RecipientID}); err != nil {
+					deferredErr = err
+				}
+				continue
+			}
 			if suppression.IsRecipientError(result.Error) {
 				g.Log().Debugf(ctx, "send email to recipient %d failed: %v", result.RecipientID, result.Error)
 				if err := e.finishInvalidRecipient(ctx, result.RecipientID); err != nil {
@@ -1076,6 +1121,9 @@ func (e *TaskExecutor) processSendResults(ctx context.Context, resultChan <-chan
 		case <-ctx.Done():
 			// context canceled, process remaining results
 			flushUpdates()
+			if limitErr != nil {
+				return errors.Join(limitErr, deferredErr)
+			}
 			return deferredErr
 		}
 	}
@@ -1123,6 +1171,9 @@ func (e *TaskExecutor) processEmailContent(ctx context.Context, content string, 
 
 // personalizeEmail personalize email content
 func (e *TaskExecutor) personalizeEmail(ctx context.Context, content string, task *entity.EmailTask, recipient *entity.RecipientInfo) (string, string) {
+	if e.frozenCampaign != nil {
+		return e.frozenCampaign.HTML, e.frozenCampaign.Subject
+	}
 
 	var contact entity.Contact
 	// 优先按任务分组精确匹配，再按创建时间倒序获取最新一条
@@ -1236,6 +1287,9 @@ func (e *TaskExecutor) sendEmail(ctx context.Context, task *entity.EmailTask, re
 
 	if suppression.Enabled() && ctx.Err() != nil {
 		return &SendResult{RecipientID: recipient.Id, Error: &suppression.LookupError{Err: ctx.Err()}}
+	}
+	if bulkmail.ManagedTask(task.TaskName) {
+		return e.sendFrozenCampaign(ctx, task, recipient)
 	}
 	// check if context is canceled
 	select {

@@ -27,7 +27,7 @@ func (c *ControllerV1) CopyTemplate(ctx context.Context, req *v1.CopyTemplateReq
 	}
 
 	newName := template.TempName + "_bak"
-	_, err = email_template.CreateTemplate(ctx, newName, template.AddType, template.Content, template.Render, req.Chat_id)
+	_, err = email_template.CreateTemplate(ctx, newName, template.AddType, template.Content, template.Render, req.Chat_id, template.Subject)
 	if err != nil {
 		res.Code = 500
 		res.SetError(gerror.New(public.LangCtx(ctx, "Failed to create new template {}", err.Error())))

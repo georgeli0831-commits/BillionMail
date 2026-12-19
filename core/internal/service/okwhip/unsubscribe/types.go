@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	ErrDisabled     = errors.New("U2 issuance is disabled")
-	ErrUnknownToken = errors.New("unsubscribe token is unknown")
-	ErrExpiredToken = errors.New("unsubscribe token has expired")
+	ErrDisabled               = errors.New("U2 issuance is disabled")
+	ErrUnknownToken           = errors.New("unsubscribe token is unknown")
+	ErrExpiredToken           = errors.New("unsubscribe token has expired")
+	ErrRecipientProofRequired = errors.New("a recipient unsubscribe link is required")
 )
 
 type ValidationError struct{ Message string }

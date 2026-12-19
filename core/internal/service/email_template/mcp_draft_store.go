@@ -53,7 +53,7 @@ func (s MCPDraftStore) Create(ctx context.Context, client string, input MCPDraft
 				return ErrDraftConflict
 			}
 			templateName := revisionTemplateName(input.Name, draftID, 1)
-			templateID, err := CreateTemplate(ctx, templateName, 0, input.HTML, "", "")
+			templateID, err := CreateTemplate(ctx, templateName, 0, input.HTML, "", "", "")
 			if err != nil {
 				return err
 			}
@@ -116,7 +116,7 @@ func (s MCPDraftStore) Update(ctx context.Context, client string, input MCPDraft
 			}
 			version := before.Version + 1
 			templateName := revisionTemplateName(input.Name, input.DraftID, version)
-			templateID, err := CreateTemplate(ctx, templateName, 0, input.HTML, "", "")
+			templateID, err := CreateTemplate(ctx, templateName, 0, input.HTML, "", "", "")
 			if err != nil {
 				return err
 			}

@@ -38,7 +38,7 @@ func TestUMMainRoutesContainOnlyProtectedOwnerManagement(t *testing.T) {
 		}
 	}
 	if len(bound) != baselineAPIEndpointCount+5+3 || len(catalog) != baselineAPIEndpointCount+5+3 {
-		t.Fatal("expected baseline210 + U1five + UMthree exact routes")
+		t.Fatal("expected the baseline plus five U1 and three UM routes")
 	}
 	for _, endpoint := range wanted {
 		if bound[endpoint] != 1 {

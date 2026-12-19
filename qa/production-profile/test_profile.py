@@ -38,8 +38,9 @@ def make_state(root, extra=None):
     path = root / "state"
     profile.init(path, "billionmail-core" + DIGEST, HOST)
     env = path / "runtime.env"
-    lines = [line for line in env.read_text().splitlines() if line.split("=")[0] not in FILLED]
-    lines += [k + "=" + v for k, v in {**FILLED, **(extra or {})}.items()]
+    overrides = {**FILLED, **(extra or {})}
+    lines = [line for line in env.read_text().splitlines() if line.split("=")[0] not in overrides]
+    lines += [k + "=" + v for k, v in overrides.items()]
     env.write_text("\n".join(lines) + "\n")
     return path
 
@@ -67,6 +68,57 @@ def openssl_pki(directory, host):
     run("x509", "-req", "-in", "req.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
         "-out", "cert.pem", "-days", "1", "-extfile", "ext")
     return [Path(directory, x) for x in ("ca.pem", "cert.pem", "key.pem")]
+
+
+class UnsubscribeStateTests(unittest.TestCase):
+    def configured(self, changes=None):
+        with tempfile.TemporaryDirectory() as directory:
+            path = make_state(Path(directory).resolve(), changes)
+            return profile.load(path, check_owner_files=False)[0]
+
+    def test_new_and_existing_state_default_off(self):
+        self.assertEqual(self.configured()[profile.U2_ISSUANCE], "false")
+        with tempfile.TemporaryDirectory() as directory:
+            path = make_state(Path(directory).resolve())
+            env = path / "runtime.env"
+            env.write_text("\n".join(line for line in env.read_text().splitlines()
+                                     if not line.startswith(profile.U2_ISSUANCE + "=")) + "\n")
+            values, _ = profile.load(path, check_owner_files=False)
+            self.assertNotIn(profile.U2_ISSUANCE, values)
+
+    def test_enabled_and_disabled_state_can_keep_the_trusted_origin(self):
+        for enabled in ("true", "false"):
+            with self.subTest(enabled=enabled):
+                values = self.configured({
+                    profile.U2_ISSUANCE: enabled,
+                    profile.U2_ORIGIN: "https://" + HOST,
+                    "BILLIONMAIL_OKWHIP_U1_ENABLED": "true",
+                })
+                self.assertEqual(values[profile.U2_ORIGIN], values["BILLIONMAIL_OKWHIP_PUBLIC_URL"])
+                self.assertEqual(values["BILLIONMAIL_MAIL_DELIVERY_ENABLED"], "false")
+
+    def test_unsafe_or_incomplete_u2_state_is_refused(self):
+        enabled = {
+            profile.U2_ISSUANCE: "true",
+            profile.U2_ORIGIN: "https://" + HOST,
+            "BILLIONMAIL_OKWHIP_U1_ENABLED": "true",
+        }
+        invalid = [
+            {profile.U2_ISSUANCE: "1"},
+            {profile.U2_ORIGIN: ""},
+            {"BILLIONMAIL_OKWHIP_U1_ENABLED": "false"},
+            {"BILLIONMAIL_OKWHIP_BM4_ENABLED": "false"},
+            {profile.U2_ORIGIN: "https://other.example.com"},
+            {profile.U2_ORIGIN: "http://" + HOST},
+            {profile.U2_ORIGIN: "https://" + HOST + ":443"},
+            {profile.U2_ORIGIN: "https://" + HOST + "/unsubscribe"},
+            {profile.U2_ORIGIN: "https://" + HOST + "?token=example"},
+            {profile.U2_ORIGIN: "https://" + HOST + "#example"},
+            {profile.U2_ISSUANCE: "false", profile.U2_ORIGIN: "https://other.example.com"},
+        ]
+        for changes in invalid:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.configured({**enabled, **changes})
 
 
 class Fixture(unittest.TestCase):
@@ -255,6 +307,8 @@ class ComposeTests(Fixture):
             lambda c: c[s]["redis"]["networks"].update({"tunnel-egress": {}}),
             lambda c: c["networks"]["isolated"].update(internal=False),
             lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_MAIL_DELIVERY_ENABLED="true"),
+            lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_U2_ENABLED="true"),
+            lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_U2_PUBLIC_ORIGIN="https://other.example.com"),
             lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_MCP_ENABLED="true"),
             lambda c: c[s]["core"]["environment"].update(BILLIONMAIL_OKWHIP_TRUSTED_PROXY_IPS="0.0.0.0"),
             lambda c: c[s]["core"]["environment"].update(HTTPS_PROXY="http://proxy.invalid"),

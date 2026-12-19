@@ -29,6 +29,14 @@ func (c *ControllerV1) SendTestEmail(ctx context.Context, req *v1.SendTestEmailR
 		res.SetError(policyErr)
 		return res, nil
 	}
+	if req == nil {
+		res.Code = 1003
+		res.SetError(gerror.New("测试邮件请求无效"))
+		return res, nil
+	}
+	if req.RequireIdentity {
+		return sendManagedTestEmail(ctx, req, res), nil
+	}
 	if suppression.Enabled() {
 		if policyErr := suppression.Check(ctx, g.DB(), req.Recipient); policyErr != nil {
 			res.Code = 1005

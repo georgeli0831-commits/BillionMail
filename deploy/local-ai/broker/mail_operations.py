@@ -17,6 +17,37 @@ HEADER = re.compile(r'List-Unsubscribe|List-Unsubscribe-Post|List-Id|X-[A-Za-z0-
 REQUIRED = {'from', 'to', 'subject'}
 OPTIONAL = {'html', 'text', 'reply_to', 'headers'}
 MAX_BODY = 1 << 20
+SEND_LIMIT_NAMES = {'rate_limit_exceeded', 'daily_quota_exceeded', 'monthly_quota_exceeded'}
+
+
+def quota_response_headers(response):
+    """The mail broker forwards proved counters only, without provider details."""
+    headers = []
+    for key in ('X-Resend-Daily-Quota', 'X-Resend-Monthly-Quota'):
+        value = response.getheader(key, '')
+        if re.fullmatch(r'[0-9]{1,9}', value):
+            headers.append((key, value))
+    return headers
+
+
+def limit_response(response):
+    """Pass only stable limit metadata, never the provider's raw error."""
+    raw = response.read(4097)
+    if len(raw) > 4096:
+        return '', ()
+    try:
+        data = json.loads(raw, object_pairs_hook=_no_duplicates)
+    except (UnicodeError, ValueError):
+        return '', ()
+    name = data.get('name') if isinstance(data, dict) else None
+    if not isinstance(name, str) or name not in SEND_LIMIT_NAMES:
+        return '', ()
+    headers = []
+    for key in ('Retry-After', 'Ratelimit-Reset'):
+        value = response.getheader(key, '')
+        if re.fullmatch(r'[0-9A-Za-z,: ]{1,64}', value):
+            headers.append((key, value))
+    return name, headers
 
 
 def refuse():
