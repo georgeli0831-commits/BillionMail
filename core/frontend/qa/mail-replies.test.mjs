@@ -1,11 +1,11 @@
 import test from 'node:test'
+import * as amanda from '../src/views/market/task/amanda.ts'
 import assert from 'node:assert/strict'
 import * as vue from 'vue'
 import * as groups from '../src/views/mail-groups/groups.ts'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 
 const health = await moduleAt('overview/mail-health.ts', {})
-const amanda = await moduleAt('market/task/amanda.ts', {})
 const model = await moduleAt('mail-replies/thread.ts', { '../market/task/amanda': amanda })
 const thread = {
 	id: 'ws-' + 'c'.repeat(32),

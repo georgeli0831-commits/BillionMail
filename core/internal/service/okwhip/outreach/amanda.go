@@ -45,6 +45,7 @@ type AmandaPersonalized struct {
 }
 
 type AmandaDraft struct {
+	Design        *outreachsmtp.Design `json:"design,omitempty"`
 	ReviewIDs     []int64              `json:"review_ids,omitempty"`
 	ReviewID      int64                `json:"review_id"`
 	Recipients    []string             `json:"recipients"`
@@ -83,7 +84,8 @@ type AmandaStatus struct {
 }
 
 type AmandaPreview struct {
-	ReviewIDs []int64 `json:"review_ids,omitempty"`
+	Design    *outreachsmtp.Design `json:"design,omitempty"`
+	ReviewIDs []int64              `json:"review_ids,omitempty"`
 	AmandaStatus
 	ReviewID     int64                `json:"review_id"`
 	Fingerprint  string               `json:"fingerprint"`
@@ -151,7 +153,7 @@ func validateDraft(in AmandaDraft) error {
 	if !in.BatchReviewed {
 		return ErrRequest
 	}
-	if !validAmandaText(in.Subject, in.Body, in.Personalized != nil) {
+	if !in.Design.Valid() || !validAmandaText(in.Subject, in.Body, in.Personalized != nil) {
 		return outreachsmtp.ErrMessage
 	}
 	for _, v := range in.Recipients {
@@ -214,7 +216,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		}
 		grants[i] = grant
 	}
-	p := AmandaPreview{AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
+	p := AmandaPreview{Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
 	if p.Enabled && len(emails)-index > p.Remaining {
 		p.Enabled = false
@@ -301,7 +303,7 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 		if p.Personalized != nil {
 			subject, body = p.Personalized[index].Subject, p.Personalized[index].Body
 		}
-		msg = outreachsmtp.Message{Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: subject, Body: body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
+		msg = outreachsmtp.Message{Design: p.Design, Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: subject, Body: body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
 		return recordOutbound(ctx, tx, actor, r.Reference, msg, now.Unix())
 	})
 	if err != nil {

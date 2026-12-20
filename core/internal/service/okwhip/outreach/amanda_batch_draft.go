@@ -8,12 +8,14 @@ import (
 	"slices"
 
 	"billionmail-core/internal/service/okwhip/bulkmail"
+	"billionmail-core/internal/service/okwhip/outreachsmtp"
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
 // A draft never carries a fingerprint, authorization, mailbox or receipt state.
 // The selected subset and independent edits can both be incomplete.
 type AmandaBatchText struct {
+	Design     *outreachsmtp.Design `json:"design,omitempty"`
 	Recipients []string             `json:"recipients"`
 	Subject    string               `json:"subject"`
 	Body       string               `json:"body"`
@@ -104,7 +106,7 @@ func (b batchContent) valid(eligible []string) bool {
 		return (AmandaComposeDraftData{Channel: "amanda", BodyMode: "plain", Subject: subject, Body: body}).valid()
 	}
 	d := b.Draft
-	if d.Recipients == nil || d.Copies == nil || !unique(d.Recipients) || !unique(b.Attempted) ||
+	if !d.Design.Valid() || d.Recipients == nil || d.Copies == nil || !unique(d.Recipients) || !unique(b.Attempted) ||
 		!validText(d.Subject, d.Body) || len(d.Copies) > len(eligible) || (!d.Individual && len(d.Copies) > 0) {
 		return false
 	}

@@ -5,6 +5,7 @@ import (
 
 	v1 "billionmail-core/api/okwhip_sourcing/v1"
 	"billionmail-core/internal/service/okwhip/outreach"
+	"billionmail-core/internal/service/okwhip/outreachsmtp"
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
@@ -52,6 +53,7 @@ func (c *ControllerV1) MailAmandaPreview(ctx context.Context, _ *v1.MailAmandaPr
 // Keep fields explicit for strictjson. No sender, credentials, owner,
 // alternate provider, HTML, footer, or delivery status comes from the browser.
 type amandaConfirmRequest struct {
+	Design        *outreachsmtp.Design          `json:"design,omitempty"`
 	Personalized  []outreach.AmandaPersonalized `json:"personalized,omitempty"`
 	ReviewIDs     []int64                       `json:"review_ids,omitempty"`
 	ReviewID      int64                         `json:"review_id"`
@@ -67,7 +69,7 @@ type amandaConfirmRequest struct {
 func (c *ControllerV1) MailAmandaDispatch(ctx context.Context, _ *v1.MailAmandaDispatchReq) (*v1.Response, error) {
 	return healthAdmin(ctx, func(ctx context.Context, db gdb.DB, actor int64, in amandaConfirmRequest) (outreach.AmandaReceipt, error) {
 		return outreach.DispatchAmanda(ctx, db, actor, outreach.AmandaConfirm{
-			AmandaDraft: outreach.AmandaDraft{Personalized: in.Personalized, ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
+			AmandaDraft: outreach.AmandaDraft{Design: in.Design, Personalized: in.Personalized, ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
 			Confirmed:   in.Confirmed, Fingerprint: in.Fingerprint, Index: in.Index,
 		})
 	})

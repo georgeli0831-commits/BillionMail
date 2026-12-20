@@ -28,6 +28,7 @@ test('sidebar keeps WhatsApp first and places Mail Replies directly after Email 
 		'Overview',
 		'Email Marketing',
 		'Mail Replies',
+		'Mail Design',
 		'template',
 		'Send API',
 		'Contacts',

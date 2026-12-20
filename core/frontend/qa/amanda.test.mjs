@@ -1,4 +1,6 @@
 import test from 'node:test'
+import * as helpers from '../src/views/market/task/amanda.ts'
+import * as mailDesign from '../src/views/mail-design/design.ts'
 import * as mergeCopy from '../src/views/market/task/merge-copy.ts'
 import assert from 'node:assert/strict'
 import { nextTick, reactive } from 'vue'
@@ -8,8 +10,10 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 
 const health = await moduleAt('overview/mail-health.ts', {})
-const helpers = await moduleAt('market/task/amanda.ts', {})
-const batchDraft = await moduleAt('market/task/batch-draft.ts', { './amanda': helpers })
+const batchDraft = await moduleAt('market/task/batch-draft.ts', {
+	'./amanda': helpers,
+	'../../mail-design/design.ts': mailDesign,
+})
 const recipients = ['a@example.invalid', 'b@example.invalid', 'c@example.invalid']
 const settings = {
 	sender: 'amanda@okwhiptrade.com',
@@ -113,6 +117,7 @@ async function mount({
 			'../batch-draft': batchDraft,
 			'./ComposeDraft.vue': {},
             './AmandaTextEditor.vue': {},
+			'@/views/mail-design/DesignPreview.vue': {},
             '../merge-copy': mergeCopy,
             './AmandaWriter.vue': {},
 		},
@@ -902,4 +907,190 @@ test('restored selection excludes server accepted, in-flight and unknown address
 	assert.equal(restored.page.available.value.length,0)
 	await restored.page.send()
 	assert.equal(restored.dispatches().length,0)
+})
+
+const layout = {
+	theme: 'forest',
+	blocks: [
+		{ kind: 'heading', text: 'Product details' },
+		{ kind: 'letter' },
+		{ kind: 'image', src: 'https://www.example.com/guide.png', text: 'Guide' },
+		{ kind: 'whatsapp', text: 'Contact us', href: 'https://wa.me/12025550123?text=Hello' },
+	],
+}
+
+test('a shared layout wraps individual text, survives a new device and never restores approval', async () => {
+	const server = new Map()
+	const first = await mount({ server })
+	first.page.batchReviewed.value = true
+	first.page.design.value = structuredClone(layout)
+	assert.equal(first.page.batchReviewed.value, false)
+	first.page.applyAI({ subject: 'Sample', body: 'Hello' })
+	first.page.cursor.value = 1
+	first.page.revise('body', 'Text only for the second customer')
+	await review(first.page)
+	assert.equal(first.page.confirming.value, true)
+	assert.deepEqual(first.calls.at(-1).input.design, layout)
+	assert.ok(first.calls.at(-1).input.personalized.every(row => !('design' in row)))
+	assert.equal(first.dispatches().length, 0)
+	first.unmount()
+	const second = await mount({ server })
+	assert.ok(mailDesign.sameDesign(second.page.design.value, layout))
+	assert.equal(second.page.copies.value[1].body, 'Text only for the second customer')
+	assert.equal(second.page.batchReviewed.value, false)
+	assert.equal(second.page.confirming.value, false)
+	await review(second.page)
+	second.page.edit()
+	second.page.batchReviewed.value = true
+	second.page.design.value = undefined
+	assert.equal(second.page.batchReviewed.value, false)
+	assert.equal(second.page.prepared.value, null)
+	assert.equal('design' in second.page.input.value, false)
+	assert.equal(second.page.copies.value[1].body, 'Text only for the second customer')
+	assert.equal(second.dispatches().length, 0)
+	second.unmount()
+})
+
+test('the exact reviewed layout is required all the way through the simulated endpoint', async () => {
+	const { page, dispatches } = await mount()
+	page.design.value = structuredClone(layout)
+	await review(page)
+	page.design.value.blocks[3].href = 'https://wa.me/12025550124'
+	assert.equal(page.confirming.value, false)
+	assert.equal(page.prepared.value, null)
+	await page.send()
+	assert.equal(dispatches().length, 0)
+	await review(page)
+	await page.send()
+	assert.equal(dispatches().length, 3)
+	for (const call of dispatches())
+		assert.equal(call.input.design.blocks[3].href, 'https://wa.me/12025550124')
+})
+
+test('a missing, injected, reordered or changed design fails review, invalid drafts cannot be reopened', async () => {
+	const changed = structuredClone(layout)
+	changed.blocks[3].href = 'https://wa.me/12025550124'
+	const reversed = { ...layout, blocks: [...layout.blocks].reverse() }
+	for (const design of [undefined, null, reversed, changed, { ...layout, theme: 'navy' }]) {
+		const { page, dispatches } = await mount({
+			preview: input => prepare(input, { design }),
+		})
+		page.design.value = structuredClone(layout)
+		page.batchReviewed.value = true
+		await page.preview()
+		assert.equal(page.prepared.value, null)
+		assert.equal(dispatches().length, 0)
+	}
+	const { page } = await mount({ preview: input => prepare(input, { design: layout }) })
+	page.batchReviewed.value = true
+	await page.preview()
+	assert.equal(page.prepared.value, null)
+	const row = {
+		review_ids: [8],
+		eligible: recipients,
+		updated_at: 123456,
+		version: 1,
+		draft: { ...page.draftText(), design: { ...layout, blocks: [{ kind: 'video' }] } },
+	}
+	assert.throws(() => batchDraft.readBatch(row, [8]))
+})
+
+test('budget for the confirmed wire request includes the layout only once and counts UTF-8', () => {
+	const input = { design: layout, recipients, body: 'A'.repeat(300_000) }
+	assert.equal(helpers.fitsDesignRequest(input), true)
+	assert.equal(helpers.fitsDesignRequest({ ...input, body: '字'.repeat(150_000) }), false)
+	assert.equal(helpers.fitsDesignRequest({ ...input, personalized: ['A'.repeat(700_000)] }), true)
+	assert.equal(helpers.fitsDesignRequest({ ...input, personalized: ['A'.repeat(750_000)] }), false)
+})
+
+test('a linked template is offered once, requires action and can wrap an existing draft', async () => {
+	const props = reactive({ subject: 'My draft', body: 'My text', selected: 0, overrides: 0, disabled: true })
+	const route = reactive({ query: { mode: 'amanda', design: '82' } })
+	const updates = []
+	const fields = mailDesign.serialize({ subject: 'New subject', body: 'New text', design: layout })
+	const picker = await componentAt(
+		'market/task/components/AmandaTextEditor.vue',
+		props,
+		{
+			vue: { ...vue, onBeforeUnmount() {} },
+			'vue-router': {
+				useRoute: () => route,
+				useRouter: () => ({ replace: next => (route.query = next.query) }),
+			},
+			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
+			'@/views/mail-design/design': mailDesign,
+			'@/views/mail-design/DesignPreview.vue': {},
+			'@/api/modules/market/template': {
+				getTemplateAll: async () => [
+					{ ...fields, id: 82, temp_name: 'Layout' },
+					{ ...fields, id: 83, temp_name: 'Incomplete', drag_data: '' },
+				],
+			},
+			'../merge-copy': mergeCopy,
+		},
+		{},
+		{ expose() {}, emit: (name, value) => updates.push([name, value]) }
+	)
+	assert.equal(picker.choosing.value, false)
+	props.disabled = false
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(route.query.design, undefined)
+	assert.equal(picker.chosen.value, 82)
+	assert.equal(picker.proposal.value.body, 'New text')
+	assert.equal(updates.length, 0)
+	picker.chosen.value = 83
+	assert.equal(picker.proposal.value, undefined)
+	picker.accept()
+	assert.equal(updates.length, 0)
+	picker.chosen.value = 82
+	picker.useLayout()
+	assert.deepEqual(updates, [['update:design', layout]])
+	picker.removeLayout()
+	assert.deepEqual(updates.at(-1), ['update:design', undefined])
+})
+
+test('shared draft restores and compares the exact layout and refuses a dropped button', async () => {
+	const props = reactive({ subject: '', body: '', channel: 'amanda', frozen: false })
+	const source = {
+		version: 1, updated_at: 123456, channel: 'amanda', subject: 'Hello',
+		name: '', template_id: 0, body_mode: 'plain', include_logo: false,
+		body: 'Shared', design: layout,
+	}
+	let dropButton = false
+	const page = await componentAt(
+		'market/task/components/ComposeDraft.vue',
+		props,
+		{
+			vue: { ...vue, onMounted() {}, onBeforeUnmount() {} },
+			'vue-router': { onBeforeRouteLeave() {} },
+			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
+			'@/views/mail-design/design': mailDesign,
+			'@/views/overview/mail-health': {
+				...health,
+				async requestHealth(action, input) {
+					assert.equal(action, 'amanda_compose_draft')
+					if (input.action === 'get') return structuredClone(source)
+					assert.equal(input.action, 'save')
+					assert.ok(mailDesign.sameDesign(input.design, layout))
+					return {
+						...source, ...input, version: input.version + 1,
+						design: dropButton ? { ...layout, blocks: layout.blocks.slice(0, -1) } : structuredClone(layout),
+					}
+				},
+			},
+		},
+		{ window: { setTimeout, clearTimeout }, AbortController },
+		{ expose() {}, emit: (_, value) => Object.assign(props, value) }
+	)
+	await page.run(false)
+	assert.ok(mailDesign.sameDesign(props.design, layout))
+	assert.equal(page.problem.value, '')
+	props.body = 'Edited'
+	await page.flush()
+	assert.equal(page.problem.value, '')
+	dropButton = true
+	props.body = 'Edited again'
+	await page.flush()
+	assert.match(page.problem.value, /尚未保存/)
+	assert.ok(mailDesign.sameDesign(props.design, layout))
 })

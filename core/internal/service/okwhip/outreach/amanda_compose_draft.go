@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"billionmail-core/internal/service/okwhip/outreachsmtp"
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
@@ -20,30 +21,32 @@ var (
 	ErrComposeDraftChanged = errors.New("草稿已在其他页面更新，请先保留当前内容，再刷新读取最新草稿")
 )
 
-// Keep the exact JSON field list flat for strictjson. The owner is taken from
+// Design blocks use the same strict nested contract as a batch. The owner is taken from
 // the session. Recipients, send authorizations and review state never persist.
 type AmandaComposeDraftInput struct {
-	Action      string `json:"action"`
-	Channel     string `json:"channel"`
-	Version     *int64 `json:"version,omitempty"`
-	Subject     string `json:"subject"`
-	Body        string `json:"body"`
-	BodyMode    string `json:"body_mode"`
-	TemplateID  int64  `json:"template_id"`
-	Name        string `json:"name"`
-	IncludeLogo bool   `json:"include_logo"`
+	Design      *outreachsmtp.Design `json:"design,omitempty"`
+	Action      string               `json:"action"`
+	Channel     string               `json:"channel"`
+	Version     *int64               `json:"version,omitempty"`
+	Subject     string               `json:"subject"`
+	Body        string               `json:"body"`
+	BodyMode    string               `json:"body_mode"`
+	TemplateID  int64                `json:"template_id"`
+	Name        string               `json:"name"`
+	IncludeLogo bool                 `json:"include_logo"`
 }
 
 type AmandaComposeDraftData struct {
-	Channel     string `json:"channel"`
-	Version     int64  `json:"version"`
-	Subject     string `json:"subject"`
-	Body        string `json:"body"`
-	BodyMode    string `json:"body_mode"`
-	TemplateID  int64  `json:"template_id"`
-	Name        string `json:"name"`
-	IncludeLogo bool   `json:"include_logo"`
-	UpdatedAt   int64  `json:"updated_at"`
+	Design      *outreachsmtp.Design `json:"design,omitempty"`
+	Channel     string               `json:"channel"`
+	Version     int64                `json:"version"`
+	Subject     string               `json:"subject"`
+	Body        string               `json:"body"`
+	BodyMode    string               `json:"body_mode"`
+	TemplateID  int64                `json:"template_id"`
+	Name        string               `json:"name"`
+	IncludeLogo bool                 `json:"include_logo"`
+	UpdatedAt   int64                `json:"updated_at"`
 }
 
 // Preserve the exact editable text, including HTML indentation and newlines.
@@ -52,13 +55,13 @@ func (d AmandaComposeDraftData) valid() bool {
 	var subjectLimit, bodyLimit int
 	switch d.Channel {
 	case "single":
-		if d.BodyMode != "plain" && d.BodyMode != "html" && d.BodyMode != "template" ||
+		if d.Design != nil || d.BodyMode != "plain" && d.BodyMode != "html" && d.BodyMode != "template" ||
 			d.TemplateID < 0 || !validText(d.Name, 0, 80, false) {
 			return false
 		}
 		subjectLimit, bodyLimit = 200, 150000
 	case "amanda":
-		if d.BodyMode != "plain" || d.TemplateID != 0 || d.Name != "" || d.IncludeLogo {
+		if !d.Design.Valid() || d.BodyMode != "plain" || d.TemplateID != 0 || d.Name != "" || d.IncludeLogo {
 			return false
 		}
 		subjectLimit, bodyLimit = 160, 32000
@@ -146,7 +149,7 @@ func AmandaComposeDraft(ctx context.Context, db gdb.DB, actor int64, in AmandaCo
 		if in.Version == nil || *in.Version < 0 || *in.Version == math.MaxInt64 {
 			return AmandaComposeDraftData{}, ErrComposeDraftInput
 		}
-		out = AmandaComposeDraftData{Channel: in.Channel, Version: *in.Version + 1, Subject: in.Subject,
+		out = AmandaComposeDraftData{Design: in.Design, Channel: in.Channel, Version: *in.Version + 1, Subject: in.Subject,
 			Body: in.Body, BodyMode: in.BodyMode, TemplateID: in.TemplateID, Name: in.Name, IncludeLogo: in.IncludeLogo}
 		if !out.valid() {
 			return AmandaComposeDraftData{}, ErrComposeDraftInput

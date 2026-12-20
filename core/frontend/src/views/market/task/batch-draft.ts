@@ -1,6 +1,8 @@
+import { validDesign, type MailDesign } from '../../mail-design/design.ts'
 import { batchCapacity, type PersonalCopy } from './amanda'
 
 export interface BatchText {
+	design?: MailDesign
 	recipients: string[]
 	subject: string
 	body: string
@@ -66,6 +68,7 @@ export function readBatch(row: BatchReply, ids: number[], expected?: string[]) {
 		!exact(d.recipients) ||
 		typeof d.subject !== 'string' ||
 		typeof d.body !== 'string' ||
+		(d.design !== undefined && !validDesign(d.design)) ||
 		typeof d.individual !== 'boolean' ||
 		!Array.isArray(d.copies) ||
 		(!d.individual && d.copies.length) ||

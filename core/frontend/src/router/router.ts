@@ -11,6 +11,7 @@ const routesReflectList = [
 	'Overview',
 	'Email Marketing',
 	'Mail Replies',
+	'Mail Design',
 	'template',
 	'Send API',
 	'Contacts',

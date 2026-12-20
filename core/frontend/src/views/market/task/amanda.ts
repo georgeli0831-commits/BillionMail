@@ -1,3 +1,5 @@
+import { sameDesign, type MailDesign } from '../../mail-design/design.ts'
+
 // Owner-approved batches never share a queue, transport or receipt with Resend.
 export const mailbox = 'amanda@okwhiptrade.com'
 const enterpriseMax = 2000
@@ -141,6 +143,7 @@ export function copiesMatch(
 	)
 }
 export interface AmandaInput extends AmandaLookup {
+	design?: MailDesign
 	personalized?: PersonalCopy[]
 	recipients: string[]
 	subject: string
@@ -151,6 +154,23 @@ export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'batch_re
 	footer: string
 	fingerprint: string
 	expires_at: number
+}
+
+// Budget for the largest confirmed request, including the fingerprint. A
+// preview that only just fits must not fail when the final fields are added.
+export function fitsDesignRequest(input: AmandaInput) {
+	if (!input.design) return true
+	const enc = new TextEncoder()
+	const total = enc.encode(
+		JSON.stringify({
+			...input,
+			fingerprint: '0'.repeat(75),
+			confirmed: true,
+			index: input.recipients.length - 1,
+		})
+	).length
+	const copies = input.personalized ? enc.encode(JSON.stringify(input.personalized)).length : 0
+	return total <= 1024 * 1024 && total - copies <= 384 * 1024
 }
 
 export function matchesReceipt(row: AmandaReceipt, recipient: string) {
@@ -209,6 +229,7 @@ export function readPreview(
 		JSON.stringify(result.review_ids) !== JSON.stringify(input.review_ids) ||
 		result.subject !== input.subject ||
 		result.body !== input.body ||
+		!sameDesign(result.design, input.design) ||
 		!copiesMatch(result.personalized, input.personalized, input.recipients) ||
 		result.company !== current.company ||
 		result.postal_address !== current.postal_address ||
