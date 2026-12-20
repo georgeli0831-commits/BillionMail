@@ -50,11 +50,13 @@
 			</template>
 			<template v-else>暂时无法获取自动同步状态</template>
 		</p>
-		<p class="note" :class="{ important: inbox?.unmatched_count }">
-			只保存与 Amanda 已发邮件匹配的客户回复。
+		<p class="note">
 			<span v-if="inbox?.unmatched_count"
-				>累计 {{ inbox.unmatched_count }} 封未匹配或自动通知，请到阿里邮箱核对。</span
+				>累计 {{ inbox.unmatched_count }} 封未匹配或自动通知。</span
 			>
+			<span v-else>只显示与 Amanda 已发邮件匹配的来信。</span>
+			<a href="https://qiye.aliyun.com/" target="_blank" rel="noopener noreferrer">打开阿里邮箱</a>
+			查看完整原文和附件。
 		</p>
 		<nav class="mail-tabs" aria-label="会话范围">
 			<button
@@ -77,7 +79,8 @@
 				aria-label="按公司名或邮箱跨页查找" />
 			<n-button attr-type="submit" :disabled="locked">查找</n-button>
 			<n-button v-if="query || groupId" :disabled="locked" @click="clearFilters">清除筛选</n-button>
-			<small v-if="view === 'due' || view === 'plans'"
+			<small v-if="view === 'feedback'">含退信、策略拒收、退订和投诉，显示最近一次反馈。</small>
+			<small v-else-if="view === 'due' || view === 'plans'"
 				>按北京时间提醒，含逾期事项。只提醒，不会自动发信。</small
 			>
 		</form>
@@ -215,7 +218,7 @@
 					</li>
 				</ul>
 				<p v-if="!filtered.length && !busy && !groupProblem" class="empty">
-					{{ groupId ? '已显示的会话中没有符合筛选条件的客户。' : '未找到匹配的客户或主题。' }}
+					本页没有匹配的会话。可用上方查找框跨页查邮箱或公司。
 				</p>
 			</aside>
 			<section
@@ -470,14 +473,27 @@
 							: view === 'plans'
 								? '暂无待办'
 								: view === 'feedback'
-									? '暂无退信或拒收记录'
+									? '暂无退信、拒收、退订或投诉记录'
 									: view === 'waiting'
 										? '暂无仅发未回的邮件'
-										: '暂无客户回复'
+										: view === 'all'
+											? '暂无邮件往来'
+											: '暂无客户回复'
 				}}
 			</h2>
 			<n-button v-if="pageNo" :disabled="locked" @click="changePage(0)">返回首页</n-button>
-			<p v-if="!view">可以点击「立即同步」检查 Amanda 的新回复。刷新记录只会读取已保存的会话。</p>
+			<template v-else-if="query || groupId">
+				<p v-if="query">
+					公司名只查「客户开发」已关联的邮箱。仅在表格里填过公司名，请改用邮箱查找。
+				</p>
+				<template v-if="view !== 'all' || groupId">
+					<p>可在所有分组中继续查找，包含仅发未回的邮件。</p>
+					<n-button :disabled="locked" @click="expandSearch">查全部往来</n-button>
+				</template>
+			</template>
+			<p v-else-if="!view">
+				可以点击「立即同步」检查 Amanda 的新回复。刷新记录只会读取已保存的会话。
+			</p>
 		</section>
 		<p v-else-if="busy" role="status">正在读取会话…</p>
 	</main>
@@ -524,7 +540,7 @@ const tabs = [
 	{ id: 'due', name: '今日待跟进' },
 	{ id: 'plans', name: '全部待办' },
 	{ id: 'waiting', name: '仅发未回' },
-	{ id: 'feedback', name: '退信与拒收' },
+	{ id: 'feedback', name: '退信与退订' },
 	{ id: 'all', name: '全部往来' },
 ]
 const view = ref('')
@@ -568,6 +584,12 @@ function searchAll() {
 	if (locked.value) return
 	query.value = lookup.value.trim()
 	return changePage(0)
+}
+function expandSearch() {
+	if (locked.value) return
+	groupId.value = 0
+	view.value = 'all'
+	return searchAll()
 }
 function clearFilters() {
 	if (locked.value) return
@@ -1329,6 +1351,15 @@ small,
 .notice {
 	margin: 12px 0;
 }
+.note a {
+	color: var(--color-primary-hover-1);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	white-space: nowrap;
+}
+.empty p {
+	margin: 8px auto;
+}
 .notice {
 	color: var(--color-primary-hover-1);
 }
@@ -1706,9 +1737,12 @@ pre {
 	}
 	.reply-workspace:not(.expanded) .reply-head .identity,
 	.reply-workspace:not(.expanded) .reply-head .actions,
-	.reply-workspace:not(.expanded) .sync-time,
-	.reply-workspace:not(.expanded) .note:not(.important) {
+	.reply-workspace:not(.expanded) .sync-time {
 		display: none;
+	}
+	.note {
+		margin: 6px 0;
+		font-size: 13px;
 	}
 	.reply-workspace:not(.expanded) :deep(.mode-line) {
 		margin-top: 0;

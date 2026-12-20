@@ -135,7 +135,11 @@ def exercise(browser, root, width, screenshots):
                                request=inp['request'], note=inp['note']))
                 return ok(True)
             if action == 'threads':
-                if inp.get('view') in ('waiting', 'due'):
+                if inp.get('view') == 'feedback':
+                    assert not inp['sync']
+                    return ok(dict(threads=[], total=0, today=today, scanned=0, synced=0,
+                                   daily_limit=50, remaining=45-len(sent)))
+                if inp.get('view') in ('waiting', 'due', 'all'):
                     assert inp.get('query', 'Demo') == 'Demo' and not inp['sync']
                     return ok(dict(threads=[pending], total=1, today=today, scanned=0, synced=0,
                                    daily_limit=50, remaining=45-len(sent)))
@@ -182,6 +186,11 @@ def exercise(browser, root, width, screenshots):
     assert calls and all(item == ('threads', {'sync': False}) for item in calls)
     menu = page.locator('.nav-section a').evaluate_all('(nodes)=>nodes.map(n=>n.getAttribute("href"))')
     assert menu.index('/mail-replies') == menu.index('/market') + 1, menu
+    mail_link = page.get_by_role('link', name='打开阿里邮箱')
+    expect(mail_link).to_be_visible()
+    expect(mail_link).to_have_attribute('href', 'https://qiye.aliyun.com/')
+    assert set(mail_link.get_attribute('rel').split()) >= {'noopener', 'noreferrer'}
+    expect(page.locator('.note')).to_contain_text('完整原文和附件')
     assert page.locator('.history img, .history a, .history script').count() == 0
     assert '<img' in page.locator('.history').text_content()
     quote = page.locator('.history details')
@@ -487,9 +496,19 @@ def exercise(browser, root, width, screenshots):
         page.get_by_text('阿里邮箱已受理 · ' + recipient, exact=True).wait_for()
         page.locator('.history').get_by_text(text, exact=True).wait_for()
     assert len(sent) == 2 and sum(kind == 'threads' and args['sync'] for kind, args in calls) == 1
-    page.get_by_text('仅发未回', exact=True).click()
+    page.get_by_text('退信与退订', exact=True).click()
+    page.get_by_text('暂无退信、拒收、退订或投诉记录', exact=True).wait_for()
     page.get_by_label('按公司名或邮箱跨页查找').fill('Demo')
     page.get_by_text('查找', exact=True).click()
+    expect(page.locator('.empty')).to_contain_text('请改用邮箱查找')
+    assert page.evaluate(overflow)
+    if screenshots:
+        page.screenshot(path=screenshots / ('search-%d.png' % width), full_page=True, animations='disabled')
+    page.get_by_text('查全部往来', exact=True).click()
+    expect(page.locator('.thread-list')).to_contain_text('Demo Kitchen')
+    assert calls[-1] == ('threads', dict(sync=False, query='Demo', view='all'))
+    assert len(sent) == 2 and len(reads) == 3
+    page.get_by_text('仅发未回', exact=True).click()
     page.get_by_text('登记原信补件', exact=True).click()
     form = page.locator('.plan-form')
     form.locator('input').nth(0).fill('Please send specifications')
