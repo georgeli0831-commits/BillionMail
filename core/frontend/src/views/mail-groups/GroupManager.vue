@@ -17,6 +17,7 @@
 			<section v-if="pending" class="confirm-group" aria-label="确认分组操作">
 				<h3>{{ pending.title }}</h3>
 				<p>{{ pending.detail }}</p>
+				<p v-if="markerNotice" class="marker-notice" role="status">{{ markerNotice }}</p>
 				<ul v-if="'recipients' in pending.input" class="members">
 					<li v-for="email in pending.input.recipients" :key="email">
 						<bdi>{{ email }}</bdi>
@@ -242,6 +243,20 @@ const destructive = computed(
 	() => pending.value?.input.action === 'delete' || pending.value?.input.action === 'remove'
 )
 const active = computed(() => data.value.groups.find(g => g.id === data.value.group_id))
+// Match the exact group names used by amanda_company_index.go, not similar custom labels.
+function marksCompany(name: string) {
+	return ['官网询盘', '已报价', '已成交', '老客户'].includes(name) || /^负责人 · .+/u.test(name)
+}
+const markerNotice = computed(() => {
+	const change = pending.value?.input
+	if (!change || change.action === 'add' || change.action === 'remove') return ''
+	const before = change.action === 'create' ? '' : (active.value?.name ?? '')
+	const after = 'name' in change ? change.name : ''
+	const removed = marksCompany(before) ? '本组将不再标记「' + before + '」。' : ''
+	const added = marksCompany(after) ? '本组将用于标记「' + after + '」。' : ''
+	if (!removed && !added) return ''
+	return '「公司往来」会按组名给已关联的公司加标记。' + removed + added
+})
 const single = ref('')
 const targets = computed(() => (single.value ? [single.value] : props.recipients))
 const incoming = computed(() => uniqueAddresses(targets.value))
@@ -422,7 +437,7 @@ function stageName(action: 'create' | 'rename') {
 		pending.value = {
 			input: { action, name, group_id: group.id, version: group.version, confirmed: true },
 			title: '改名',
-			detail: '将「' + group.name + '」改为「' + name + '」。',
+			detail: '将「' + group.name + '」改为「' + name + '」。组内成员和邮件记录保持不变。',
 		}
 	}
 }
@@ -510,6 +525,11 @@ function confirmChange() {
 .group-manager .note {
 	opacity: 0.78;
 	font-size: 13px;
+}
+.marker-notice {
+	background: var(--color-primary-2);
+	padding: 10px 12px;
+	border-radius: 6px;
 }
 .group-grid {
 	display: grid;

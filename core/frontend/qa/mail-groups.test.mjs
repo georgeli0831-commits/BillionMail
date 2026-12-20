@@ -66,6 +66,37 @@ async function setup(handler, overrides = {}) {
 	return { page, calls, events, props, user, unmount }
 }
 
+test('company marker notices reflect exact group names before any change is submitted', async () => {
+	for (const name of ['官网询盘', '已报价', '已成交', '老客户', '负责人 · Demo']) {
+		const { page, calls } = await setup(() => data([a], 1, name))
+		await page.openGroup(17)
+		page.newName.value = '负责人 · Test'
+		page.stageName('create')
+		assert.ok(page.markerNotice.value.includes('本组将用于标记「负责人 · Test」'))
+		assert.ok(!page.markerNotice.value.includes(name))
+		page.pending.value = null
+		page.startRename()
+		page.rename.value = '负责人 · Test'
+		page.stageName('rename')
+		assert.ok(page.markerNotice.value.includes('本组将不再标记「' + name + '」'))
+		assert.ok(page.markerNotice.value.includes('本组将用于标记「负责人 · Test」'))
+		page.pending.value = null
+		page.stageDelete()
+		assert.ok(page.markerNotice.value.includes('本组将不再标记「' + name + '」'))
+		assert.ok(!page.markerNotice.value.includes('负责人 · Test'))
+		assert.equal(calls.length, 1)
+	}
+	const { page } = await setup(() => data([a], 1, '网站询盘'))
+	await page.openGroup(17)
+	for (const name of ['已报价客户', '客户负责人 · Demo', '负责人·Demo', '负责人 ·']) {
+		page.startRename()
+		page.rename.value = name
+		page.stageName('rename')
+		assert.equal(page.markerNotice.value, '')
+		page.pending.value = null
+	}
+})
+
 test('row action isolates the intended address from unrelated checkbox changes until close', async () => {
 	const { page, props, calls } = await setup(
 		input => (input.action === 'list' ? list(data()) : data()),
