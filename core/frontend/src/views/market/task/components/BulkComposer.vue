@@ -4,6 +4,7 @@
 			v-if="amanda && !inactive"
 			ref="quickGroups"
 			:disabled="groupsDisabled"
+			@loaded="historyGroups = $event"
 			@choose="id => manager?.openGroup(id)"
 			@edit="id => manager?.openGroup(id)"
 			@manage="manager?.open()" />
@@ -56,6 +57,8 @@
 		<sheet-recipients
 			v-show="source === 'sheet'"
 			ref="sheetPicker"
+			:history-groups="historyGroups"
+			:history-revision="historyRevision"
 			:amanda="amanda"
 			:disabled="previewBusy || campaignBusy || campaignLocked || queuedSheet"
 			:processed="processed"
@@ -66,6 +69,8 @@
 			v-if="amanda"
 			v-show="source === 'manual'"
 			ref="manualPicker"
+			:history-groups="historyGroups"
+			:history-revision="historyRevision"
 			:manual-mode="manualMode"
 			amanda
 			:disabled="locked || !!inactive"
@@ -149,6 +154,8 @@
 		<address-history
 			v-if="amanda && (source === 'saved' || source === 'group')"
 			ref="existingHistory"
+			:history-groups="historyGroups"
+			:history-revision="historyRevision"
 			:addresses="selectedContacts" />
 		<n-flex v-if="source === 'sheet' && review" align="center" class="mt-12px">
 			<n-button :disabled="locked" @click="nextGroup">继续选下一组</n-button>
@@ -186,7 +193,7 @@ import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk
 import type { BatchCompany } from '@/types/customer-batches'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
-import { uniqueAddresses } from '@/views/mail-groups/groups'
+import { uniqueAddresses, type GroupInfo } from '@/views/mail-groups/groups'
 import { recipientAddress } from '../sheet-recipients'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
 import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
@@ -243,6 +250,8 @@ const manualPending = computed(
 const checking = computed(
 	() => activePicker.value?.historyState === 'checking' || !!existingHistory.value?.checking
 )
+const historyGroups = ref<GroupInfo[]>([])
+const historyRevision = ref(0)
 const historyTip = ref('')
 const pickerOpen = ref(false)
 const previewBusy = ref(false)
@@ -341,6 +350,8 @@ function dropAddress(address: string) {
 }
 
 function groupsChanged(removedFrom: number) {
+	historyGroups.value = []
+	historyRevision.value++
 	void quickGroups.value?.refresh()
 	// Never silently substitute rows from another source after a removal.
 	if (removedFrom && pickedGroup.value === removedFrom) clearGroup()

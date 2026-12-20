@@ -8,6 +8,7 @@ import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 
 const health = await moduleAt('overview/mail-health.ts', {})
 const helpers = await moduleAt('market/task/amanda.ts', {})
+const batchDraft = await moduleAt('market/task/batch-draft.ts', { './amanda': helpers })
 const recipients = ['a@example.invalid', 'b@example.invalid', 'c@example.invalid']
 const settings = {
 	sender: 'amanda@okwhiptrade.com',
@@ -16,6 +17,7 @@ const settings = {
 	company: 'Fixture Co',
 	postal_address: 'Fixture address',
 	enabled: true,
+	can_set_limit: true,
 	block_reason: '',
 	daily_limit: 5,
 	remaining: 3,
@@ -45,11 +47,36 @@ async function mount({
 	limit,
 	otherCampaign = false,
 	clock = Date,
+	server = new Map(),
+	withoutSelection = false,
+	draftRequest,
 } = {}) {
 	const calls = []
+	const draftCalls = []
 	const requestHealth = async (action, input, token, signal) => {
 		assert.equal(token, 'fixture')
 		assert.equal(signal.aborted, false)
+		if (action === 'amanda_batch_draft') {
+			const {action, review_ids, version, draft, recipient} = JSON.parse(JSON.stringify(input))
+			draftCalls.push(JSON.parse(JSON.stringify(input)))
+			if (draftRequest) return draftRequest(input)
+			if (action === 'list') return {recent:[...server.values()].map(({review_ids,updated_at})=>({review_ids,updated_at}))}
+			const key = review_ids.join(',')
+			const row = server.get(key) ?? { review_ids, version:0, eligible:[...props.expectedRecipients] }
+			if (action === 'get') return structuredClone(row)
+			assert.equal(version, row.version)
+			if (action === 'save') row.draft = draft
+			else {
+				assert.equal(action,'mark')
+				assert.ok(row.draft.recipients.includes(recipient))
+				assert.ok(!row.attempted?.includes(recipient))
+				;(row.attempted ??= []).push(recipient)
+			}
+			row.version++
+			row.updated_at = 1733333333
+			server.set(key,row)
+			return {version:row.version,review_ids,updated_at:row.updated_at}
+		}
 		calls.push({ action, input: JSON.parse(JSON.stringify(input)) })
 		if (action === 'amanda_status') return { ...settings, ...status }
 		if (action === 'amanda_limit') return limit(input)
@@ -61,8 +88,8 @@ async function mount({
 		throw new Error('Unexpected route')
 	}
 	const props = reactive({
-		reviewId: 8,
-		expectedRecipients: [...recipients],
+		reviewId: withoutSelection ? undefined : 8,
+		expectedRecipients: withoutSelection ? [] : [...recipients],
 		disabled: false,
 		otherCampaign,
 	})
@@ -82,6 +109,7 @@ async function mount({
 			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
+			'../batch-draft': batchDraft,
 			'./ComposeDraft.vue': {},
             './AmandaWriter.vue': {},
 		},
@@ -98,15 +126,21 @@ async function mount({
 			},
 		}
 	)
+	if (!withoutSelection) {
+		page.restoreShared({subject:'  Requested specifications  ',body:'  Requested\r\ninformation.  '})
+	}
 	await page.refresh()
-	page.body.value = '  Requested\r\ninformation.  '
-	page.subject.value = '  Requested specifications  '
-	page.selected.value = [...recipients]
+	if (!withoutSelection && !page.restored.value) {
+		page.body.value = '  Requested\r\ninformation.  '
+		page.subject.value = '  Requested specifications  '
+		page.selected.value = [...recipients]
+	}
 	return {
 		page,
 		props,
 		busy,
 		calls,
+		draftCalls,
 		unmount,
 		dispatches: () => calls.filter(item => item.action === 'amanda_dispatch'),
 	}
@@ -357,6 +391,7 @@ test('stop, leaving the form or changing review prevents subsequent requests whi
 		await review(page)
 		const sending = page.send()
 		assert.equal(page.stage.value, 'sending')
+		await new Promise(resolve => setImmediate(resolve))
 		assert.equal(dispatches().length, 1)
 		stop(mounted)
 		pending.resolve(receipt(recipients[0]))
@@ -495,7 +530,7 @@ test('only the owner may open settings and older responses stay read-only', asyn
 		{},
 		{ can_set_limit: false, custom_limit: 5 },
 		{ can_set_limit: true },
-		{ custom_limit: 0 },
+		{ can_set_limit: undefined, custom_limit: 0 },
 	]) {
 		const { page, calls } = await mount({ status })
 		assert.equal(page.canSetLimit.value, false)
@@ -619,7 +654,8 @@ test('a larger daily limit cannot widen a single stored review, skip batch revie
 	await new Promise(resolve => setImmediate(resolve))
 	page.selected.value = [...props.expectedRecipients]
 	page.batchReviewed.value = true
-	assert.equal(page.withinLimit.value.length, 50)
+	// A single stored review with 51 addresses is inconsistent. Fail closed.
+	assert.equal(page.withinLimit.value.length, 0)
 	assert.equal(page.canPreview.value, false)
 })
 
@@ -754,4 +790,112 @@ test('only an already started sequence can continue past ten minutes and stops a
 	elapsed = 601_000
 	await later.page.send()
 	assert.equal(later.dispatches().length, 0)
+})
+
+test('Mac loses acknowledgement on the third message. A tablet restores only unsent copies and requires fresh approval', async () => {
+	const server = new Map()
+	const mac = await mount({
+		server,
+		status: {remaining:5},
+		dispatch(input) {
+			if (input.index === 2) throw new Error('offline')
+			return receipt(input.recipients[input.index], 'accepted', input.index + 1)
+		},
+	})
+	await loadLists(mac, 55)
+	const addresses = [...mac.props.expectedRecipients].slice(0, 5)
+	mac.page.selected.value = addresses
+	mac.page.applyAI({ subject: 'Details', body: 'Please review our catalogue.' })
+	mac.page.cursor.value = 3
+	mac.page.revise('body', 'Only for the fourth recipient.')
+	await review(mac.page)
+	await mac.page.send()
+	assert.equal(mac.dispatches().length, 3)
+	assert.deepEqual(mac.draftCalls.filter(d => d.action === 'mark').map(d => d.recipient), addresses.slice(0,3))
+	assert.doesNotMatch(JSON.stringify(mac.draftCalls), /"confirmed"|"fingerprint"|"batch_reviewed"/)
+	mac.unmount()
+	const tablet = await mount({ server, withoutSelection: true })
+	await tablet.page.listDrafts()
+	const combined = tablet.page.recent.value.find(row => row.review_ids.length === 2)
+	assert.deepEqual([...combined.review_ids], [8,9])
+	tablet.page.openDraft(combined)
+	await new Promise(resolve => setImmediate(resolve))
+	assert.deepEqual([...tablet.page.selected.value], addresses.slice(3))
+	assert.equal(tablet.page.input.value.personalized[0].body, 'Only for the fourth recipient.')
+	for (const email of addresses.slice(0,3)) assert.ok(tablet.page.blocked.value.has(email))
+	assert.equal(tablet.page.batchReviewed.value, false)
+	assert.equal(tablet.page.prepared.value, null)
+	assert.equal(tablet.page.approved.value, false)
+	await tablet.page.send()
+	assert.equal(tablet.dispatches().length, 0)
+	await review(tablet.page)
+	assert.equal(tablet.dispatches().length, 0)
+	await tablet.page.send()
+	assert.deepEqual(tablet.dispatches().map(d=>d.input.recipients[d.input.index]), addresses.slice(3))
+})
+
+test('the draft version must be acknowledged before any submission, even after a valid preview', async () => {
+	const server = new Map()
+	const mac = await mount({server})
+	await review(mac.page)
+	const saved = server.get('8')
+	saved.version++
+	await mac.page.send()
+	assert.equal(mac.dispatches().length,0)
+	assert.equal(mac.page.draftProblem.value,true)
+})
+
+test('leaving without preview flushes encrypted draft edits and never dispatches', async () => {
+	const server = new Map()
+	const mac = await mount({server})
+	mac.page.applyAI({subject:'Sample',body:'A sample.'})
+	mac.page.cursor.value = 1
+	mac.page.revise('subject', 'Edited for buyer B')
+	mac.unmount()
+	await new Promise(resolve => setImmediate(resolve))
+	const tablet = await mount({server})
+	assert.equal(tablet.page.input.value.personalized[1].subject, 'Edited for buyer B')
+	assert.equal(tablet.page.batchReviewed.value, false)
+	assert.equal(mac.dispatches().length + tablet.dispatches().length,0)
+})
+
+test('switching review IDs clears list text, selected overrides and every approval before a fresh read', async () => {
+	const server = new Map()
+	const {page,props,dispatches} = await mount({server})
+	page.applyAI({subject:'Old list only',body:'An old draft'})
+	page.revise('body','Private edit')
+	await review(page)
+	props.reviewId = 10
+	await nextTick()
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(page.prepared.value,null)
+	assert.equal(page.batchReviewed.value,false)
+	assert.equal(page.approved.value,false)
+	assert.equal(page.confirming.value,false)
+	assert.equal(page.overridesCount.value,0)
+	assert.equal(page.subject.value.trim(),'Requested specifications')
+	assert.doesNotMatch(page.body.value,/Private|old/)
+	await page.send()
+	assert.equal(dispatches().length,0)
+	props.reviewId = 8
+	await nextTick()
+	await new Promise(resolve=>setImmediate(resolve))
+	assert.equal(page.subject.value,'Old list only')
+	assert.equal(page.input.value.personalized[0].body,'Private edit')
+	assert.equal(page.batchReviewed.value,false)
+	await page.send()
+	assert.equal(dispatches().length,0)
+})
+
+test('restored selection excludes server accepted, in-flight and unknown addresses even without local markers',async()=>{
+	const server = new Map()
+	const first = await mount({server})
+	first.unmount()
+	await new Promise(resolve=>setImmediate(resolve))
+	const restored = await mount({server,status:{receipts:recipients.map((r,i)=>receipt(r,['accepted','sending','unknown'][i],i+1))}})
+	assert.equal(restored.page.restored.value,true)
+	assert.deepEqual([...restored.page.selected.value],[])
+	assert.equal(restored.page.available.value.length,0)
+	await restored.page.send()
+	assert.equal(restored.dispatches().length,0)
 })

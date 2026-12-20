@@ -14,16 +14,46 @@
 			仅负责人本人可审核并确认发送。阿里邮箱禁止大量发送营销类开发信。
 		</p>
 		<ComposeDraft
+			v-show="!activeId || !status?.can_set_limit"
 			channel="amanda"
-			:subject="subject"
-			:body="body"
+			:subject="shared.subject"
+			:body="shared.body"
 			:frozen="!!prepared || stage === 'sending'"
-			@restore="
-				value => {
-					subject = value.subject
-					body = value.body
-				}
-			" />
+			@restore="restoreShared" />
+		<div v-if="!reviewId && !otherCampaign && (reopened || status?.can_set_limit)" class="mb-12px">
+			<n-button v-if="!reopened" size="small" :disabled="locked" @click="listDrafts">
+				查看最近的名单草稿
+			</n-button>
+			<n-button v-else size="small" :disabled="disabled || working" @click="openDraft()">
+				退出续办
+			</n-button>
+			<p v-if="recent?.length === 0" role="status">没有已保存的名单草稿。</p>
+			<n-flex v-if="recent?.length" class="mt-8px">
+				<n-button
+					v-for="item in recent"
+					:key="item.review_ids.join(',')"
+					size="small"
+					:disabled="locked"
+					@click="openDraft(item)">
+					名单 #{{ item.review_ids[0] }} · {{ item.review_ids.length }} 组 ·
+					{{ new Date(item.updated_at * 1000).toLocaleString() }}
+				</n-button>
+			</n-flex>
+		</div>
+		<div v-if="activeId && draftNote" role="status" class="mb-12px">
+			<p :class="{ 'text-error': draftProblem }">{{ draftNote }}</p>
+			<n-button
+				v-if="draftProblem && !needsRefresh"
+				size="small"
+				:disabled="working || disabled"
+				@click="reset">
+				放弃本页未保存的修改并重新读取
+			</n-button>
+			<p v-if="restored && !prepared">
+				已恢复名单 #{{ activeId }} ·
+				{{ capacity / 50 }} 组。已提交或待核实的地址已锁定。请重新核对未提交项，不会自动发送。
+			</p>
+		</div>
 		<template v-if="identity">
 			<dl>
 				<dt>发件人 From</dt>
@@ -114,13 +144,13 @@
 			:disabled="locked"
 			:replace="!!(body || subject || overridesCount)"
 			@apply="applyAI" />
-		<div v-if="!reviewId && !otherCampaign && (body || subject)" class="draft-sample">
+		<div v-if="!activeId && !otherCampaign && (body || subject)" class="draft-sample">
 			<strong>{{ subject }}</strong>
 			<pre>{{ body }}</pre>
 			<small>保存名单后可以逐封修改和审核。</small>
 		</div>
 		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
-		<p v-else-if="!reviewId" class="text-secondary mt-12px">
+		<p v-else-if="!activeId" class="text-secondary mt-12px">
 			请先核对并保存所选名单，或打开一份已提交的名单。
 		</p>
 		<template v-else-if="identity">
@@ -170,7 +200,7 @@
 					class="addresses my-12px"
 					aria-label="本次批量发送收件人">
 					<n-checkbox
-						v-for="email in expectedRecipients"
+						v-for="email in eligible"
 						:key="email"
 						:value="email"
 						:disabled="blocked.has(email) || locked || !!countText">
@@ -191,7 +221,7 @@
 						>{{ personal ? '使用统一正文' : '逐人编辑' }}</n-button
 					>
 					<small v-if="personal"
-						>只在本页代入，缺少姓名或公司时使用通用称呼。已单独修改的邮件保留独立内容。</small
+						>缺少姓名或公司时使用通用称呼。已单独修改的邮件保留独立内容。</small
 					>
 				</n-flex>
 				<n-form label-placement="top" :disabled="locked">
@@ -263,9 +293,7 @@
 						:autosize="{ minRows: 4, maxRows: 12 }"
 						:maxlength="32000"
 						@update:value="revise('body', $event)" />
-					<small
-						>这里的修改只用于当前收件人，不写入共用草稿。切换名单或离开页面后需重新编辑。</small
-					>
+					<small>这里的修改仅属于当前名单和收件人。换设备后请打开同一份名单草稿，重新审核。</small>
 					<p v-if="copyError" role="alert">{{ copyError }}</p>
 				</section>
 				<n-checkbox
@@ -312,7 +340,7 @@
 				<pre class="signature">{{ prepared.footer }}</pre>
 				<n-flex v-if="stage === 'sending'" class="mt-16px" align="center">
 					<span role="status"
-						>正在提交第 {{ attempts.length }} 封，共
+						>正在提交第 {{ sendingPosition }} 封，共
 						{{ prepared.recipients.length }} 封。请保持本页打开。</span
 					>
 					<n-button :disabled="stopping" @click="stopping = true">{{
@@ -371,6 +399,13 @@
 
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
+import {
+	batchEditor,
+	isSummary,
+	readBatch,
+	type BatchSummary,
+	type BatchText,
+} from '../batch-draft'
 import ComposeDraft from './ComposeDraft.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@/store'
@@ -412,8 +447,46 @@ const prepared = ref<AmandaPreview | null>(null)
 const identity = computed(() => prepared.value ?? status.value)
 const message = ref('')
 const selected = ref<string[]>([])
-const subject = ref('')
-const body = ref('')
+const reopened = ref<BatchSummary>()
+const recent = ref<BatchSummary[]>()
+const resumedAddresses = ref<string[]>([])
+const activeId = computed(() => props.reviewId ?? reopened.value?.review_ids[0])
+const eligible = computed(() =>
+	reopened.value ? resumedAddresses.value : props.expectedRecipients
+)
+const shared = ref({ subject: '', body: '' })
+const local = ref<{ subject: string; body: string }>()
+const subject = computed({
+	get: () => (local.value ?? shared.value).subject,
+	set: (value: string) => {
+		;(local.value ?? shared.value).subject = value
+	},
+})
+const body = computed({
+	get: () => (local.value ?? shared.value).body,
+	set: (value: string) => {
+		;(local.value ?? shared.value).body = value
+	},
+})
+const restored = ref(false)
+const draftNote = ref('')
+const draftProblem = ref(false)
+let editor: ReturnType<typeof batchEditor> | undefined
+function restoreShared(value: { subject: string; body: string }) {
+	shared.value = { subject: value.subject, body: value.body }
+	// A slow common-draft read may finish after the list opens. It may only
+	// initialize an untouched, empty list and must never replace a restored one.
+	if (
+		local.value &&
+		!restored.value &&
+		!local.value.subject &&
+		!local.value.body &&
+		!overridesCount.value &&
+		!prepared.value &&
+		!editor?.dirty
+	)
+		local.value = { ...shared.value }
+}
 const batchReviewed = ref(false)
 const overrides = ref<Record<string, PersonalCopy>>({})
 const fieldMode = ref(false)
@@ -501,14 +574,6 @@ watch(
 	},
 	{ deep: true, flush: 'sync' }
 )
-watch(
-	() => props.contacts,
-	() => {
-		overrides.value = {}
-		cursor.value = 0
-	},
-	{ flush: 'sync' }
-)
 const countText = ref('')
 const approved = ref(false)
 const confirming = ref(false)
@@ -516,6 +581,7 @@ const stopping = ref(false)
 const needsRefresh = ref(false)
 type Attempt = { recipient: string; pending: boolean; result?: AmandaReceipt }
 const attempts = ref<Attempt[]>([])
+const sendingPosition = ref(0)
 // A broken HTTP response does not prove the provider never saw the message.
 const unresolved = ref(new Set<string>())
 const blocked = computed(() => {
@@ -525,17 +591,15 @@ const blocked = computed(() => {
 	return map
 })
 const lookup = computed<AmandaLookup>(() => {
-	if (props.otherCampaign || !props.reviewId) return { review_id: 0 }
-	const ids = props.reviewIds
+	if (props.otherCampaign || !activeId.value) return { review_id: 0 }
+	const ids = props.reviewIds ?? reopened.value?.review_ids
 	return {
-		review_id: props.reviewId,
+		review_id: activeId.value,
 		...(ids === undefined ? {} : { review_ids: [...ids] }),
 	}
 })
 const capacity = computed(() => batchCapacity(lookup.value))
-const available = computed(() =>
-	props.expectedRecipients.filter(email => !blocked.value.has(email))
-)
+const available = computed(() => eligible.value.filter(email => !blocked.value.has(email)))
 const withinLimit = computed(() =>
 	available.value.slice(0, Math.min(capacity.value, status.value?.remaining ?? 0))
 )
@@ -573,6 +637,7 @@ const input = computed<AmandaInput>(() => ({
 const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).length)
 const ready = computed(
 	() =>
+		!draftProblem.value &&
 		!!user.isLogin &&
 		!!user.login.token &&
 		!!status.value &&
@@ -589,9 +654,7 @@ const ready = computed(
 		!!selected.value.length &&
 		selected.value.length <= capacity.value &&
 		new Set(selected.value.map(email => email.toLowerCase())).size === selected.value.length &&
-		selected.value.every(
-			email => props.expectedRecipients.includes(email) && !blocked.value.has(email)
-		)
+		selected.value.every(email => eligible.value.includes(email) && !blocked.value.has(email))
 )
 const canPreview = computed(() => !locked.value && ready.value)
 let revision = 0
@@ -615,14 +678,64 @@ watch(
 		() => props.expectedRecipients.join('\n'),
 		() => props.otherCampaign,
 		() => user.login.token,
+		() => user.isLogin,
 	],
-	reset,
+	(next, previous) => {
+		if (next[4] !== previous[4] || next[5] !== previous[5]) {
+			shared.value = { subject: '', body: '' }
+			unresolved.value.clear()
+		}
+		reopened.value = undefined
+		reset()
+	},
 	{ flush: 'post' }
 )
-onMounted(() => loadStatus(true))
+
+function draftText(): BatchText {
+	// Reopened sheets no longer have local contact columns. Freeze the resolved
+	// copies as independent edits so a missing column cannot change their text.
+	const rows = new Map(Object.entries(overrides.value))
+	if (hasFields(subject.value + body.value))
+		for (const item of copies.value) rows.set(item.recipient, item)
+	return {
+		recipients: [...selected.value],
+		subject: subject.value,
+		body: body.value,
+		individual: personal.value,
+		copies: [...rows.values()],
+	}
+}
+watch(
+	[selected, subject, body, personal, overrides],
+	() => {
+		if (stage.value === 'idle' && !needsRefresh.value && !prepared.value) editor?.queue(draftText())
+	},
+	{ deep: true, flush: 'sync' }
+)
+
+function onHidden() {
+	if (document.hidden) void editor?.flush()
+}
+function onExit(e: BeforeUnloadEvent) {
+	if (editor?.dirty) {
+		void editor.flush()
+		e.preventDefault()
+		e.returnValue = ''
+	}
+}
+onMounted(() => {
+	document.addEventListener('visibilitychange', onHidden)
+	window.addEventListener('beforeunload', onExit)
+	void loadStatus(true)
+})
 onUnmounted(() => {
 	revision++
 	controller?.abort()
+	editor?.leave()
+	if (typeof document !== 'undefined') {
+		document.removeEventListener('visibilitychange', onHidden)
+		window.removeEventListener('beforeunload', onExit)
+	}
 })
 
 const savedNotice = '每日上限已更新。未发送邮件。'
@@ -695,6 +808,15 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	editor?.leave()
+	editor = undefined
+	draftProblem.value = false
+	draftNote.value = ''
+	restored.value = false
+	local.value = undefined
+	recent.value = undefined
+	resumedAddresses.value = []
+	fieldMode.value = false
 	overrides.value = {}
 	cursor.value = 0
 	revision++
@@ -708,7 +830,12 @@ function reset() {
 	void loadStatus(true)
 }
 async function request(
-	action: 'amanda_status' | 'amanda_limit' | 'amanda_preview' | 'amanda_dispatch',
+	action:
+		| 'amanda_status'
+		| 'amanda_batch_draft'
+		| 'amanda_limit'
+		| 'amanda_preview'
+		| 'amanda_dispatch',
 	payload: object
 ) {
 	if (!user.isLogin || !user.login.token) throw new NoAccess()
@@ -729,8 +856,56 @@ function describe(error: unknown, fallback: string) {
 	if (error instanceof ReviewRefused && error.message) return error.message
 	return fallback
 }
+async function listDrafts() {
+	if (locked.value || activeId.value) return
+	const id = ++revision
+	stage.value = 'loading'
+	message.value = ''
+	try {
+		const rows = (await request('amanda_batch_draft', { action: 'list' })).recent ?? []
+		if (id !== revision) return
+		if (!Array.isArray(rows) || rows.length > 20 || !rows.every(isSummary)) throw new Error()
+		recent.value = rows
+	} catch {
+		if (id === revision) message.value = '读取名单草稿失败，请重试。'
+	} finally {
+		if (id === revision) stage.value = 'idle'
+	}
+}
+function openDraft(summary?: BatchSummary) {
+	if (props.reviewId || props.otherCampaign || working.value || props.disabled) return
+	reopened.value = summary
+	reset()
+}
+function createEditor(row: Parameters<typeof batchEditor>[0]) {
+	const token = user.login.token
+	const current = batchEditor(
+		row,
+		window,
+		async payload => {
+			if (!user.isLogin || user.login.token !== token) throw new NoAccess()
+			const task = new AbortController()
+			const timer = window.setTimeout(() => task.abort(), 20000)
+			try {
+				const reply = await requestHealth('amanda_batch_draft', payload, token, task.signal)
+				task.signal.throwIfAborted()
+				return reply
+			} finally {
+				window.clearTimeout(timer)
+			}
+		},
+		(text, failed = false) => {
+			if (editor !== current) return
+			draftNote.value = text
+			draftProblem.value = failed
+		}
+	)
+	return current
+}
 async function refresh() {
 	if (working.value) return
+	if (editor && !draftProblem.value && !(await editor.flush())) return
+	if (draftProblem.value && !needsRefresh.value) return
 	await loadStatus()
 }
 async function loadStatus(initial = false) {
@@ -743,13 +918,43 @@ async function loadStatus(initial = false) {
 		if (lookup.value.review_id && !capacity.value) throw new Error('Invalid review ids')
 		const value = await request('amanda_status', lookup.value)
 		if (version !== revision) return
-		status.value = readStatus(value, props.expectedRecipients)
+		const ids = lookup.value.review_ids ?? [lookup.value.review_id]
+		const restore =
+			capacity.value && value.can_set_limit === true && (!editor || needsRefresh.value)
+		if (restore) {
+			const data = await request('amanda_batch_draft', { action: 'get', review_ids: ids })
+			if (version !== revision) return
+			const row = readBatch(data, ids, reopened.value ? undefined : props.expectedRecipients)
+			if (reopened.value) {
+				if (!row.draft) throw new Error()
+				resumedAddresses.value = row.eligible
+			}
+			status.value = readStatus(value, eligible.value)
+			for (const address of row.attempted ?? []) unresolved.value.add(address)
+			editor?.leave()
+			editor = createEditor(row)
+			draftProblem.value = false
+			restored.value = !!row.draft
+			draftNote.value = row.draft ? '已恢复加密名单草稿' : '逐人修改和收件选择将加密保存至本名单'
+			const d = row.draft
+			local.value = d ? { subject: d.subject, body: d.body } : { ...shared.value }
+			if (d) {
+				overrides.value = Object.fromEntries(
+					d.copies.filter(c => !blocked.value.has(c.recipient)).map(c => [c.recipient, c])
+				)
+				fieldMode.value = d.individual
+				selected.value = d.recipients.filter(email => !blocked.value.has(email))
+			}
+		} else {
+			if (reopened.value && !editor) throw new Error()
+			status.value = readStatus(value, eligible.value)
+		}
 		for (const row of value.receipts) unresolved.value.delete(row.recipient)
 		needsRefresh.value = false
 		attempts.value = []
 		// The owner already picked this list. Preserve their whole choice even
 		// when it exceeds today's balance. Never dispatch a silently trimmed subset.
-		if (initial && capacity.value && available.value.length <= capacity.value)
+		if (initial && !restored.value && capacity.value && available.value.length <= capacity.value)
 			selected.value = [...available.value]
 		return status.value
 	} catch (error) {
@@ -769,15 +974,20 @@ async function preview() {
 	approved.value = false
 	confirming.value = false
 	try {
+		if (editor) {
+			editor.queue(draftText())
+			if (
+				!(await editor.flush()) ||
+				version !== revision ||
+				props.disabled ||
+				!ready.value ||
+				snapshot !== input.value
+			)
+				return
+		}
 		const value = await request('amanda_preview', snapshot)
 		if (version !== revision || props.disabled || !ready.value || snapshot !== input.value) return
-		prepared.value = readPreview(
-			value,
-			snapshot,
-			props.expectedRecipients,
-			status.value!,
-			Date.now() / 1000
-		)
+		prepared.value = readPreview(value, snapshot, eligible.value, status.value!, Date.now() / 1000)
 	} catch (error) {
 		if (version === revision)
 			message.value = describe(error, '预览失败，请刷新回执并核对名单、发件信息和邮件内容。')
@@ -792,17 +1002,13 @@ function validApproval() {
 		props.disabled ||
 		!prepared.value ||
 		!approved.value ||
-		needsRefresh.value
+		needsRefresh.value ||
+		!editor ||
+		!status.value?.can_set_limit
 	)
 		return false
 	try {
-		readPreview(
-			prepared.value,
-			input.value,
-			props.expectedRecipients,
-			status.value!,
-			Date.now() / 1000
-		)
+		readPreview(prepared.value, input.value, eligible.value, status.value!, Date.now() / 1000)
 		if (ready.value && !reason.value) return true
 	} catch {
 		// Only the exact reviewed contents may be sent, and only within this preview window.
@@ -829,6 +1035,19 @@ async function send() {
 	for (const [index, recipient] of snapshot.recipients.entries()) {
 		if (version !== revision) return
 		if (
+			stopping.value ||
+			props.disabled ||
+			!ready.value ||
+			snapshot !== input.value ||
+			(expires_at + (index === 0 ? 0 : continuationSeconds)) * 1000 <= Date.now()
+		)
+			break
+		if (!editor || !status.value?.can_set_limit) break
+		sendingPosition.value = index + 1
+		const marked = await editor.mark(recipient)
+		if (version !== revision) return
+		if (
+			!marked ||
 			stopping.value ||
 			props.disabled ||
 			!ready.value ||

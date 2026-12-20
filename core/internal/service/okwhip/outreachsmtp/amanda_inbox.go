@@ -2,8 +2,6 @@ package outreachsmtp
 
 import (
 	"bytes"
-	"context"
-	"crypto/x509"
 	"encoding/base64"
 	"io"
 	"mime"
@@ -57,7 +55,9 @@ func ValidAmandaMessageID(id string) bool {
 
 func validAmandaThread(parent, refs string) bool {
 	root, last, ok := strings.Cut(refs, " ")
-	if !ok || last != parent || !ValidAmandaMessageID(parent) {
+	// A reviewed supplement may refer directly to its own outbound root.
+	// A reply to a customer still needs both root and customer message IDs.
+	if (!ok && root != parent) || (ok && (last != parent || !ValidAmandaMessageID(parent))) {
 		return false
 	}
 	ref, ok := strings.CutPrefix(root, "<")
@@ -68,44 +68,19 @@ func validAmandaThread(parent, refs string) bool {
 	return ok && referencePattern.MatchString(ref)
 }
 
-type amandaScan struct {
-	replies []AmandaInbound
-	scanned int
-}
-
-// ReadAmandaReplies runs for owner-initiated and scheduled checks. The supplied dialer is
-// brokerhttp.DialMailbox. Match must require an accepted Amanda receipt for
-// the exact sender and reference before this session requests a body.
-func ReadAmandaReplies(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), credential string, match func(reference, sender string) bool) ([]AmandaInbound, int, error) {
-	return readAmandaReplies(ctx, dial, credential, match, nil)
-}
-
-func readAmandaReplies(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), credential string, match func(string, string) bool, roots *x509.CertPool) ([]AmandaInbound, int, error) {
-	if !AmandaEnabled() || match == nil {
-		return nil, 0, ErrDisabled
-	}
-	result, err := readMailbox(ctx, dial, AmandaEmail, credential, roots, func(c *imapclient.Client, seq imap.SeqSet) (amandaScan, error) {
-		return scanAmanda(c, seq, match)
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return result.replies, result.scanned, nil
-}
-
 var automatedFields = []string{
 	"Resent-From", "Resent-Sender", "X-Forwarded-For", "X-Forwarded-To", "X-Forwarded-From",
 	"X-Autoreply", "X-Autorespond", "X-Loop", "List-Id", "List-Unsubscribe",
 }
 
-var amandaHeaderFields = append([]string{"From", "In-Reply-To", "References", "Auto-Submitted", "Message-ID", "Subject", "Return-Path", "Precedence"}, automatedFields...)
+var amandaHeaderFields = append([]string{"From", "In-Reply-To", "References", "Auto-Submitted", "Message-ID", "Subject", "Return-Path", "Precedence", "Content-Type", "Original-Message-ID"}, automatedFields...)
 
 // AliMail rejects go-imap's quoted header names with BAD. Use IMAP atoms for
 // this one fixed header selection only. go-imap flushes the short FETCH in a
 // single Write. If the command format changes, leave the original untouched.
 // Never rewrite credentials, user data or the message part requests.
 var (
-	amandaFetchPrefix  = regexp.MustCompile(`^T[1-9][0-9]* FETCH [1-9][0-9]*(:[1-9][0-9]*)? \(UID BODY\.PEEK\[HEADER\.FIELDS \($`)
+	amandaFetchPrefix  = regexp.MustCompile(`^T[1-9][0-9]* (?:UID )?FETCH [1-9][0-9]*(?:[:,][1-9][0-9]*)* \(UID BODY\.PEEK\[HEADER\.FIELDS \($`)
 	amandaQuotedFields = []byte(`"` + strings.Join(amandaHeaderFields, `" "`) + `")]<0.8192>)` + "\r\n")
 	amandaAtomFields   = []byte(strings.Join(amandaHeaderFields, " ") + ")]<0.8192>)\r\n")
 )
@@ -128,7 +103,7 @@ func (c aliHeaderConn) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-var autoSubject = regexp.MustCompile("(?i)^(?:fwd?|转发|自动回复|auto[ -]?reply|automatic reply|out of office)[:： ]")
+var autoSubject = regexp.MustCompile("(?i)^(?:fwd?|转发|自动回复|auto[ -]?reply|automatic reply|out of office|vacation reply|delivery status notification|undeliverable)(?:[:： ]|$)")
 
 func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
 	var empty AmandaInbound
@@ -149,7 +124,8 @@ func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
 			return empty, false
 		}
 	}
-	if h.Get("Return-Path") == "<>" {
+	if len(h["Return-Path"]) > 1 || h.Get("Return-Path") == "<>" || len(h["Precedence"]) > 1 ||
+		len(h["Content-Type"]) > 1 || strings.HasPrefix(strings.ToLower(h.Get("Content-Type")), "multipart/report") || daemonSender(r.Sender) {
 		return empty, false
 	}
 	switch strings.ToLower(h.Get("Precedence")) {
@@ -167,37 +143,65 @@ func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
 	return AmandaInbound{Reference: r.Reference, Sender: r.Sender, MessageID: h.Get("Message-ID"), Subject: subj}, true
 }
 
-// Use UID rather than sequence numbers after matching. EXPUNGE can move an
-// unrelated message into the same sequence slot between FETCH commands.
-func scanAmanda(c *imapclient.Client, seq imap.SeqSet, match func(string, string) bool) (amandaScan, error) {
-	var result amandaScan
+// Only approved UIDs may reach BODYSTRUCTURE or body requests. EXPUNGE can
+// move an unrelated message into the same sequence slot between commands.
+func scanAmanda(c *imapclient.Client, uids []imap.UID, lookup AmandaReceiptLookup) (AmandaScan, error) {
+	var result AmandaScan
 	header := &imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: amandaHeaderFields, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
-	headers, err := readSections(c, seq, header)
-	if err != nil {
-		return result, err
+	targets := imap.UIDSetNum(uids...)
+	headers, err := readSections(c, targets, header)
+	if err != nil || len(headers) != len(uids) {
+		return result, ErrTransport
 	}
-	result.scanned = len(headers)
+	result.Scanned = len(headers)
 	approved := make(map[imap.UID]AmandaInbound)
+	reports := make(map[imap.UID]AmandaDeliveryReport)
 	var ids imap.UIDSet
 	for uid, raw := range headers {
+		if !targets.Contains(uid) {
+			return result, ErrTransport
+		}
 		r, ok := parseAmandaHeader(raw)
-		if ok && match(r.Reference, r.Sender) {
+		if !ok {
+			ref := reportReference(raw)
+			if ref == "" {
+				continue
+			}
+			recipient, err := lookup(ref)
+			if err != nil {
+				return result, err
+			}
+			if ValidAmandaRecipient(recipient) {
+				reports[uid] = AmandaDeliveryReport{Reference: ref, Recipient: recipient}
+			}
+			continue
+		}
+		recipient, err := lookup(r.Reference)
+		if err != nil {
+			return result, err
+		}
+		if strings.EqualFold(recipient, r.Sender) {
 			approved[uid] = r
 			ids.AddNum(uid)
 		}
+	}
+	result.Reports, err = readDeliveryReports(c, reports)
+	if err != nil {
+		return result, err
 	}
 	if len(approved) == 0 {
 		return result, nil
 	}
 	meta, err := c.Fetch(ids, &imap.FetchOptions{InternalDate: true, BodyStructure: &imap.FetchItemBodyStructure{Extended: true}}).Collect()
-	if err != nil || len(meta) > len(approved) {
+	if err != nil || len(meta) != len(approved) {
 		return result, ErrTransport
 	}
 	// Group by MIME path so even a full inbox usually needs only one or two
 	// body requests. Never fetch an entire multipart message or an attachment.
 	type group struct {
-		path []int
-		ids  imap.UIDSet
+		path  []int
+		ids   imap.UIDSet
+		count int
 	}
 	var groups []*group
 	parts := make(map[imap.UID]*imap.BodyStructureSinglePart)
@@ -219,13 +223,14 @@ func scanAmanda(c *imapclient.Client, seq imap.SeqSet, match func(string, string
 			groups = append(groups, &group{path: path})
 		}
 		groups[i].ids.AddNum(m.UID)
+		groups[i].count++
 	}
 	var order []imap.UID
 	for _, g := range groups {
 		section := &imap.FetchItemBodySection{Peek: true, Part: g.path, Partial: &imap.SectionPartial{Size: maxReplyBytes}}
 		blocks, err := readSections(c, g.ids, section)
-		if err != nil {
-			return result, err
+		if err != nil || len(blocks) != g.count {
+			return result, ErrTransport
 		}
 		for uid, block := range blocks {
 			if !g.ids.Contains(uid) {
@@ -233,7 +238,8 @@ func scanAmanda(c *imapclient.Client, seq imap.SeqSet, match func(string, string
 			}
 			r := approved[uid]
 			r.Body = decodeReply(block, parts[uid])
-			if r.Body != "" {
+			// A matched, subject-only message can be an explicit opt-out.
+			if r.Body != "" || (r.Subject != "" && len(bytes.TrimSpace(block)) == 0) {
 				approved[uid] = r
 				order = append(order, uid)
 			}
@@ -243,7 +249,7 @@ func scanAmanda(c *imapclient.Client, seq imap.SeqSet, match func(string, string
 	// including messages fetched in different MIME groups.
 	slices.Sort(order)
 	for _, uid := range order {
-		result.replies = append(result.replies, approved[uid])
+		result.Replies = append(result.Replies, approved[uid])
 	}
 	return result, nil
 }
@@ -414,6 +420,11 @@ func replyHTML(raw []byte) string {
 		case "style", "script", "head", "template", "iframe", "svg", "noscript":
 			if kind == html.StartTagToken {
 				skip = name
+			}
+		case "blockquote":
+			if kind == html.StartTagToken {
+				// Preserve quotation boundaries for opt-out classification.
+				b.WriteString("\n> ")
 			}
 		case "br", "p", "div", "li", "tr":
 			b.WriteByte('\n')

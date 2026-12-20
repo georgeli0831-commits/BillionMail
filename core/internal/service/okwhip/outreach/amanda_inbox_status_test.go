@@ -64,13 +64,13 @@ func TestAmandaInboxPostgres(t *testing.T) {
 		{Reference: first, Sender: "buyer@vendor.invalid", MessageID: "<b@vendor.invalid>", Subject: "Second", Body: "Question two", ReceivedAt: now.Unix() - 1},
 		{Reference: other, Sender: "buyer@vendor.invalid", MessageID: "<c@vendor.invalid>", Subject: "Other", Body: "Unrelated", ReceivedAt: now.Unix() - 2},
 	}
-	scan := func(_ context.Context, _ string, match func(string, string) bool) ([]outreachsmtp.AmandaInbound, int, error) {
+	scan := func(_ context.Context, _ string, c outreachsmtp.AmandaCursor, lookup outreachsmtp.AmandaReceiptLookup) (outreachsmtp.AmandaScan, error) {
 		for _, v := range incoming {
-			if !match(v.Reference, v.Sender) {
+			if addr, err := lookup(v.Reference); err != nil || addr != v.Sender {
 				t.Fatal("missing accepted envelope")
 			}
 		}
-		return incoming, len(incoming), nil
+		return syntheticReplies(c, incoming), nil
 	}
 	scanned, err := s.syncInbox(ctx, db, actor, scan)
 	if err != nil || scanned.Synced != 3 || len(scanned.Threads) != 0 {
@@ -126,8 +126,8 @@ func TestAmandaInboxPostgres(t *testing.T) {
 		t.Fatal("draft refresh lost")
 	}
 	incoming[0].MessageID = "<late@vendor.invalid>"
-	if _, err = s.syncInbox(ctx, db, actor, func(context.Context, string, func(string, string) bool) ([]outreachsmtp.AmandaInbound, int, error) {
-		return incoming, 3, ErrUnavailable
+	if _, err = s.syncInbox(ctx, db, actor, func(context.Context, string, outreachsmtp.AmandaCursor, outreachsmtp.AmandaReceiptLookup) (outreachsmtp.AmandaScan, error) {
+		return syntheticReplies(outreachsmtp.AmandaCursor{}, incoming), ErrUnavailable
 	}); err == nil {
 		t.Fatal("partial scan succeeded")
 	}

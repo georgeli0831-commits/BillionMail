@@ -19,7 +19,11 @@ func (*AmandaSendIndexInput) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-type AmandaSendIndexData = bulkmail.SendIndexData
+type AmandaSendIndexData struct {
+	bulkmail.SendIndexData
+	// null means unavailable, distinct from a successful empty lookup.
+	Companies []amandaCompanyRow `json:"companies"`
+}
 type AmandaSendIndexRow = bulkmail.SendIndexRow
 
 // Apply the same owner and mailbox checks as AmandaGroups. Release the
@@ -38,5 +42,5 @@ func AmandaSendIndex(ctx context.Context, db gdb.DB, actor int64, _ AmandaSendIn
 	if err != nil {
 		return AmandaSendIndexData{}, ErrUnavailable
 	}
-	return out, nil
+	return AmandaSendIndexData{SendIndexData: out, Companies: amandaCompanyIndex(ctx, db, actor, status.Sender, out.Salt)}, nil
 }

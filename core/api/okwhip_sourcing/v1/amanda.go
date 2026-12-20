@@ -46,3 +46,7 @@ type MailAmandaPreviewReq struct {
 type MailAmandaDispatchReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_dispatch" method:"post" tags:"邮件营销" summary:"负责人确认后用 Amanda 提交本批中的一封"`
 }
+
+type MailAmandaFollowupReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_followup" method:"post" tags:"邮件回复" summary:"负责人登记或结束原信补件提醒"`
+}

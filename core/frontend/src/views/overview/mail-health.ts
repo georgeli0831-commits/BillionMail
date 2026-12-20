@@ -86,6 +86,8 @@ export async function requestHealth(
 		| 'amanda_groups'
 		| 'amanda_ai_draft'
 		| 'amanda_compose_draft'
+		| 'amanda_batch_draft'
+		| 'amanda_followup'
 		| 'amanda_send_index'
 		| 'amanda_inbox'
 		| 'amanda_preferences'

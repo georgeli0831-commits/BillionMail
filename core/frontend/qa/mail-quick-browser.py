@@ -39,6 +39,9 @@ class Fixture:
             for channel, mode in [('single', 'template'), ('amanda', 'plain')]}
         self.gets = []
         self.writes = []
+        self.saved = []
+        self.batches = {}
+        self.batch_reads = []
 
     def group_result(self, inp):
         op = inp['action']
@@ -79,7 +82,36 @@ class Fixture:
             current.update(version=current['version'] + 1, updated_at=int(time.time()))
         return current
 
+    def batch_result(self, inp):
+        # No mark/dispatch operations are accepted by these offline editor tests.
+        if inp == {'action': 'list'}:
+            return dict(recent=[dict(review_ids=list(ids), updated_at=d['updated_at'])
+                                for ids, d in self.batches.items()])
+        ids = tuple(inp['review_ids'])
+        assert 1 <= len(ids) <= 20 and len(set(ids)) == len(ids)
+        assert all(isinstance(i, int) and 1 <= i <= len(self.saved) for i in ids)
+        addresses = [email for i in ids for email in self.saved[i - 1]]
+        current = self.batches.get(ids, dict(version=0, updated_at=0))
+        if inp['action'] == 'get':
+            assert set(inp) == {'action', 'review_ids'}
+            self.batch_reads.append(ids)
+            return dict(current, review_ids=list(ids), eligible=addresses)
+        assert inp['action'] == 'save' and inp['version'] == current['version']
+        assert set(inp) == {'action', 'review_ids', 'version', 'draft'}
+        d = inp['draft']
+        assert set(d) == {'recipients', 'copies', 'individual', 'subject', 'body'}
+        assert all(set(item) == {'recipient', 'subject', 'body'} for item in d['copies'])
+        for rows in [d['recipients'], [item['recipient'] for item in d['copies']]]:
+            assert len(rows) == len(set(rows)) and set(rows) <= set(addresses)
+        self.batches[ids] = dict(version=current['version'] + 1, updated_at=self.now, draft=d)
+        return dict(review_ids=list(ids), version=self.batches[ids]['version'], updated_at=self.now)
+
     def mail(self, action, inp):
+        if action == 'batch_draft':
+            return self.batch_result(inp)
+        if action == 'send_index':
+            assert inp == {}
+            return dict(salt='f'*32, rows=[], companies=[])
         if action == 'groups':
             return self.group_result(inp)
         if action == 'compose_draft':
@@ -268,6 +300,8 @@ def exercise(browser, root, width, screenshots):
         page.locator('.n-tabs-tab', has_text='Amanda · 批量直发').click()
         expect(page.locator('.n-tabs-tab--active')).to_have_text('Amanda · 批量直发')
         check_order(names)
+        page.get_by_role('button', name='查看最近的名单草稿').click()
+        expect(page.get_by_text('没有已保存的名单草稿。', exact=True)).to_be_visible()
         quick.get_by_text('展会客户', exact=True).click()
         expect(manager.locator('h3 bdi')).to_have_text('展会客户')
         manager.get_by_text('全选当前结果（2）', exact=True).click()
@@ -277,6 +311,7 @@ def exercise(browser, root, width, screenshots):
         expect(chosen).to_have_count(2)
         expect(chosen.nth(0)).to_contain_text(BUYER)
         expect(chosen.nth(1)).to_contain_text(BUYER2)
+        expect(page.get_by_label('已选邮箱的公司往来')).to_contain_text('2 个邮箱未关联')
         snapshot('amanda')
         assert server.writes and all(w['channel'] == 'single' for w in server.writes)
         assert server.drafts['single']['body'] == BODY and server.drafts['single']['subject'] == SUBJECT

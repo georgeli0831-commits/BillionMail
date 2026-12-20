@@ -21,11 +21,12 @@ class ManualFixture(fixture['Fixture']):
     def __init__(self, dist):
         super().__init__(dist)
         self.queries = 0
-        self.saved = []
 
     def mail(self, action, inp):
         if action == 'status':
             assert inp.get('review_id') in range(0, len(self.saved) + 1)
+            assert inp == dict(review_id=inp['review_id']) or inp == dict(
+                review_id=inp['review_id'], review_ids=[inp['review_id']])
             return super().mail(action, dict(review_id=0))
         if action != 'send_index':
             return super().mail(action, inp)
@@ -36,7 +37,7 @@ class ManualFixture(fixture['Fixture']):
         def key(address):
             return hashlib.sha256((salt + ':' + address).encode()).hexdigest()
 
-        return dict(salt=salt, rows=[
+        return dict(salt=salt, companies=[], rows=[
             dict(key=key(SENT), sent_at=self.now, pending=False),
             dict(key=key(PENDING), sent_at=0, pending=True)])
 
@@ -163,6 +164,7 @@ def exercise(browser, dist, width, folder):
         expect(manual).to_contain_text('已添加 0 / 1000')
         expect(save).to_be_disabled()
         assert server.saved == [[FIRST, OTHER], [FIRST]] and not server.writes
+        assert server.batch_reads == [(1,), (2,)] and not server.batches
         assert not server.violations, server.violations
         print(width, 'passed: blank tools, manual entry, batch paste, duplicate, detection, exclusion, two isolated lists, no delivery')
     except Exception:

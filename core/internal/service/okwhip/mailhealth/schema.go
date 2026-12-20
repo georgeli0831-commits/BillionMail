@@ -50,6 +50,12 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_inbox (
  actor BIGINT PRIMARY KEY CHECK(actor>0), last_sync BIGINT NOT NULL DEFAULT 0, sync_error BOOLEAN NOT NULL DEFAULT false,
  next_sync BIGINT NOT NULL DEFAULT 0, draft_revision BIGINT NOT NULL DEFAULT 0)`,
+		amandaInboxCursorSchema,
+		amandaBatchDraftSchema,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_followups (
+ actor BIGINT NOT NULL CHECK(actor>0), thread_ref TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference),
+ version BIGINT NOT NULL CHECK(version>0), due BIGINT NOT NULL CHECK(due>0), content TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('open','closed','submitted')), PRIMARY KEY(actor,thread_ref))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_preset_queue (
  actor BIGINT NOT NULL CHECK(actor>0), message_id BIGINT NOT NULL REFERENCES okwhip_amanda_messages(id),
  version BIGINT NOT NULL CHECK(version>0), expires BIGINT NOT NULL CHECK(expires>0), PRIMARY KEY(actor,message_id))`,

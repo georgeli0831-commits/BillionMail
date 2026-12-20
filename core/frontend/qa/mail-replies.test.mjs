@@ -631,3 +631,80 @@ test('disabled, uncertain, over-quota and malformed conversations fail closed', 
 	page.draft.value = '资'.repeat(10667)
 	assert.equal(page.canPreview.value, false)
 })
+
+test('global search, older pages and owner supplement never reuse a normal reply confirmation', async () => {
+	const root = {
+		...thread,
+		company: 'Demo Kitchen',
+		can_plan: true,
+		followup: {
+			date: '2030-01-07',
+			status: 'open',
+			version: 3,
+			request: 'Specs',
+			note: 'Package details',
+		},
+		has_more: true,
+		before: '13',
+		messages: [{ id: '13', direction: 'out', state: 'accepted', body: 'Quote', at: 1700000000 }],
+	}
+	const { page, calls } = await fixture({
+		list: args => ({
+			...settings,
+			scanned: 80,
+			synced: 2,
+			total: 101,
+			today: '2030-01-07',
+			threads: [
+				args.history
+					? {
+							...root,
+							has_more: false,
+							messages: [{ ...root.messages[0], id: '10', at: 1699999999 }],
+						}
+					: root,
+			],
+		}),
+	})
+	await page.switchView('waiting')
+	page.lookup.value = 'Demo'
+	await page.searchAll()
+	await page.changePage(1)
+	assert.deepEqual(calls.at(-1), [
+		'amanda_threads',
+		{ sync: false, view: 'waiting', query: 'Demo', page: 1 },
+	])
+	await page.older()
+	assert.deepEqual(calls.at(-1), ['amanda_threads', { history: root.id, before: '13' }])
+	assert.equal(page.active.value.messages.length, 2)
+	page.draft.value = 'Requested specifications'
+	await page.preview()
+	assert.deepEqual(calls.at(-1), [
+		'amanda_reply_preview',
+		{ thread_id: root.id, body: page.draft.value, followup_version: 3 },
+	])
+	assert.equal(page.prepared.value.subject, root.subject)
+	assert.ok(!calls.some(([k]) => k.includes('dispatch')))
+})
+
+test('an unplanned, paused or not-yet-due outbound thread never offers a direct send', async () => {
+	const outbound = {
+		...thread,
+		can_plan: true,
+		messages: [{ id: '9', direction: 'out', state: 'accepted', body: 'Quote', at: 1700000000 }],
+	}
+	const plan = { status: 'open', version: 1, date: '2030-02-10', request: 'Specs', note: 'Package' }
+	for (const patch of [
+		{},
+		{ followup: { ...plan, paused: 'Customer replied' } },
+		{ followup: plan, can_reply: false, block_reason: 'not due' },
+		{ followup: { ...plan, status: 'submitted' } },
+	]) {
+		const { page, calls } = await fixture({
+			list: () => ({ ...settings, threads: [{ ...outbound, ...patch }] }),
+		})
+		page.draft.value = 'Requested'
+		await page.preview()
+		assert.deepEqual(calls, [['amanda_threads', { sync: false }]])
+	}
+})

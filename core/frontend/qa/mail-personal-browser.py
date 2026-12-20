@@ -45,7 +45,7 @@ class PersonalFixture(manual['ManualFixture']):
                            fingerprint=str(expires) + '.' + 'a' * 64)
             return preview
         if action == 'compose_draft' and inp['action'] == 'save':
-            # Individual edits are ephemeral. Only a common template may be persisted.
+            # The common draft must never receive personal names or individual edits.
             assert inp['subject'] == SUBJECT and inp['body'] == BODY
         if action == 'dispatch':
             raise AssertionError('unexpected dispatch')
@@ -80,15 +80,17 @@ def exercise(browser, dist, width, folder):
         picker.locator('textarea').fill(FIRST + '\tAlice\tExample A\n' + OTHER + '\tBob\tExample B')
         button('批量添加').click()
         expect(picker).to_contain_text('未查到 2')
-        button('核对并保存所选名单').click()
-        expect(page.get_by_text('名单 #1', exact=False).first).to_be_visible()
-        button('全选 2 人').click()
+        # Start with an unbound common template, then keep list edits isolated.
         button('AI 个性化拟稿').click()
         assert not server.ai_calls
         button('生成草稿').click()
         expect(page.locator('.proposal')).to_contain_text(BODY)
         assert server.ai_calls == 1
         button('使用这份草稿').click()
+        expect(page.locator('.compose-draft:visible')).to_contain_text('草稿已保存')
+        button('核对并保存所选名单').click()
+        expect(page.get_by_text('名单 #1', exact=False).first).to_be_visible()
+        button('全选 2 人').click()
         editor = page.locator('.personal-copy')
         title = editor.locator('input')
         body = editor.locator('textarea')
@@ -155,8 +157,35 @@ def exercise(browser, dist, width, folder):
         button('全选 1 人').click()
         expect(title).to_have_value('Your enquiry for Example Sheet')
         expect(body).to_have_value('Hi Sandy,\n\nWould a short catalog help Example Sheet?')
+        assert server.drafts['amanda']['body'] == BODY
+        assert server.batches[(1,)]['draft']['recipients'] == [FIRST, OTHER]
+        assert [item['subject'] for item in server.batches[(1,)]['draft']['copies']] == [
+            'First edited', 'Second edited']
+        # A new browser context has no local state and can only recover server drafts.
+        context.close()
+        context = browser.new_context(viewport=dict(width=width, height=970), service_workers='block')
+        context.route('**/*', server.intercept)
+        if hasattr(context, 'route_web_socket'):
+            context.route_web_socket('**/*', lambda sock: sock.close())
+        page = context.new_page()
+        page.set_default_timeout(6500)
+        page.on('pageerror', lambda exc: server.violations.append(str(exc)[:120]))
+        page.add_init_script("""localStorage.setItem('UserStore', JSON.stringify({login:{
+            token:'synthetic-fixture',expire:Date.now()+900000}}))""")
+        page.goto(ORIGIN + '/market?mode=amanda')
+        button('查看最近的名单草稿').click()
+        page.get_by_role('button', name='名单 #1 · 1 组').click()
+        expect(page.get_by_text('已恢复加密名单草稿', exact=True)).to_be_visible()
+        editor = page.locator('.personal-copy')
+        expect(editor.locator('input')).to_have_value('First edited')
+        expect(editor.locator('textarea')).to_have_value(FIRST_COPY + ' First edit.')
+        button('下一封').click()
+        expect(editor.locator('input')).to_have_value('Second edited')
+        expect(editor.locator('textarea')).to_have_value(SECOND_COPY + ' Second edit.')
+        expect(button('预览并审核邮件')).to_be_disabled()
+        snapshot('resumed')
         assert server.ai_calls == 2 and server.previews == 1 and not server.violations, server.violations
-        print(width, 'passed: AI options only, local names, separate edits, approval reset, two-copy preview, list isolation, no dispatch')
+        print(width, 'passed: AI options only, local names, separate edits, approval reset, two-copy preview, list isolation, fresh-context restore, no dispatch')
     except Exception:
         if folder:
             page.screenshot(path=folder / f'personal-failure-{width}.png')

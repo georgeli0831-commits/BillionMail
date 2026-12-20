@@ -81,6 +81,10 @@ func (d AmandaComposeDraftData) associatedData(actor int64) []byte {
 }
 
 func (d AmandaComposeDraftData) seal(actor int64) (string, error) {
+	return sealAmandaDraft(d, d.associatedData(actor))
+}
+
+func sealAmandaDraft(d any, associated []byte) (string, error) {
 	box, err := messageCipher()
 	if err != nil {
 		return "", err
@@ -94,10 +98,10 @@ func (d AmandaComposeDraftData) seal(actor int64) (string, error) {
 		return "", err
 	}
 	defer clear(raw)
-	return base64.RawStdEncoding.EncodeToString(box.Seal(nonce, nonce, raw, d.associatedData(actor))), nil
+	return base64.RawStdEncoding.EncodeToString(box.Seal(nonce, nonce, raw, associated)), nil
 }
 
-func (d *AmandaComposeDraftData) open(actor int64, content string) error {
+func openAmandaDraft(content string, associated []byte, dst any) error {
 	box, err := messageCipher()
 	if err != nil {
 		return err
@@ -106,13 +110,20 @@ func (d *AmandaComposeDraftData) open(actor int64, content string) error {
 	if err != nil || len(sealed) < box.NonceSize()+box.Overhead() {
 		return ErrUnavailable
 	}
-	raw, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], d.associatedData(actor))
+	raw, err := box.Open(nil, sealed[:box.NonceSize()], sealed[box.NonceSize():], associated)
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer clear(raw)
+	if json.Unmarshal(raw, dst) != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func (d *AmandaComposeDraftData) open(actor int64, content string) error {
 	var decoded AmandaComposeDraftData
-	if json.Unmarshal(raw, &decoded) != nil || decoded.Channel != d.Channel || decoded.Version != d.Version ||
+	if openAmandaDraft(content, d.associatedData(actor), &decoded) != nil || decoded.Channel != d.Channel || decoded.Version != d.Version ||
 		decoded.UpdatedAt != d.UpdatedAt || !decoded.valid() {
 		return ErrUnavailable
 	}

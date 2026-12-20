@@ -79,6 +79,11 @@ func saveMailbox(ctx context.Context, db gdb.DB, actor int64, in mailboxRequest)
 func decodeHealth[I any](body []byte, input *I) error {
 	limit := 48 << 10
 	switch any(input).(type) {
+	case *outreach.AmandaBatchDraftInput:
+		if len(body) > 1<<20 {
+			return strictjson.ErrInvalid
+		}
+		return strictjson.DecodeNested(body, input)
 	case *outreach.AmandaComposeDraftInput:
 		limit = 1 << 20
 	case *outreach.AmandaDraft, *amandaConfirmRequest:
@@ -142,7 +147,7 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 	result, err := operation(ctx, db, actor, input)
 	if err != nil {
 		switch any(input).(type) {
-		case outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
+		case outreach.AmandaBatchDraftInput, outreach.AmandaFollowupInput, outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
 			return fail(1006, outreach.PublicError(err))
 		}
 		if receipt, ok := any(result).(outreach.Receipt); ok {

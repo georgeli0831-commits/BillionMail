@@ -72,3 +72,7 @@ func (c *ControllerV1) MailAmandaDispatch(ctx context.Context, _ *v1.MailAmandaD
 		})
 	})
 }
+
+func (c *ControllerV1) MailAmandaFollowup(ctx context.Context, _ *v1.MailAmandaFollowupReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaFollowup)
+}
