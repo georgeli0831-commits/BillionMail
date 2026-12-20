@@ -3,6 +3,7 @@ package outreach
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,21 +14,30 @@ import (
 )
 
 var (
-	ErrGroupInput    = errors.New("请核对分组操作、邮箱格式并确认本次更改")
-	ErrGroupName     = errors.New("分组名需为 1 至 60 个字符，且不能与已有分组重名")
-	ErrGroupChanged  = errors.New("分组或成员已变化，请刷新分组后重试")
-	ErrGroupCapacity = errors.New("每个分组最多 1,000 人，请减少本次选择")
+	ErrProfileInput    = errors.New("请检查客户资料，联系人最多 100 字，公司最多 180 字，邮箱需属于所选名单且不能重复")
+	ErrProfileConflict = errors.New("已有联系人或公司与本次资料不同，本次未保存。请核对后再试")
+	ErrGroupInput      = errors.New("请核对分组操作、邮箱格式并确认本次更改")
+	ErrGroupName       = errors.New("分组名需为 1 至 60 个字符，且不能与已有分组重名")
+	ErrGroupChanged    = errors.New("分组或成员已变化，请刷新分组后重试")
+	ErrGroupCapacity   = errors.New("每个分组最多 1,000 人，请减少本次选择")
 )
 
+type AmandaGroupProfile struct {
+	Email   string `json:"email"`
+	Contact string `json:"contact"`
+	Company string `json:"company"`
+}
+
 type AmandaGroupInput struct {
-	Action     string   `json:"action"`
-	GroupID    int64    `json:"group_id"`
-	Name       string   `json:"name"`
-	Recipients []string `json:"recipients"`
-	Version    int64    `json:"version"`
-	Confirmed  bool     `json:"confirmed"`
-	PinIDs     []int64  `json:"pin_ids"`
-	PinVersion *int64   `json:"pin_version,omitempty"`
+	Profiles   []AmandaGroupProfile `json:"profiles,omitempty"`
+	Action     string               `json:"action"`
+	GroupID    int64                `json:"group_id"`
+	Name       string               `json:"name"`
+	Recipients []string             `json:"recipients"`
+	Version    int64                `json:"version"`
+	Confirmed  bool                 `json:"confirmed"`
+	PinIDs     []int64              `json:"pin_ids"`
+	PinVersion *int64               `json:"pin_version,omitempty"`
 }
 
 type AmandaGroup struct {
@@ -38,11 +48,12 @@ type AmandaGroup struct {
 }
 
 type AmandaGroupData struct {
-	Groups     []AmandaGroup `json:"groups"`
-	GroupID    int64         `json:"group_id"`
-	Recipients []string      `json:"recipients"`
-	PinIDs     []int64       `json:"pin_ids"`
-	PinVersion int64         `json:"pin_version"`
+	Profiles   []AmandaGroupProfile `json:"profiles,omitempty"`
+	Groups     []AmandaGroup        `json:"groups"`
+	GroupID    int64                `json:"group_id"`
+	Recipients []string             `json:"recipients"`
+	PinIDs     []int64              `json:"pin_ids"`
+	PinVersion int64                `json:"pin_version"`
 }
 
 func groupControl(s string) bool {
@@ -85,6 +96,9 @@ func groupMembers(addresses []string) ([]string, error) {
 }
 
 func (in *AmandaGroupInput) validate() error {
+	if in.Profiles != nil && in.Action != "add" && in.Action != "profiles" {
+		return ErrGroupInput
+	}
 	if in.Action == "set_pins" {
 		if !in.Confirmed || in.GroupID != 0 || in.Name != "" || in.Recipients != nil || in.Version != 0 ||
 			in.PinVersion == nil || *in.PinVersion <= 0 || in.PinIDs == nil || len(in.PinIDs) > 8 {
@@ -103,7 +117,7 @@ func (in *AmandaGroupInput) validate() error {
 		return ErrGroupInput
 	}
 	switch in.Action {
-	case "list", "members", "create", "rename", "delete", "add", "remove", "shortcuts":
+	case "list", "members", "create", "rename", "delete", "add", "remove", "shortcuts", "profiles":
 	default:
 		return ErrGroupInput
 	}
@@ -140,6 +154,44 @@ func (in *AmandaGroupInput) validate() error {
 	} else if len(in.Recipients) != 0 {
 		return ErrGroupInput
 	}
+	if in.Action == "profiles" || in.Profiles != nil {
+		return in.validateProfiles()
+	}
+	return nil
+}
+
+func validProfileField(value string, limit int) bool {
+	if groupControl(value) || strings.ContainsAny(value, "@{}<>") || strings.ContainsRune(value, utf8.RuneError) || utf8.RuneCountInString(value) > limit {
+		return false
+	}
+	field := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(value), "'\""))
+	return field == "" || !strings.ContainsRune("=+-@", rune(field[0]))
+}
+
+func (in *AmandaGroupInput) validateProfiles() error {
+	if len(in.Profiles) == 0 || len(in.Profiles) > bulkmail.MaxAmandaRecipients {
+		return ErrProfileInput
+	}
+	allowed := make(map[string]bool, len(in.Recipients))
+	for _, member := range in.Recipients {
+		allowed[strings.ToLower(member)] = true
+	}
+	seen := make(map[string]bool, len(in.Profiles))
+	rows := make([]AmandaGroupProfile, 0, len(in.Profiles))
+	for _, p := range in.Profiles {
+		address, err := groupMembers([]string{p.Email})
+		if err != nil || !validProfileField(p.Contact, 100) || !validProfileField(p.Company, 180) {
+			return ErrProfileInput
+		}
+		p.Email = strings.ToLower(address[0])
+		p.Contact, p.Company = strings.TrimSpace(p.Contact), strings.TrimSpace(p.Company)
+		if seen[p.Email] || in.Action == "add" && !allowed[p.Email] || (p.Contact == "" && p.Company == "") {
+			return ErrProfileInput
+		}
+		seen[p.Email] = true
+		rows = append(rows, p)
+	}
+	in.Profiles = rows
 	return nil
 }
 
@@ -162,7 +214,23 @@ func AmandaGroups(ctx context.Context, db gdb.DB, actor int64, in AmandaGroupInp
 		if err := out.loadPins(ctx, tx, a.actor); err != nil {
 			return err
 		}
-		return out.load(ctx, tx, a.actor)
+		if in.Action == "remove" || in.Action == "delete" {
+			// Keep a shared profile only while this owner has another membership.
+			if _, err := tx.Ctx(ctx).Exec(`DELETE FROM okwhip_amanda_group_profiles p WHERE p.actor=? AND NOT EXISTS (
+ SELECT 1 FROM okwhip_amanda_groups g JOIN okwhip_amanda_group_members m ON m.group_id=g.id
+ WHERE g.actor=p.actor AND m.email_key=p.email_key)`, a.actor); err != nil {
+				return err
+			}
+		}
+		if err := out.load(ctx, tx, a.actor); err != nil {
+			return err
+		}
+		if len(in.Profiles) > 0 {
+			if err := out.fillProfiles(tx.Ctx(ctx), a.actor, in.Profiles); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return AmandaGroupData{}, safe(err)
@@ -281,5 +349,98 @@ func (out *AmandaGroupData) load(ctx context.Context, tx gdb.TX, actor int64) er
 	for _, m := range members {
 		out.Recipients = append(out.Recipients, m["address"].String())
 	}
+	out.Profiles, err = loadGroupProfiles(tx.Ctx(ctx), actor, out.Recipients)
+	return err
+}
+
+// Only the delivery address of a verified group member or eligible review can
+// reach this lookup. Bind the encrypted fields to both owner and address.
+func profileBinding(actor int64, key string) []byte {
+	return []byte(fmt.Sprintf("okwhip:amanda:group-profile:v1:%d:%s", actor, key))
+}
+
+func loadGroupProfiles(tx gdb.TX, actor int64, addresses []string) ([]AmandaGroupProfile, error) {
+	if len(addresses) == 0 {
+		return nil, nil
+	}
+	args := []any{actor}
+	for _, address := range addresses {
+		args = append(args, strings.ToLower(address))
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(addresses)), ",")
+	rows, err := tx.GetAll(`SELECT p.email_key,p.content FROM okwhip_amanda_group_profiles p
+ WHERE p.actor=? AND p.email_key IN (`+marks+`) AND EXISTS (
+ SELECT 1 FROM okwhip_amanda_groups g JOIN okwhip_amanda_group_members m ON m.group_id=g.id
+ WHERE g.actor=p.actor AND m.email_key=p.email_key)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	existing := make(map[string]AmandaGroupProfile, len(rows))
+	for _, row := range rows {
+		key := row["email_key"].String()
+		var profile AmandaGroupProfile
+		if openAmandaDraft(row["content"].String(), profileBinding(actor, key), &profile) != nil || key != profile.Email {
+			return nil, ErrUnavailable
+		}
+		existing[key] = profile
+	}
+	return orderedProfiles(addresses, existing), nil
+}
+
+func orderedProfiles(addresses []string, profiles map[string]AmandaGroupProfile) []AmandaGroupProfile {
+	var result []AmandaGroupProfile
+	for _, address := range addresses {
+		if p, ok := profiles[strings.ToLower(address)]; ok {
+			p.Email = address
+			result = append(result, p)
+		}
+	}
+	return result
+}
+
+// All changes run inside the same owner transaction and delivery lock as
+// membership edits. No field is overwritten and no partial batch is saved.
+func (out *AmandaGroupData) fillProfiles(tx gdb.TX, actor int64, incoming []AmandaGroupProfile) error {
+	members := make(map[string]bool, len(out.Recipients))
+	for _, address := range out.Recipients {
+		members[strings.ToLower(address)] = true
+	}
+	current := make(map[string]AmandaGroupProfile, len(out.Profiles))
+	for _, p := range out.Profiles {
+		current[strings.ToLower(p.Email)] = p
+	}
+	args := make([]any, 0, 3*len(incoming))
+	for _, p := range incoming {
+		if !members[p.Email] {
+			return ErrGroupChanged
+		}
+		old := current[p.Email]
+		if (old.Contact != "" && p.Contact != "" && p.Contact != old.Contact) || (old.Company != "" && p.Company != "" && p.Company != old.Company) {
+			return ErrProfileConflict
+		}
+		if p.Contact == "" {
+			p.Contact = old.Contact
+		}
+		if p.Company == "" {
+			p.Company = old.Company
+		}
+		if p.Company == old.Company && p.Contact == old.Contact {
+			continue
+		}
+		content, err := sealAmandaDraft(p, profileBinding(actor, p.Email))
+		if err != nil {
+			return err
+		}
+		args = append(args, actor, p.Email, content)
+		current[p.Email] = p
+	}
+	if len(args) > 0 {
+		values := strings.TrimSuffix(strings.Repeat("(?,?,?),", len(args)/3), ",")
+		if _, err := tx.Exec(`INSERT INTO okwhip_amanda_group_profiles(actor,email_key,content) VALUES `+values+
+			` ON CONFLICT(actor,email_key) DO UPDATE SET content=EXCLUDED.content`, args...); err != nil {
+			return err
+		}
+	}
+	out.Profiles = orderedProfiles(out.Recipients, current)
 	return nil
 }

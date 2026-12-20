@@ -18,6 +18,21 @@
 				<h3>{{ pending.title }}</h3>
 				<p>{{ pending.detail }}</p>
 				<p v-if="markerNotice" class="marker-notice" role="status">{{ markerNotice }}</p>
+				<template v-if="'profiles' in pending.input && pending.input.profiles?.length">
+					<p>
+						同时保存
+						{{
+							pending.input.profiles.length
+						}}
+						位客户的姓名或公司。资料只在你的后台保存，已有内容不会被覆盖。
+					</p>
+					<ul class="members profile-review">
+						<li v-for="entry in pending.input.profiles" :key="entry.email">
+							<bdi>{{ entry.email }}</bdi>
+							<span>{{ entry.contact }}</span> <span>{{ entry.company }}</span>
+						</li>
+					</ul>
+				</template>
 				<ul v-if="'recipients' in pending.input" class="members">
 					<li v-for="email in pending.input.recipients" :key="email">
 						<bdi>{{ email }}</bdi>
@@ -128,6 +143,14 @@
 										@click="stageMembers('add')">
 										{{ allowPick ? '加入当前勾选' : '加入此组' }}（{{ adding.length }}）
 									</n-button>
+									<n-button
+										v-if="supplements.length"
+										type="primary"
+										secondary
+										:disabled="locked"
+										@click="stageProfiles"
+										>补全客户资料（{{ supplements.length }}）</n-button
+									>
 									<n-button :disabled="locked || !removing.length" @click="stageMembers('current')">
 										{{ allowPick ? '移出当前勾选' : '移出此组' }}（{{ removing.length }}）
 									</n-button>
@@ -141,7 +164,7 @@
 								v-model:value="search"
 								clearable
 								:disabled="locked"
-								placeholder="搜索组内邮箱"
+								placeholder="搜索邮箱、姓名或公司"
 								:input-props="{ 'aria-label': '搜索组内邮箱' }" />
 							<n-flex align="center">
 								<n-button
@@ -161,8 +184,12 @@
 								:disabled="locked"
 								aria-label="勾选组内邮箱">
 								<n-checkbox v-for="email in pageRows" :key="email" :value="email"
-									><bdi>{{ email }}</bdi></n-checkbox
-								>
+									><bdi>{{ email }}</bdi>
+									<span v-if="byEmail.get(email)" class="profile-label">
+										<bdi>{{ byEmail.get(email)?.contact }}</bdi>
+										<bdi>{{ byEmail.get(email)?.company }}</bdi>
+									</span>
+								</n-checkbox>
 							</n-checkbox-group>
 							<p v-if="!filtered.length" class="note">未找到匹配的邮箱。</p>
 							<n-pagination
@@ -217,13 +244,19 @@ import {
 	uniqueAddresses,
 	validName,
 	type GroupData,
+	type GroupProfile,
 	type GroupChange,
 	type GroupRequest,
 } from './groups'
 
-const props = defineProps<{ recipients: string[]; disabled: boolean; allowPick?: boolean }>()
+const props = defineProps<{
+	recipients: string[]
+	disabled: boolean
+	allowPick?: boolean
+	contacts?: Record<string, { contact: string; company: string }>
+}>()
 const emit = defineEmits<{
-	pick: [addresses: string[], id: number]
+	pick: [addresses: string[], id: number, profiles: GroupProfile[]]
 	changed: [removedFrom: number]
 }>()
 const user = useUserStore()
@@ -249,7 +282,13 @@ function marksCompany(name: string) {
 }
 const markerNotice = computed(() => {
 	const change = pending.value?.input
-	if (!change || change.action === 'add' || change.action === 'remove') return ''
+	if (
+		!change ||
+		change.action === 'add' ||
+		change.action === 'remove' ||
+		change.action === 'profiles'
+	)
+		return ''
 	const before = change.action === 'create' ? '' : (active.value?.name ?? '')
 	const after = 'name' in change ? change.name : ''
 	const removed = marksCompany(before) ? '本组将不再标记「' + before + '」。' : ''
@@ -270,6 +309,36 @@ const differences = computed(() => {
 })
 const adding = computed(() => differences.value.add)
 const removing = computed(() => differences.value.remove)
+const byEmail = computed(() => new Map(data.value.profiles?.map(row => [row.email, row])))
+function missingFields(addresses: string[]): GroupProfile[] {
+	if (!props.allowPick || !props.contacts) return []
+	const result: GroupProfile[] = []
+	for (const email of addresses) {
+		const next = props.contacts[email.toLowerCase()]
+		if (!next) continue
+		const prior = byEmail.value.get(email)
+		const company = prior?.company ? '' : next.company
+		const contact = prior?.contact ? '' : next.contact
+		if (company || contact) result.push({ email, company, contact })
+	}
+	return result
+}
+const supplements = computed(() => missingFields(removing.value))
+function stageProfiles() {
+	const group = active.value
+	if (!visible.value || !group || locked.value || pending.value || !supplements.value.length) return
+	pending.value = {
+		title: '补全客户资料',
+		detail: '按邮箱补全「' + group.name + '」中缺少的字段，不增删组员。',
+		input: {
+			action: 'profiles',
+			group_id: group.id,
+			version: group.version,
+			confirmed: true,
+			profiles: supplements.value,
+		},
+	}
+}
 const overCapacity = computed(() => data.value.recipients.length + adding.value.length > maxMembers)
 const search = ref('')
 const selected = ref<string[]>([])
@@ -277,7 +346,10 @@ const page = ref(1)
 const pageSize = 25
 const filtered = computed(() => {
 	const query = search.value.trim().toLowerCase()
-	return data.value.recipients.filter(email => email.toLowerCase().includes(query))
+	return data.value.recipients.filter(email => {
+		const profile = byEmail.value.get(email)
+		return [email, profile?.contact, profile?.company].some(v => v?.toLowerCase().includes(query))
+	})
 })
 const pageRows = computed(() =>
 	filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize)
@@ -323,9 +395,13 @@ watch(
 	{ flush: 'sync' }
 )
 watch(
-	() => JSON.stringify(targets.value),
+	() => JSON.stringify([targets.value, props.contacts]),
 	() => {
-		if (pending.value && !writing.value && 'recipients' in pending.value.input) {
+		if (
+			pending.value &&
+			!writing.value &&
+			('recipients' in pending.value.input || 'profiles' in pending.value.input)
+		) {
 			pending.value = null
 			notice.value = '当前勾选已变化，请重新核对操作。'
 		}
@@ -414,8 +490,9 @@ function pick() {
 		return
 	const addresses = [...picked.value]
 	const id = active.value.id
+	const profiles = addresses.flatMap(email => byEmail.value.get(email) ?? [])
 	clear()
-	emit('pick', addresses, id)
+	emit('pick', addresses, id, profiles)
 }
 function startRename() {
 	if (!active.value || locked.value) return
@@ -472,9 +549,12 @@ function stageMembers(source: 'add' | 'current' | 'selected') {
 			? removing.value
 			: picked.value
 	if (!recipients.length) return
+	const profiles = addingMembers ? missingFields(recipients) : []
 	pending.value = {
 		input: {
-			action: addingMembers ? 'add' : 'remove',
+			...(addingMembers
+				? { action: 'add' as const, ...(profiles.length ? { profiles } : {}) }
+				: { action: 'remove' as const }),
 			group_id: group.id,
 			version: group.version,
 			recipients: [...recipients],
@@ -497,6 +577,23 @@ function confirmChange() {
 </script>
 
 <style scoped>
+.profile-label,
+.profile-review li {
+	display: grid;
+	gap: 2px;
+	overflow-wrap: anywhere;
+}
+.profile-label bdi:empty {
+	display: none;
+}
+.profile-label bdi:first-child {
+	font-weight: 600;
+}
+.profile-label bdi:last-child {
+	font-size: 13px;
+	color: var(--color-text-2);
+}
+
 .group-manager {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

@@ -28,6 +28,10 @@ func SchemaStatements() []string {
  email_key TEXT NOT NULL CHECK(octet_length(email_key) BETWEEN 1 AND 320),
  address TEXT NOT NULL CHECK(octet_length(address) BETWEEN 1 AND 320),
  ordinal BIGSERIAL NOT NULL, PRIMARY KEY(group_id,email_key))`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_group_profiles (
+ actor BIGINT NOT NULL CHECK(actor>0),
+ email_key TEXT NOT NULL CHECK(octet_length(email_key) BETWEEN 1 AND 320),
+ content TEXT NOT NULL, PRIMARY KEY(actor,email_key))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_outreach_deliveries (
  id BIGSERIAL PRIMARY KEY, reference TEXT UNIQUE NOT NULL, email TEXT NOT NULL, company_domain TEXT NOT NULL,
  mailbox TEXT NOT NULL REFERENCES okwhip_outreach_mailboxes(email), scheduled_at BIGINT NOT NULL, next_at BIGINT NOT NULL,

@@ -30,10 +30,14 @@ test('one-click greeting replaces the AI salutation and falls back without inven
 		personalizeText(message, { contact: 'Amy', company: 'Lab' }),
 		'Dear Amy,\n\nA question.'
 	)
-	assert.equal(personalizeText(message, { company: 'Lab' }), 'Dear Lab team,\n\nA question.')
+	assert.equal(personalizeText(message, { company: 'Lab' }), 'Dear Lab,\n\nA question.')
 	assert.equal(personalizeText(message, { company: 'Lab Team' }), 'Dear Lab Team,\n\nA question.')
 	assert.equal(personalizeText(message), 'Hello,\n\nA question.')
-	assert.equal(personalizeText('Dear {{company}},', { company: 'Lab' }), 'Dear Lab team,')
+	assert.equal(personalizeText('Dear {{company}},', { company: 'Lab' }), 'Dear Lab,')
+	assert.equal(personalizeText('Hi {{contact}},', { company: 'Lab' }), 'Hi Lab,')
+	assert.equal(personalizeText('Dear {{company}} team,', { company: 'Lab' }), 'Dear Lab team,')
+	assert.equal(personalizeText('{{contact}}，您好', { company: '示例公司' }), '示例公司，您好')
+	assert.equal(personalizeText('Hola {{contact}},', { company: 'Lab' }), 'Hola Lab,')
 	assert.equal(greeting('Hi there,\n\nA question.'), message)
 })
 test('invalid contacts, spreadsheet formulas and unresolved fields never become a greeting', () => {
@@ -44,11 +48,13 @@ test('invalid contacts, spreadsheet formulas and unresolved fields never become 
 		'=A1',
 		'Ali\nce',
 		'{{company}}',
-		'A'.repeat(141),
+		'A'.repeat(181),
 	]) {
 		assert.equal(cleanField(value), '')
 		assert.equal(personalizeText('Dear {{contact}},', { contact: value, company: value }), 'Hello,')
 	}
+	assert.equal(cleanField('𠮷'.repeat(180)), '𠮷'.repeat(180))
+	assert.equal(cleanField('𠮷'.repeat(181)), '')
 	for (const value of ['{{unknown}}', '{{contact', '【联系人】', '【公司】', 'broken}}']) {
 		assert.ok(incompleteFields(value))
 	}

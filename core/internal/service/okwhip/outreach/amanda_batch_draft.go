@@ -37,6 +37,7 @@ type batchSummary struct {
 }
 
 type AmandaBatchDraftData struct {
+	Profiles []AmandaGroupProfile `json:"profiles,omitempty"`
 	batchSummary
 	Version   int64            `json:"version"`
 	Eligible  []string         `json:"eligible,omitempty"`
@@ -202,6 +203,10 @@ func AmandaBatchDraft(ctx context.Context, db gdb.DB, actor int64, in AmandaBatc
 		}
 		if in.Action == "get" {
 			out.Eligible = eligible
+			out.Profiles, err = loadGroupProfiles(tx.Ctx(ctx), actor, eligible)
+			if err != nil {
+				return err
+			}
 			if out.Version > 0 {
 				out.Draft, out.Attempted = &content.Draft, content.Attempted
 			}

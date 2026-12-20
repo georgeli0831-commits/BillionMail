@@ -7,7 +7,13 @@ export interface GroupInfo {
 	version: number
 }
 
+export interface GroupProfile {
+	email: string
+	contact: string
+	company: string
+}
 export interface GroupData {
+	profiles?: GroupProfile[]
 	groups: GroupInfo[]
 	group_id: number
 	recipients: string[]
@@ -18,7 +24,9 @@ export type GroupChange = { confirmed: true } & (
 	| { action: 'create'; name: string }
 	| (Target & { action: 'rename'; name: string })
 	| (Target & { action: 'delete' })
-	| (Target & { action: 'add' | 'remove'; recipients: string[] })
+	| (Target & { action: 'add'; recipients: string[]; profiles?: GroupProfile[] })
+	| (Target & { action: 'remove'; recipients: string[] })
+	| (Target & { action: 'profiles'; profiles: GroupProfile[] })
 )
 export type GroupRequest =
 	| { action: 'list' }
@@ -96,6 +104,33 @@ export function uniqueAddresses(input: unknown): string[] | null {
 	return result
 }
 
+export function readProfiles(raw: unknown, recipients: string[]): GroupProfile[] {
+	if (raw === undefined) return []
+	if (!Array.isArray(raw) || raw.length > recipients.length)
+		throw new Error('Invalid customer information')
+	const allowed = new Set(recipients)
+	function field(value: unknown, limit: number): value is string {
+		return (
+			typeof value === 'string' &&
+			value.trim() === value &&
+			Array.from(value).length <= limit &&
+			!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}@{}<>]|^[=+-]/u.test(value)
+		)
+	}
+	return raw.map(item => {
+		if (
+			!record(item) ||
+			typeof item.email !== 'string' ||
+			!allowed.delete(item.email) ||
+			!field(item.contact, 100) ||
+			!field(item.company, 180) ||
+			!(item.contact || item.company)
+		)
+			throw new Error('Invalid customer information')
+		return { email: item.email, contact: item.contact, company: item.company }
+	})
+}
+
 export function readGroups(raw: unknown): GroupData {
 	if (!record(raw) || !Array.isArray(raw.groups) || !(raw.group_id === 0 || positive(raw.group_id)))
 		throw new Error('Invalid group list')
@@ -124,7 +159,8 @@ export function readGroups(raw: unknown): GroupData {
 		recipients.length !== count
 	)
 		throw new Error('Invalid group members')
-	return { groups, group_id: raw.group_id, recipients }
+	const profiles = readProfiles(raw.profiles, recipients)
+	return { groups, group_id: raw.group_id, recipients, ...(profiles.length ? { profiles } : {}) }
 }
 
 // Reject an unrelated response, a stale revision or a partial membership change.
@@ -169,6 +205,18 @@ export function checkResult(raw: unknown, request: GroupRequest, before: GroupDa
 				request.recipients.forEach(address => expected.delete(address))
 			if (data.recipients.length !== expected.size || data.recipients.some(a => !expected.has(a)))
 				throw new Error('Unexpected members')
+			if (request.action === 'add' || request.action === 'profiles') {
+				const actual = new Map(data.profiles?.map(p => [p.email.toLowerCase(), p]))
+				for (const item of request.profiles ?? []) {
+					const match = actual.get(item.email.toLowerCase())
+					if (
+						!match ||
+						(item.contact && match.contact !== item.contact) ||
+						(item.company && match.company !== item.company)
+					)
+						throw new Error('Customer information not confirmed')
+				}
+			}
 		}
 	}
 	return data

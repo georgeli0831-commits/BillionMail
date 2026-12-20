@@ -174,6 +174,7 @@ def exercise(browser, dist, width, folder):
         expect(sheet).not_to_contain_text(OTHER)
         save.click()
         expect(page.get_by_text('本次已选 1 人', exact=True)).to_be_visible()
+        expect(page.locator('.save-note')).to_contain_text('名单草稿已加密保存')
         field.fill(OTHER)
         button('添加收件人').click()
         selection(2, 2)
@@ -185,7 +186,14 @@ def exercise(browser, dist, width, folder):
         expect(sheet.locator('.sheet-row')).to_have_count(0)
         expect(save).to_be_disabled()
         assert server.saved == [[FIRST, OTHER], [FIRST]] and not server.writes
-        assert server.batch_reads == [(1,), (2,)] and not server.batches
+        assert server.batch_reads == [(1,), (2,)]
+        # The first list closes immediately; the second waits for automatic save.
+        # Neither may inherit a later selection or include imported profile fields.
+        assert server.batches == {
+            (i,): dict(version=1, updated_at=server.now, draft=dict(
+                recipients=rows, copies=[], individual=False, subject='', body=''))
+            for i, rows in enumerate(server.saved, 1)
+        }
         assert not server.violations, server.violations
         print(width, 'passed: manual entry, batch paste, duplicate, detection, exclusion, independent source removal, no delivery')
     except Exception:

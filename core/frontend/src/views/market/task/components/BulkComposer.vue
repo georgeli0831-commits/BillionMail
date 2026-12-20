@@ -59,6 +59,7 @@
 								<group-manager
 									ref="manager"
 									:recipients="selectedContacts"
+									:contacts="activePicker?.contacts"
 									:disabled="groupsDisabled"
 									allow-pick
 									@pick="pickGroup"
@@ -242,7 +243,7 @@ import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk
 import type { BatchCompany } from '@/types/customer-batches'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
-import { uniqueAddresses, type GroupInfo } from '@/views/mail-groups/groups'
+import { uniqueAddresses, type GroupInfo, type GroupProfile } from '@/views/mail-groups/groups'
 import type { SheetRecipient } from '../sheet-recipients'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
 import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
@@ -349,13 +350,13 @@ function checkRecipients() {
 watch([source, reviewInput], () => {
 	historyTip.value = ''
 })
-function pickGroup(input: string[], groupId: number) {
+function pickGroup(input: string[], groupId: number, profiles: GroupProfile[] = []) {
 	if (!Number.isSafeInteger(groupId) || groupId <= 0) return
 	if (!props.amanda || props.inactive || locked.value || queuedSheet.value) return
 	const selected = uniqueAddresses(input)
 	if (!selected?.length || selected.length !== input.length) return
 	if (source.value !== 'sheet') return
-	sheetPicker.value?.addGroup(selected, groupId)
+	sheetPicker.value?.addGroup(selected, groupId, profiles)
 }
 
 function groupsChanged(removedFrom: number) {

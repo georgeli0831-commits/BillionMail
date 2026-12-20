@@ -122,14 +122,36 @@ def exercise(browser, device, width, root, folder, template):
         expect(page.locator('.template-picker')).to_contain_text('Contact on WhatsApp')
         assert not server.writes and not server.media_requests
         snap('offered')
-        button('使用这份模板').click()
-        expect(page.locator('.compose-draft:visible')).to_contain_text('草稿已保存')
-        assert server.drafts['amanda']['design'] == design
         sheet = page.locator('.sheet-picker:visible')
         lines = ['Email,Contact,Company'] + [','.join((email, *who)) for email, who in
                                             zip(journey['addresses'][:3], journey['people'][:3])]
         sheet.locator('input[type=file]').set_input_files(
             dict(name='example.csv', mimeType='text/csv', buffer='\n'.join(lines).encode()))
+        button('预览 ' + journey['addresses'][0]).click()
+        modal = page.locator('.recipient-sample')
+        expect(modal).to_contain_text('模板预览，尚未套用')
+        expect(modal).to_contain_text('Dear Alice,')
+        expect(modal).to_contain_text('For Bridge today')
+        expect(modal).to_contain_text('Contact on WhatsApp')
+        expect(modal).to_contain_text(chat)
+        expect(button('显示图片')).to_be_visible()
+        expect(modal.locator('img[alt="Watch the video"]')).to_have_count(0)
+        # Naive UI locks the root and adds a scrollbar margin on WebKit.
+        # Check the actual body and modal content during this lock.
+        assert modal.evaluate("""el => {
+            const rect = el.getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= innerWidth + 1 &&
+                el.scrollWidth <= el.clientWidth + 1 && document.body.scrollWidth <= innerWidth + 1
+        }""")
+        page.screenshot(path=folder / f'template-before-apply-{width}.png', animations='disabled', scale='css')
+        assert not server.writes and not server.media_requests
+        button('关闭预览').click()
+        expect(modal).to_be_hidden()
+        expect(page.get_by_label('Amanda 邮件主题')).to_have_value('')
+        button('使用这份模板').click()
+        button('保存草稿').click()
+        expect(page.locator('.compose-draft:visible')).to_contain_text('草稿已保存')
+        assert server.drafts['amanda']['design'] == design
         button('全选本次导入（3）').click()
         button('核对并保存所选名单').click()
         expect(page.get_by_text('本次已选 3 人', exact=True)).to_be_visible()

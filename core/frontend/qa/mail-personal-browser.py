@@ -117,6 +117,10 @@ def exercise(browser, dist, width, folder):
         button('上一封').click()
         expect(title).to_have_value('First edited')
         expect(body).to_have_value(FIRST_COPY + ' First edit.')
+        button('保存草稿').click()
+        expect(page.locator('.save-note')).to_contain_text('草稿已保存')
+        assert server.batches[(1,)]['draft']['copies'][0]['subject'] == 'First edited'
+        assert not server.previews
         snapshot('edited')
         preview = button('预览并审核邮件')
         expect(preview).to_be_disabled()
