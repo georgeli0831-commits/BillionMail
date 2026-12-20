@@ -1,5 +1,5 @@
 <template>
-	<n-card size="small" title="2 · 写邮件与审核" class="mt-16px amanda">
+	<n-card size="small" title="Amanda · 选择收件人与写邮件" class="amanda">
 		<n-flex align="center" justify="space-between" class="mb-12px">
 			<span>Amanda · 阿里邮箱直发，每人单独收到一封</span>
 			<n-button
@@ -145,6 +145,12 @@
 			role="status"
 			>{{ message }}</n-alert
 		>
+		<slot
+			name="recipients"
+			:reopened="!!reopened"
+			:prepared="!!prepared"
+			:active="!!activeId"
+			:preview-locked="locked || otherCampaign" />
 		<div ref="composeStart" class="compose-start" tabindex="-1" aria-label="开始写邮件"></div>
 		<AmandaWriter
 			v-if="!otherCampaign && !prepared && status?.can_set_limit"
@@ -166,7 +172,7 @@
 		</div>
 		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
 		<p v-else-if="!activeId" class="text-secondary mt-12px">
-			核对并保存名单后，就能看到每位客户实际收到的标题和正文。
+			点邮箱旁的「预览」查看草稿。核对并保存名单后，还可以逐封修改。
 		</p>
 		<template v-else-if="identity">
 			<template v-if="!prepared">
@@ -232,6 +238,17 @@
 						><span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
 					</n-checkbox>
 				</n-checkbox-group>
+				<select
+					v-if="eligible.length"
+					class="choose-copy mb-12px"
+					aria-label="预览名单中的邮件"
+					:disabled="locked"
+					@change="previewFromList">
+					<option value="">选一位客户预览草稿</option>
+					<option v-for="email in eligible" :key="email" :value="email">
+						{{ email }}
+					</option>
+				</select>
 				<AmandaTextEditor
 					v-model:subject="subject"
 					v-model:body="body"
@@ -331,37 +348,51 @@
 					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }}。本批从预览起最多连续发送
 					4 小时。
 				</p>
-				<section v-if="prepared.design" class="layout-review" aria-label="图文邮件预览">
-					<div class="layout-actions">
-						<strong>整批使用同一套排版</strong>
-						<n-button v-if="externalImages.length" size="small" @click="showMedia = !showMedia">
-							{{ showMedia ? '隐藏图片' : '显示图片' }}
-						</n-button>
-					</div>
-					<p v-if="externalImages.length && !showMedia">
-						点「显示图片」会访问图片所在的网站。对方邮箱可能需手动加载图片。
-					</p>
-					<p v-if="prepared.personalized">
-						以下用第一封做示例。每位客户的标题和正文请在下方逐封核对。
-					</p>
-					<h4>{{ prepared.personalized?.[0].subject ?? prepared.subject }}</h4>
-					<DesignPreview
-						interactive
-						:design="prepared.design"
-						:body="prepared.personalized?.[0].body ?? prepared.body"
-						:media="showMedia || !externalImages.length" />
-					<div v-if="destinations.length" class="review-links">
-						<strong>请核对按钮和视频打开的地址</strong>
-						<p v-for="(block, i) in destinations" :key="i">
-							{{ block.text }} · <bdi>{{ block.href }}</bdi>
+				<section
+					v-if="reviewCopy"
+					class="review-sample layout-review"
+					:aria-label="prepared.design ? '图文邮件预览' : '邮件内容预览'">
+					<label>
+						选择预览收件人
+						<select v-model="reviewAddress" class="choose-copy" aria-label="选择预览收件人">
+							<option v-for="(email, i) in prepared.recipients" :key="email" :value="email">
+								{{ i + 1 }} · {{ email }}
+							</option>
+						</select>
+					</label>
+					<strong
+						>收件人 · <bdi>{{ reviewAddress }}</bdi></strong
+					>
+					<h4>{{ reviewCopy.subject }}</h4>
+					<pre v-if="!prepared.design" dir="auto">{{ reviewCopy.body }}</pre>
+					<template v-else>
+						<div class="layout-actions">
+							<strong>整批使用同一套排版</strong>
+							<n-button v-if="externalImages.length" size="small" @click="showMedia = !showMedia">
+								{{ showMedia ? '隐藏图片' : '显示图片' }}
+							</n-button>
+						</div>
+						<p v-if="externalImages.length && !showMedia">
+							点「显示图片」会访问图片所在的网站。对方邮箱可能需手动加载图片。
 						</p>
-					</div>
-					<details v-if="externalImages.length">
-						<summary>查看图片来源</summary>
-						<p v-for="(src, i) in externalImages" :key="i">
-							<bdi>{{ src }}</bdi>
-						</p>
-					</details>
+						<DesignPreview
+							interactive
+							:design="prepared.design"
+							:body="reviewCopy.body"
+							:media="showMedia" />
+						<div v-if="destinations.length" class="review-links">
+							<strong>请核对按钮和视频打开的地址</strong>
+							<p v-for="(block, i) in destinations" :key="i">
+								{{ block.text }} · <bdi>{{ block.href }}</bdi>
+							</p>
+						</div>
+						<details v-if="externalImages.length">
+							<summary>查看图片来源</summary>
+							<p v-for="(src, i) in externalImages" :key="i">
+								<bdi>{{ src }}</bdi>
+							</p>
+						</details>
+					</template>
 				</section>
 				<div v-if="prepared.personalized" class="personal-review" aria-label="逐封最终内容">
 					<article v-for="(item, i) in prepared.personalized" :key="item.recipient">
@@ -374,10 +405,6 @@
 					<ul class="addresses my-12px" aria-label="已审核收件人">
 						<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
 					</ul>
-					<template v-if="!prepared.design">
-						<strong>{{ prepared.subject }}</strong>
-						<pre class="my-12px">{{ prepared.body }}</pre>
-					</template>
 				</template>
 				<small v-if="prepared.personalized">每封邮件都会附上以下签名和独立退订链接。</small>
 				<pre class="signature">{{ prepared.footer }}</pre>
@@ -437,6 +464,39 @@
 				</ul>
 			</section>
 		</template>
+		<n-modal
+			:show="!!sample"
+			preset="card"
+			title="草稿预览"
+			:style="{ width: 'min(640px, calc(100vw - 24px))' }"
+			@after-leave="afterPreview"
+			@update:show="
+				value => {
+					if (!value) sample = undefined
+				}
+			">
+			<section v-if="sample" class="recipient-sample" aria-label="客户邮件草稿">
+				<strong
+					>收件人 · <bdi>{{ sample.recipient }}</bdi></strong
+				>
+				<small>仅预览，勾选状态不变。最终审核时会附上签名和退订信息。</small>
+				<h4>{{ sample.subject || '尚未填写邮件标题' }}</h4>
+				<template v-if="design">
+					<small v-if="design.blocks.some(b => b.src?.startsWith('https://'))"
+						>外部图片在最终审核时可手动显示。</small
+					>
+					<DesignPreview :design="design" :body="sample.body" />
+				</template>
+				<pre v-else-if="sample.body" dir="auto">{{ sample.body }}</pre>
+				<p v-else>还没写正文。可以先写一份草稿，或套用邮件模板。</p>
+			</section>
+			<template #footer>
+				<n-flex justify="end">
+					<n-button @click="sample = undefined">关闭预览</n-button>
+					<n-button type="primary" @click="writeAfterPreview">去写邮件</n-button>
+				</n-flex>
+			</template>
+		</n-modal>
 	</n-card>
 </template>
 
@@ -490,15 +550,37 @@ const props = defineProps<{
 	disabled: boolean
 	otherCampaign: boolean
 }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const emit = defineEmits<{ busy: [value: boolean]; selection: [value: string[]] }>()
 const user = useUserStore()
 const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'limit' | 'saving'>('idle')
 const status = ref<AmandaStatus | null>(null)
 const prepared = ref<AmandaPreview | null>(null)
-const showMedia = ref(false)
-watch(prepared, () => {
-	showMedia.value = false
+const sample = ref<PersonalCopy>()
+const reviewAddress = ref('')
+const reviewCopy = computed(() => {
+	const batch = prepared.value
+	if (!batch?.recipients.includes(reviewAddress.value)) return
+	return batch.personalized
+		? batch.personalized.find(row => row.recipient === reviewAddress.value)
+		: batch
 })
+const showMedia = ref(false)
+watch(
+	prepared,
+	value => {
+		reviewAddress.value = value?.recipients[0] ?? ''
+		sample.value = undefined
+		showMedia.value = false
+	},
+	{ flush: 'sync' }
+)
+watch(
+	reviewAddress,
+	() => {
+		showMedia.value = false
+	},
+	{ flush: 'sync' }
+)
 const destinations = computed(
 	() => prepared.value?.design?.blocks.filter(block => block.href) ?? []
 )
@@ -587,18 +669,20 @@ function applyIndividual(copy: { subject: string; body: string }) {
 	}
 	batchReviewed.value = false
 }
+function makeCopy(recipient: string, person?: ContactInfo): PersonalCopy {
+	return {
+		recipient,
+		subject: personalizeSubject(subject.value, person, body.value).trim(),
+		body: personalizeText(body.value, person).replace(/\r\n?/g, '\n').trim(),
+	}
+}
 const copies = computed<PersonalCopy[]>(() =>
 	personal.value
-		? selected.value.map(recipient => {
-				const person = props.contacts?.[recipient.toLowerCase()]
-				return (
-					overrides.value[recipient] ?? {
-						recipient,
-						subject: personalizeSubject(subject.value, person, body.value).trim(),
-						body: personalizeText(body.value, person).replace(/\r\n?/g, '\n').trim(),
-					}
-				)
-			})
+		? selected.value.map(
+				recipient =>
+					overrides.value[recipient] ??
+					makeCopy(recipient, props.contacts?.[recipient.toLowerCase()])
+			)
 		: []
 )
 const current = computed(() => copies.value[cursor.value])
@@ -609,7 +693,39 @@ function goToEditor() {
 	composeStart.value?.scrollIntoView({ block: 'start' })
 	composeStart.value?.focus({ preventScroll: true })
 }
-defineExpose({ goToEditor })
+function previewRecipient(email: string, person?: ContactInfo) {
+	if (!email || locked.value || props.otherCampaign || !user.isLogin || !user.login.token) return
+	const key = email.toLowerCase()
+	const actual = activeId.value
+		? eligible.value.find(address => address.toLowerCase() === key)
+		: undefined
+	// A local sheet row can be previewed before selection. Only a member of
+	// this saved list can use an individual edit from its encrypted draft.
+	if (reopened.value && !actual) return
+	const copy = actual
+		? (overrides.value[actual] ?? makeCopy(actual, props.contacts?.[key]))
+		: makeCopy(email, person)
+	sample.value = {
+		recipient: copy.recipient,
+		subject: copy.subject.trim(),
+		body: copy.body.replace(/\r\n?/g, '\n').trim(),
+	}
+}
+function previewFromList(event: Event) {
+	const select = event.currentTarget as HTMLSelectElement
+	previewRecipient(select.value)
+	select.value = ''
+}
+let returnToEditor = false
+function writeAfterPreview() {
+	returnToEditor = true
+	sample.value = undefined
+}
+function afterPreview() {
+	if (returnToEditor && !sample.value) goToEditor()
+	returnToEditor = false
+}
+defineExpose({ goToEditor, previewRecipient })
 const coverage = computed(() => {
 	if (!selected.value.length || !hasFields(subject.value + body.value)) return ''
 	const addresses = selected.value.filter(email => !overrides.value[email])
@@ -678,6 +794,7 @@ const copyError = computed(() => {
 watch(
 	selected,
 	() => {
+		emit('selection', [...selected.value])
 		cursor.value = 0
 	},
 	{ deep: true, flush: 'sync' }
@@ -781,6 +898,7 @@ watch(working, value => emit('busy', value), { flush: 'sync' })
 watch(
 	[selected, subject, body, design, countText, personal, finalCopies],
 	() => {
+		sample.value = undefined
 		batchReviewed.value = false
 		approved.value = false
 		confirming.value = false
@@ -926,6 +1044,8 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	returnToEditor = false
+	sample.value = undefined
 	editor?.leave()
 	editor = undefined
 	draftProblem.value = false
@@ -995,8 +1115,15 @@ async function listDrafts() {
 		if (id === revision) stage.value = 'idle'
 	}
 }
-function openDraft(summary?: BatchSummary) {
+async function openDraft(summary?: BatchSummary) {
 	if (props.reviewId || props.otherCampaign || working.value || props.disabled) return
+	if (editor?.dirty) {
+		const current = editor
+		const version = revision
+		if (!(await current.flush()) || version !== revision || current !== editor || current.dirty)
+			return
+		if (props.reviewId || props.otherCampaign || working.value || props.disabled) return
+	}
 	reopened.value = summary
 	reset()
 }
@@ -1222,6 +1349,20 @@ async function send() {
 </script>
 
 <style scoped>
+.recipient-sample {
+	max-height: min(58vh, 620px);
+	overflow: auto;
+}
+.recipient-sample small {
+	color: var(--color-text-2);
+}
+.review-sample label {
+	min-width: 0;
+}
+.review-sample .choose-copy {
+	margin-top: 6px;
+}
+.recipient-sample,
 .layout-review {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

@@ -51,24 +51,25 @@
 				{{ mode === 'single' ? '添加收件人' : '批量添加' }}
 			</n-button>
 			<n-button v-if="pending" :disabled="disabled" @click="reset">清空输入</n-button>
-			<span>已添加 {{ rows.length }} / {{ AMANDA_SHEET_LIMIT }} 人</span>
-			<n-button v-if="rows.length" text :disabled="disabled" @click="clearList"
-				>清空手动名单</n-button
-			>
+			<span>列表最多 {{ AMANDA_SHEET_LIMIT }} 个邮箱</span>
+			<n-button v-if="canClear" text :disabled="disabled" @click="clearList">清空手动名单</n-button>
 		</n-flex>
 		<p v-if="warning" role="alert">{{ warning }}</p>
 		<p v-else-if="notice" role="status">{{ notice }}</p>
 		<small v-if="pending">请先添加或清空当前输入，再保存名单。</small>
-		<small
-			>单个与批量添加共用这份手动名单，和导入表格分开。添加后自动勾选并核对发送记录及公司往来。保存名单只提交所选邮箱，姓名和公司用于本页个性化。</small
-		>
+		<small>新添加的邮箱自动勾选。重复邮箱只保留一条，保留原来的勾选状态和联系人资料。</small>
 	</div>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { InputInst } from 'naive-ui'
 import { AMANDA_SHEET_LIMIT, recipientAddress } from '../sheet-recipients'
-const props = defineProps<{ mode: 'single' | 'batch'; disabled: boolean; rows: string[][] }>()
+const props = defineProps<{
+	mode: 'single' | 'batch'
+	disabled: boolean
+	rows: string[][]
+	canClear?: boolean
+}>()
 const emit = defineEmits<{ append: [rows: string[][]]; clear: [] }>()
 const address = ref(''),
 	contact = ref(''),
@@ -160,7 +161,7 @@ function add() {
 		entries.push([email, name, org])
 	}
 	if (seen.size > AMANDA_SHEET_LIMIT) {
-		warning.value = '手动名单最多 1000 人。本次未添加，请减少人数。'
+		warning.value = '地址列表最多 1000 人。本次未添加，请减少人数。'
 		return false
 	}
 	if (entries.length) emit('append', entries)

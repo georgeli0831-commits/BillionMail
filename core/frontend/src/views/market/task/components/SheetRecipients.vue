@@ -1,19 +1,27 @@
 <template>
 	<section
 		class="sheet-picker"
-		:class="{ 'manual-picker': !!manualMode }"
-		:aria-label="manualMode ? '手动添加收件人' : '从表格选择收件人'"
+		:class="{ 'manual-picker': amanda }"
+		:aria-label="amanda ? '邮件地址列表' : '从表格选择收件人'"
 		:aria-busy="loading">
-		<ManualEntry
-			v-if="manualMode"
-			ref="manual"
-			:key="session"
-			:mode="manualMode"
-			:disabled="locked"
-			:rows="sheet?.rows ?? []"
-			@append="appendManual"
-			@clear="setManual([])" />
-		<template v-else>
+		<template v-if="amanda">
+			<div class="recipient-counts" role="status">
+				<strong>邮件地址列表</strong>
+				<span>共 {{ allValid.length }} 个邮箱</span>
+				<strong>已选 {{ selected.size }} 个</strong>
+				<span v-if="sendCount !== undefined">审核发送已选 {{ sendCount }} 封</span>
+				<span v-else>预计 {{ selected.size }} 封 · 以审核为准</span>
+				<n-flex align="center" class="jump-tools">
+					<n-button size="small" :disabled="locked" @click="manual?.focus()">输入邮箱</n-button>
+					<n-button v-if="report?.rows.length" size="small" :disabled="locked" @click="showList"
+						>勾选与预览</n-button
+					>
+					<slot name="write" />
+				</n-flex>
+			</div>
+			<slot name="customer-tools" />
+		</template>
+		<div class="file-tools">
 			<n-flex align="center">
 				<input
 					ref="input"
@@ -41,10 +49,7 @@
 			</n-flex>
 			<p v-if="downloadError" role="alert">模板下载失败，请重试。</p>
 			<p v-if="amanda" class="text-secondary">
-				<template v-if="!file"
-					>每行填一个邮箱。填上联系人和公司，写邮件时就能自动替换称呼和标题。</template
-				>
-				表格留在本机，保存名单只提交勾选的邮箱。写进邮件的内容会随草稿保存。
+				表格留在本机，保存名单只提交勾选的邮箱。更换表格只替换表格中的地址。
 			</p>
 			<p v-else class="text-secondary">
 				每行填一个邮箱。表格留在本机，点击「群发预检」只提交勾选的邮箱，不会发信。
@@ -103,6 +108,35 @@
 			</small>
 			<p v-if="loading" role="status">正在本地读取表格…</p>
 			<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
+		</div>
+		<template v-if="amanda">
+			<n-flex align="center">
+				<strong>手动输入</strong>
+				<n-button-group aria-label="手动添加方式">
+					<n-button
+						v-for="mode in modes"
+						:key="mode.value"
+						:disabled="locked || (pending && manualMode !== mode.value)"
+						:aria-pressed="manualMode === mode.value"
+						:type="manualMode === mode.value ? 'primary' : 'default'"
+						@click="manualMode = mode.value"
+						>{{ mode.label }}</n-button
+					>
+				</n-button-group>
+			</n-flex>
+			<ManualEntry
+				ref="manual"
+				:key="session"
+				:mode="manualMode"
+				:disabled="locked"
+				:rows="manualRows"
+				:can-clear="extra.some(row => row.group === 0)"
+				@append="appendManual"
+				@clear="dropGroup(0)" />
+			<p v-if="groupNotice" role="status">{{ groupNotice }}</p>
+			<p v-if="!report?.rows.length && !loading" class="empty-list">
+				还没有邮箱。可导入客户、选择表格或手动添加。
+			</p>
 		</template>
 		<n-alert v-if="report?.message" type="info">{{ report.message }}</n-alert>
 		<template v-if="report?.rows.length">
@@ -121,7 +155,7 @@
 					>本次已排队 {{ report.counts.processed }}</n-tag
 				>
 			</n-flex>
-			<div v-if="amanda && !manualMode && allValid.length" class="personal-fields">
+			<div v-if="amanda && !!sheet && allValid.length" class="personal-fields">
 				<span
 					>有联系人 {{ allValid.length - missingContact }} 人 · 有公司名
 					{{ allValid.length - missingCompany }} 人</span
@@ -164,7 +198,7 @@
 				>
 				<small>按后台回执匹配，已发过指邮件服务已受理。未查到不代表从未联系。</small>
 			</div>
-			<div class="sheet-filters">
+			<div ref="listStart" class="sheet-filters">
 				<n-select
 					aria-label="筛选收件人"
 					:options="filters"
@@ -202,12 +236,11 @@
 			</div>
 			<n-flex v-if="allValid.length" align="center">
 				<strong aria-live="polite"
-					>已选 {{ selected.size }} /
-					{{ amanda && !manualMode ? allValid.length : selectionLimit }} 人</strong
+					>已选 {{ selected.size }} / {{ amanda ? allValid.length : selectionLimit }} 人</strong
 				>
 				<template v-if="amanda">
 					<n-button :disabled="locked" @click="update(processedKeys(allValid))"
-						>{{ manualMode ? '全选手动名单' : '全选本次导入' }}（{{ allValid.length }}）</n-button
+						>{{ extra.length ? '全选列表' : '全选本次导入' }}（{{ allValid.length }}）</n-button
 					>
 					<n-button
 						v-if="historyState === 'ready'"
@@ -259,6 +292,7 @@
 			<div
 				v-if="pageRows.length"
 				:key="page"
+				ref="listBox"
 				class="sheet-list"
 				role="list"
 				aria-label="本地收件人列表">
@@ -273,12 +307,12 @@
 						@update:checked="toggle(row, $event)">
 						<span class="sheet-address" dir="auto">{{ row.address || '—' }}</span>
 						<span
-							v-if="row.contact || (amanda && canSelect(row) && !manualMode)"
+							v-if="row.contact || (amanda && canSelect(row) && row.line > 0)"
 							class="sheet-company">
 							{{ row.contact || '未填联系人' }}
 						</span>
 						<span
-							v-if="row.company || (amanda && canSelect(row) && !manualMode)"
+							v-if="row.company || (amanda && canSelect(row) && row.line > 0)"
 							class="sheet-company text-secondary"
 							dir="auto"
 							>{{ row.company || '未填公司' }}</span
@@ -291,8 +325,11 @@
 							:class="{ prior: matches.has(row.key) }"
 							>{{ historyLabel(row.key) }}</strong
 						>
+						<span v-if="row.line < 0"
+							>{{ extra[-row.line - 1]?.group ? '客户分组' : '手动添加' }} ·
+						</span>
 						<n-button
-							v-if="manualMode"
+							v-if="row.line < 0"
 							text
 							:disabled="locked"
 							:aria-label="'移除 ' + row.address"
@@ -304,6 +341,7 @@
 							· {{ row.reason || ROW_LABELS[row.status] }}</template
 						>
 					</span>
+					<slot v-if="amanda && canSelect(row)" name="preview" :row="row" :locked="locked" />
 				</div>
 			</div>
 			<n-empty v-else description="没有符合当前筛选条件的记录" />
@@ -355,11 +393,25 @@ const props = defineProps<{
 	processed?: string[]
 	reviewed?: string[]
 	amanda?: boolean
-	manualMode?: 'single' | 'batch'
+	sendCount?: number
 	historyGroups?: GroupInfo[]
 	historyRevision?: number
 }>()
 const emit = defineEmits<{ change: [addresses: string]; busy: [value: boolean] }>()
+const modes = [
+	{ value: 'single', label: '单个输入' },
+	{ value: 'batch', label: '批量输入' },
+] as const
+const manualMode = ref<'single' | 'batch'>('single')
+const groupNotice = ref('')
+type Addition = { address: string; contact: string; company: string; group: number }
+const extra = shallowRef<Addition[]>([])
+const listStart = ref<HTMLElement>()
+const listBox = ref<HTMLElement>()
+function showList() {
+	if (listBox.value) listBox.value.scrollTop = 0
+	listStart.value?.scrollIntoView({ block: 'start' })
+}
 const session = ref(0)
 const manual = ref<InstanceType<typeof ManualEntry>>()
 const input = ref<HTMLInputElement>()
@@ -377,10 +429,46 @@ const page = ref(1)
 const selected = shallowRef(new Set<string>())
 const processed = computed(() => processedKeys(props.processed))
 const reviewed = computed(() => processedKeys(props.reviewed))
-const report = computed(
+const fileReport = computed(
 	() =>
 		sheet.value && inspectRecipients(sheet.value, columns.value, processed.value, reviewed.value)
 )
+// Extra rows use negative line numbers. A file can be replaced independently.
+const report = computed(() => {
+	const part = fileReport.value
+	if (!props.amanda || !extra.value.length) return part
+	const keys = new Set(extra.value.map(r => r.address.toLowerCase()))
+	const counts = part
+		? { ...part.counts }
+		: { available: 0, reviewed: 0, processed: 0, duplicate: 0, invalid: 0, empty: 0 }
+	const rows: SheetRecipient[] = extra.value.map(({ address, contact, company }, i) => {
+		const key = address.toLowerCase()
+		const status = reviewed.value.has(key) ? 'reviewed' : 'available'
+		counts[status]++
+		return { key, address, contact, company, line: -i - 1, status, reason: '' }
+	})
+	const fileRows = (part?.rows ?? []).filter(row => {
+		if (!canSelect(row) || !keys.has(row.key)) return true
+		counts[row.status]--
+		counts.duplicate++
+		return false
+	})
+	if (counts.available + counts.reviewed > AMANDA_SHEET_LIMIT) {
+		return {
+			rows,
+			counts: {
+				available: rows.filter(r => r.status === 'available').length,
+				reviewed: rows.filter(r => r.status === 'reviewed').length,
+				duplicate: 0,
+				processed: 0,
+				invalid: 0,
+				empty: 0,
+			},
+			message: '合并后超过 1000 个邮箱。整张表格尚未加入，请拆分表格或减少已添加的地址。',
+		}
+	}
+	return { rows: [...fileRows, ...rows], counts, message: part?.message ?? '' }
+})
 // These fields are local-only hints for rendering drafts. Never include them in review requests.
 const contacts = computed(() => {
 	const hints: Record<string, { contact: string; company: string }> = {}
@@ -393,28 +481,60 @@ const contacts = computed(() => {
 	}
 	return hints
 })
-function setManual(rows: string[][], selectedKeys = new Set<string>()) {
-	if (locked.value || !props.amanda || !props.manualMode) return
-	columns.value = { email: 0, contact: 1, company: 2, header: true }
-	sheet.value = rows.length
-		? { sheet: '手动输入', columns: ['邮箱', '联系人', '公司'], rows }
-		: undefined
-	search.value = ''
-	filter.value = 'available'
-	page.value = 1
+const manualRows = computed(() => allValid.value.map(address => [address]))
+function addRows(incoming: Addition[]) {
+	if (locked.value || !props.amanda || !incoming.length) return
+	const seen = processedKeys(allValid.value)
+	const keys = new Set(selected.value)
+	const added = incoming.filter(item => {
+		const key = item.address.toLowerCase()
+		if (seen.has(key)) return false
+		seen.add(key)
+		keys.add(key)
+		return true
+	})
+	if (seen.size > AMANDA_SHEET_LIMIT) {
+		groupNotice.value = '合并后超过 1000 个邮箱，本次未加入。请在分组中少选一些客户。'
+		return
+	}
+	groupNotice.value = incoming[0].group
+		? '从分组加入 ' +
+			added.length +
+			' 个邮箱，跳过 ' +
+			(incoming.length - added.length) +
+			' 个重复邮箱。'
+		: ''
+	if (!added.length) return
+	extra.value = [...extra.value, ...added]
+	showOnly('available')
 	pickCount.value = ''
-	update(selectedKeys)
+	update(keys)
 }
 function appendManual(rows: string[][]) {
-	const keys = new Set(selected.value)
-	for (const [address] of rows) keys.add(address.toLowerCase())
-	setManual([...(sheet.value?.rows ?? []), ...rows], keys)
+	addRows(
+		rows.map(([address, contact = '', company = '']) => ({ address, contact, company, group: 0 }))
+	)
+}
+function addGroup(addresses: string[], group: number) {
+	addRows(addresses.map(address => ({ address, contact: '', company: '', group })))
+}
+function removeAdditions(group: number, key?: string) {
+	const keep = new Set(selected.value)
+	const remaining = extra.value.filter(row => {
+		if (row.group !== group || (key && row.address.toLowerCase() !== key)) return true
+		keep.delete(row.address.toLowerCase())
+		return false
+	})
+	if (remaining.length === extra.value.length) return
+	extra.value = remaining
+	groupNotice.value = ''
+	publish(keep)
+}
+function dropGroup(id: number) {
+	removeAdditions(id)
 }
 function removeManual(row: SheetRecipient) {
-	setManual(
-		(sheet.value?.rows ?? []).filter(([email]) => email.toLowerCase() !== row.key),
-		selected.value
-	)
+	if (!locked.value && row.line < 0) removeAdditions(extra.value[-row.line - 1].group, row.key)
 }
 const columnOptions = computed(
 	() =>
@@ -452,7 +572,7 @@ const filters = computed(() => [
 				{ label: '未查到发送记录', value: 'unmatched' },
 			]
 		: []),
-	...(props.amanda && !props.manualMode
+	...(props.amanda
 		? [
 				{ label: '缺联系人', value: 'missing-contact' },
 				{ label: '缺公司', value: 'missing-company' },
@@ -575,6 +695,7 @@ async function checkHistory() {
 watch(
 	[
 		sheet,
+		extra,
 		() => columns.value.email,
 		() => columns.value.header,
 		() => props.amanda,
@@ -586,6 +707,9 @@ watch(
 	() => [user.login.token, user.isLogin],
 	() => {
 		session.value++
+		extra.value = []
+		groupNotice.value = ''
+		manualMode.value = 'single'
 		version++
 		checking?.abort()
 		checking = undefined
@@ -639,6 +763,16 @@ function resetSelection() {
 	emit('change', '')
 }
 
+function resetFileSelection() {
+	const kept = extra.value
+		.filter(row => selected.value.has(row.address.toLowerCase()))
+		.map(row => row.address)
+	groupNotice.value = ''
+	if (!kept.length) return resetSelection()
+	showOnly('available')
+	pickCount.value = ''
+	publish(processedKeys(kept))
+}
 function removeFile() {
 	if (locked.value) return
 	version++
@@ -647,7 +781,7 @@ function removeFile() {
 	sheet.value = undefined
 	sheetIndex.value = null
 	error.value = ''
-	resetSelection()
+	resetFileSelection()
 }
 
 function chooseFile(event: Event) {
@@ -664,7 +798,7 @@ function chooseSheet(index: number) {
 	if (locked.value || !file.value || !names.value[index]) return
 	sheet.value = undefined
 	sheetIndex.value = index
-	resetSelection()
+	resetFileSelection()
 	void readFile(file.value, index)
 }
 
@@ -713,26 +847,28 @@ function chooseEmail(email: number) {
 	columns.value.email = email
 	if (columns.value.company === email) columns.value.company = null
 	if (columns.value.contact === email) columns.value.contact = null
-	resetSelection()
+	resetFileSelection()
 }
 function chooseContact(contact: number | null) {
 	if (locked.value) return
 	columns.value.contact = contact
-	resetSelection()
+	resetFileSelection()
 }
 function chooseCompany(company: number | null) {
 	if (locked.value) return
 	columns.value.company = company
-	resetSelection()
+	resetFileSelection()
 }
 function chooseHeader(header: boolean) {
 	if (locked.value) return
 	columns.value.header = header
-	resetSelection()
+	resetFileSelection()
 }
 
 function update(keys: Set<string>) {
-	if (locked.value) return
+	if (!locked.value) publish(keys)
+}
+function publish(keys: Set<string>) {
 	const addresses = selectedAddresses(report.value?.rows ?? [], keys, selectionLimit.value)
 	selected.value = processedKeys(addresses)
 	emit('change', addresses.join('\n'))
@@ -748,7 +884,7 @@ function recheck() {
 	void checkHistory()
 	return ''
 }
-defineExpose({ contacts, recheck, pending, focus: () => manual.value?.focus(), historyState })
+defineExpose({ contacts, recheck, pending, historyState, addGroup, dropGroup })
 function toggle(row: SheetRecipient, checked: boolean) {
 	if (locked.value || !canSelect(row)) return
 	const keys = new Set(selected.value)
@@ -785,6 +921,43 @@ function clearSelection() {
 </script>
 
 <style scoped>
+.sheet-filters {
+	scroll-margin-top: 88px;
+}
+.jump-tools {
+	margin-left: auto;
+}
+.recipient-counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+	align-items: center;
+	padding: 10px 12px;
+	background: rgba(24, 160, 88, 0.085);
+	border-radius: 6px;
+}
+.recipient-counts strong:first-child {
+	font-size: 16px;
+}
+.recipient-counts strong:not(:first-child) {
+	color: var(--color-primary-1);
+	font-size: 16px;
+}
+.file-tools {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+}
+.file-tools p {
+	margin: 0;
+}
+.empty-list {
+	padding: 12px;
+	text-align: center;
+	border: 1px dashed var(--n-border-color, #d2d6da);
+	border-radius: 6px;
+}
+
 .sheet-picker {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -912,9 +1085,17 @@ function clearSelection() {
 	.sheet-picker :deep(.n-input__input-el) {
 		font-size: 16px;
 	}
+	.sheet-row :slotted(.preview-one) {
+		grid-area: 1/2/3/3;
+		align-self: center;
+		min-height: 40px;
+	}
+	.sheet-row .sheet-status {
+		grid-column: 1;
+	}
 	.sheet-row {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: start;
 		gap: 4px;
 		padding: 10px;
