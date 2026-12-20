@@ -29,11 +29,19 @@ class ImportFixture(fixture['Fixture']):
 
         return dict(salt=salt, rows=[
             dict(key=key('buyer1@example.invalid'), sent_at=self.now, pending=False),
-            dict(key=key('buyer3@example.invalid'), sent_at=0, pending=True)])
+            dict(key=key('buyer3@example.invalid'), sent_at=0, pending=True)], companies=[
+            dict(key=key('buyer2@example.invalid'), company_id=10, quoted_group=True,
+                 inquiry_group=True, sent_at=self.now-200, received_at=self.now-100,
+                 owner_group=9, owner_version=1),
+            dict(key=key('buyer700@example.invalid'), company_id=10, quoted_group=True,
+                 inquiry_group=True, sent_at=self.now-200, received_at=self.now-100,
+                 owner_group=9, owner_version=1),
+            dict(key=key('buyer4@example.invalid'), company_id=0)])
 
 
 def exercise(browser, root, width, folder):
     server = ImportFixture(root)
+    server.groups[9] = dict(id=9, name='负责人 · Demo', count=1, version=1)
     context = browser.new_context(viewport=dict(width=width, height=1000), service_workers='block')
     context.route('**/*', server.intercept)
     if hasattr(context, 'route_web_socket'):
@@ -77,8 +85,14 @@ def exercise(browser, root, width, folder):
         expect(rows).to_have_count(1)
         sheet.get_by_text('全选本次导入（700）', exact=True).click()
         expect(sheet).to_contain_text('已选 700 / 1000')
+        expect(sheet).to_contain_text('699 人不在当前筛选结果中')
+        history = sheet.get_by_label('已选邮箱的公司往来')
+        for value in ('已关联 1 家', '官网询盘、已报价', '负责人 · Demo', '收到来信',
+                      'buyer2@example.invalid', 'buyer700@example.invalid', '1 个邮箱关联多家公司'):
+            expect(history).to_contain_text(value)
         rows.first.locator('.n-checkbox').click()
         expect(sheet).to_contain_text('已选 699 / 1000')
+        expect(history).not_to_contain_text('buyer700@example.invalid')
         search.fill('')
         expect(rows.first).to_contain_text('已发过')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')

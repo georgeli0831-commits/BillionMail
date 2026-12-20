@@ -2,6 +2,8 @@ import { shallowRef, watch } from 'vue'
 import { requestHealth } from '../overview/mail-health'
 
 export interface InboxStatus {
+	catching_up?: boolean
+	unmatched_count?: number
 	unread: number
 	revision: string
 	last_sync: number
@@ -13,6 +15,8 @@ export interface InboxStatus {
 function status(value: InboxStatus) {
 	if (
 		!value ||
+		(value.unmatched_count !== undefined &&
+			(!Number.isSafeInteger(value.unmatched_count) || value.unmatched_count < 0)) ||
 		!Number.isSafeInteger(value.unread) ||
 		value.unread < 0 ||
 		typeof value.revision !== 'string' ||

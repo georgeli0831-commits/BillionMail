@@ -25,6 +25,9 @@ ALI_IMAP = Route('/v1/alimail-imap', 'okwhip-alimail-imap-v1', 'imap.qiye.aliyun
 ALI_SUBMIT = Route('/v1/alimail-submit', 'okwhip-alimail-submit-v1', ALI_SMTP.host, ALI_SMTP.port)
 SKEW = 15
 MAX_STREAM = 1 << 20
+# One incremental poll can fetch 200 × (8 KiB headers + 32 KiB text).
+# Allow framing, TLS and metadata only in the IMAP server-to-core direction.
+MAX_IMAP_RESPONSE = 10 << 20
 
 
 def signature(key, direction, proof, route=GMAIL):
@@ -125,7 +128,7 @@ class Workspace:
                 handler.connection.sendall((
                     'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n'
                     f'Upgrade: {route.upgrade}\r\nX-OKWhip-Proof: {proof}\r\n\r\n').encode('ascii'))
-                relay(handler.connection, upstream, starttls=route == GMAIL)
+                relay(handler.connection, upstream, route=route)
         except (OSError, ValueError):
             if not upgraded:
                 handler.reply(502, 'PROVIDER_UNAVAILABLE')
@@ -146,7 +149,7 @@ def configured(secret, primary_token, *, verification_only=False, pinned_submiss
     return Workspace(key, alimail=alimail, verification_only=verification_only, pinned_submission=pinned_submission)
 
 
-def relay(core, upstream, *, starttls):
+def relay(core, upstream, *, route):
     # Only Gmail needs a plaintext greeting and the EHLO/STARTTLS exchange.
     # AliMail starts with a TLS ClientHello in both directions of mail flow.
     deadline = time.monotonic() + 45
@@ -179,7 +182,7 @@ def relay(core, upstream, *, starttls):
                 return
         raise ValueError('SMTP_REPLY_LIMIT')
 
-    if starttls:
+    if route == GMAIL:
         reply(b'220')
         for expected, code in ((b'EHLO okwhiptrade.com\r\n', b'250'), (b'STARTTLS\r\n', b'220')):
             if line(core) != expected:
@@ -196,6 +199,7 @@ def relay(core, upstream, *, starttls):
         raise ValueError('TLS_REQUIRED')
     upstream.sendall(header)
     budget = MAX_STREAM
+    response = MAX_IMAP_RESPONSE if route == ALI_IMAP else 0
     while budget > 0:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -204,9 +208,13 @@ def relay(core, upstream, *, starttls):
         if not ready:
             return
         for peer in ready:
-            data = receive(peer, min(16384, budget))
-            budget -= len(data)
+            imap_response = peer is upstream and route == ALI_IMAP
+            data = receive(peer, min(16384, response if imap_response else budget))
+            if imap_response:
+                response -= len(data)
+            else:
+                budget -= len(data)
             other = upstream if peer is core else core
             other.sendall(data)
-            if budget == 0:
+            if budget == 0 or (imap_response and response == 0):
                 return

@@ -174,7 +174,23 @@
 				</n-button>
 				<n-button :disabled="locked || !selected.size" @click="clearSelection">清空选择</n-button>
 			</n-flex>
+			<n-alert
+				v-if="amanda && (search.trim() || filter !== 'available') && hiddenCount"
+				type="warning"
+				role="status">
+				已选 {{ selected.size }} 人，其中
+				{{ hiddenCount }} 人不在当前筛选结果中。全选本次名单和只选未查到记录都会忽略筛选。
+			</n-alert>
+			<CompanyHistory
+				v-if="amanda && selected.size && historyState === 'ready'"
+				:selected="selected"
+				:companies="companies"
+				:groups="historyGroups" />
 			<p v-if="amanda" class="text-secondary">
+				<span v-if="search.trim() || filter !== 'available'" class="selection-warning"
+					>当前筛选可选
+					{{ first.length }} 人。全选整份名单或只选未查到记录时，范围会扩大到筛选结果以外。</span
+				>
 				{{
 					manualMode ? '全选手动名单包括已添加的全部邮箱' : '全选本次导入包括本表所有有效去重邮箱'
 				}}，忽略筛选并替换勾选。可逐个取消，翻页保留勾选。发送前仍会复查。
@@ -243,9 +259,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ManualEntry from './ManualEntry.vue'
+import CompanyHistory from './CompanyHistory.vue'
+import type { GroupInfo } from '@/views/mail-groups/groups'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
-import { matchHistory, type HistoryEntry } from '../send-history'
+import { matchHistory, type HistoryEntry, type CompanyHistoryEntry } from '../send-history'
 import { parseLocalFile } from '@/views/outreach/sourcing/parser-client'
 import type { ParsedSheet } from '@/views/outreach/sourcing/parser-core'
 import { parseBatchCount } from '../amanda'
@@ -272,6 +290,8 @@ const props = defineProps<{
 	reviewed?: string[]
 	amanda?: boolean
 	manualMode?: 'single' | 'batch'
+	historyGroups?: GroupInfo[]
+	historyRevision?: number
 }>()
 const emit = defineEmits<{ change: [addresses: string]; busy: [value: boolean] }>()
 const session = ref(0)
@@ -366,6 +386,11 @@ const filtered = computed(() => {
 		return kind === 'sent' ? !!item?.sent_at : kind === 'unknown' ? !!item && !item.sent_at : !item
 	})
 })
+const hiddenCount = computed(
+	() =>
+		selected.value.size -
+		filtered.value.filter(row => canSelect(row) && selected.value.has(row.key)).length
+)
 const selectionLimit = computed(() => (props.amanda ? AMANDA_SHEET_LIMIT : RECIPIENT_LIMIT))
 const first = computed(() => selectedAddresses(filtered.value, undefined, selectionLimit.value))
 const pickCount = ref('')
@@ -406,6 +431,7 @@ async function template() {
 	}
 }
 const historyState = ref<'empty' | 'checking' | 'ready' | 'error'>('empty')
+const companies = shallowRef<Map<string, CompanyHistoryEntry>>()
 const matches = shallowRef(new Map<string, HistoryEntry>())
 const allValid = computed(() =>
 	selectedAddresses(report.value?.rows ?? [], undefined, selectionLimit.value)
@@ -434,6 +460,7 @@ async function checkHistory() {
 	checking?.abort()
 	checking = undefined
 	matches.value = new Map()
+	companies.value = undefined
 	historyState.value = 'empty'
 	if (!props.amanda || !allValid.value.length) return
 	const task = new AbortController()
@@ -445,7 +472,8 @@ async function checkHistory() {
 		const result = await requestHealth('amanda_send_index', {}, user.login.token, task.signal)
 		const hits = await matchHistory(result, keys, task.signal)
 		if (checking !== task) return
-		matches.value = hits
+		matches.value = hits.sent
+		companies.value = hits.companies
 		historyState.value = 'ready'
 	} catch {
 		if (checking === task) {
@@ -458,7 +486,13 @@ async function checkHistory() {
 	}
 }
 watch(
-	[sheet, () => columns.value.email, () => columns.value.header, () => props.amanda],
+	[
+		sheet,
+		() => columns.value.email,
+		() => columns.value.header,
+		() => props.amanda,
+		() => props.historyRevision,
+	],
 	checkHistory
 )
 watch(
@@ -668,6 +702,11 @@ function clearSelection() {
 .row-history.prior {
 	color: #b65c05;
 	font-weight: 600;
+}
+.selection-warning {
+	display: block;
+	font-weight: 600;
+	color: var(--color-warning, #a14b0b);
 }
 .sheet-file {
 	overflow-wrap: anywhere;

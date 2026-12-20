@@ -7,16 +7,30 @@
 				<li v-for="item in hits" :key="item.email">{{ item.email }} · {{ item.label }}</li>
 			</ul>
 		</details>
+		<CompanyHistory
+			v-if="!checking && matched"
+			:companies="companies"
+			:selected="selected"
+			:groups="historyGroups" />
 	</div>
 </template>
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
-import { matchHistory } from '../send-history'
+import { matchHistory, type CompanyHistoryEntry } from '../send-history'
+import CompanyHistory from './CompanyHistory.vue'
+import type { GroupInfo } from '@/views/mail-groups/groups'
 import { processedKeys } from '../sheet-recipients'
 
-const props = defineProps<{ addresses: string[] }>()
+const props = defineProps<{
+	addresses: string[]
+	historyGroups?: GroupInfo[]
+	historyRevision?: number
+}>()
+const selected = computed(() => processedKeys(props.addresses))
+const companies = shallowRef<Map<string, CompanyHistoryEntry>>()
+const matched = ref(false)
 const user = useUserStore()
 const checking = ref(false)
 const hits = ref<{ email: string; label: string }[]>([])
@@ -27,6 +41,8 @@ function clear() {
 	request = undefined
 	checking.value = false
 	hits.value = []
+	matched.value = false
+	companies.value = undefined
 	message.value = ''
 }
 async function run(keys: string[]) {
@@ -36,8 +52,11 @@ async function run(keys: string[]) {
 	const timer = window.setTimeout(() => task.abort(), 20000)
 	try {
 		const data = await requestHealth('amanda_send_index', {}, user.login.token, task.signal)
-		const matches = await matchHistory(data, keys, task.signal)
+		const result = await matchHistory(data, keys, task.signal)
 		if (request !== task) return
+		const matches = result.sent
+		companies.value = result.companies
+		matched.value = true
 		let sent = 0
 		for (const [email, entry] of matches) {
 			if (entry.sent_at) sent++
@@ -76,7 +95,15 @@ function recheck() {
 	void run([...keys])
 	return ''
 }
-watch([() => props.addresses, () => user.login.token, () => user.isLogin], clear, { flush: 'sync' })
+watch([() => user.login.token, () => user.isLogin], clear, { flush: 'sync' })
+watch(
+	[() => props.addresses, () => props.historyRevision],
+	() => {
+		clear()
+		if (user.isLogin && user.login.token && props.addresses.length) message.value = recheck()
+	},
+	{ immediate: true }
+)
 onBeforeUnmount(clear)
 defineExpose({ recheck, checking })
 </script>

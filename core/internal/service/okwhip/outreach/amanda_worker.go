@@ -93,11 +93,11 @@ type presetReply struct {
 // An owner enabling automation must never send against old history. Only new,
 // matched, recent arrivals can create a one-use candidate. Ignore quoted
 // copies of our opt-out footer when checking the customer's own text.
-var stopRequest = regexp.MustCompile(`(?i)\b(unsubscribe|stop|remove me|opt[ -]?out|do not (email|contact)|don.t (email|contact)|no more (mail|emails)|not interested|spam|complaint)\b|退订|取消订阅|不要(再)?联系|拒收|勿扰|投诉`)
+var stopRequest = regexp.MustCompile(`(?i)\b(unsubscribe|stop|remove me|opt[ -]?out|do not (email|contact)|don.t (email|contact)|no more (mail|emails)|not interested|spam|complaint)\b|退订|取消订阅|不要(再)?联系|拒收|勿扰|投诉|(?:暂无|暂时不|暂时无|目前不|没有)需(?:求|要)|\b(?:no (?:current )?need|not (?:right )?now|no thanks)\b`)
 
 func holdAutomatic(l letter) bool {
 	body := strings.ReplaceAll(l.Body, "To stop receiving these emails, reply \"unsubscribe\" or use this link:", "")
-	return strings.TrimSpace(body) == "" || stopRequest.MatchString(body) || stopRequest.MatchString(l.Subject)
+	return explicitOptOut(l) || strings.TrimSpace(body) == "" || stopRequest.MatchString(body) || stopRequest.MatchString(l.Subject)
 }
 
 func (a amandaSnapshot) queuePreset(ctx context.Context, tx gdb.TX, k messageKey, v outreachsmtp.AmandaInbound) error {
@@ -120,7 +120,9 @@ func (a amandaSnapshot) queuePreset(ctx context.Context, tx gdb.TX, k messageKey
 func (s amandaService) takePreset(ctx context.Context, db gdb.DB, actor int64) (presetReply, error) {
 	var p presetReply
 	row, err := db.GetOne(ctx, `WITH candidate AS (SELECT message_id FROM okwhip_amanda_preset_queue
- WHERE actor=? ORDER BY message_id LIMIT 1 FOR UPDATE SKIP LOCKED)
+ WHERE actor=? AND NOT EXISTS (SELECT 1 FROM okwhip_amanda_inbox i
+ WHERE i.actor=okwhip_amanda_preset_queue.actor AND (i.backlog OR i.sync_error OR i.optout_before>0))
+ ORDER BY message_id LIMIT 1 FOR UPDATE SKIP LOCKED)
  DELETE FROM okwhip_amanda_preset_queue q USING candidate c,okwhip_amanda_messages m
  WHERE q.actor=? AND q.message_id=c.message_id AND q.message_id=m.id AND m.actor=q.actor
  RETURNING q.message_id,q.version,m.thread_ref,q.expires`, actor, actor)

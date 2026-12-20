@@ -8,6 +8,20 @@ export interface ThreadMessage {
 	at: number
 }
 export interface MailThread {
+	company?: string
+	can_plan?: boolean
+	feedback?: string
+	feedback_at?: number
+	followup?: {
+		status: 'open' | 'closed' | 'submitted'
+		version: number
+		date: string
+		request: string
+		note: string
+		paused?: string
+	}
+	has_more?: boolean
+	before?: string
 	id: string
 	recipient: string
 	subject: string
@@ -20,6 +34,8 @@ export interface MailThread {
 	messages: ThreadMessage[]
 }
 export interface ThreadList {
+	total?: number
+	today?: string
 	threads: MailThread[]
 	daily_limit: number
 	remaining: number
@@ -46,6 +62,16 @@ function validThread(thread: MailThread) {
 	const messages = thread?.messages
 	return (
 		!!thread &&
+		(thread.company === undefined || typeof thread.company === 'string') &&
+		(!thread.has_more || (typeof thread.before === 'string' && /^[1-9]\d*$/.test(thread.before))) &&
+		(thread.followup === undefined ||
+			(thread.followup &&
+				count(thread.followup.version, Number.MAX_SAFE_INTEGER) &&
+				thread.followup.version > 0 &&
+				['open', 'closed', 'submitted'].includes(thread.followup.status) &&
+				/^\d{4}-\d{2}-\d{2}$/.test(thread.followup.date) &&
+				typeof thread.followup.request === 'string' &&
+				typeof thread.followup.note === 'string')) &&
 		typeof thread.id === 'string' &&
 		/^ws-[a-f0-9]{32}$/.test(thread.id) &&
 		typeof thread.recipient === 'string' &&
@@ -84,7 +110,8 @@ export function readThreads(value: ThreadList) {
 		new Set(value.threads.map(thread => thread.id)).size !== value.threads.length ||
 		!count(value.daily_limit, 2000) ||
 		!count(value.remaining, value.daily_limit) ||
-		!count(value.scanned, 50) ||
+		(value.total !== undefined && !count(value.total, Number.MAX_SAFE_INTEGER)) ||
+		!count(value.scanned, 200) ||
 		!count(value.synced, value.scanned)
 	)
 		throw new Error('Invalid thread list')
@@ -102,8 +129,16 @@ export function latestIncoming(thread: MailThread) {
 }
 
 export function replyHold(thread: MailThread, list: ThreadList) {
-	if (!thread.messages.some(message => message.direction === 'in'))
-		return '最近的往来中没有客户来信，暂不能回复。'
+	if (!latestIncoming(thread)) {
+		if (thread.followup?.paused) return thread.followup.paused
+		if (!thread.can_plan || thread.followup?.status !== 'open')
+			return (
+				thread.block_reason ||
+				(thread.can_plan
+					? '可登记原信补件，到期后由你预览并确认。'
+					: '尚无客户来信，仅可查看记录。')
+			)
+	}
 	if (thread.block_reason) return thread.block_reason
 	if (!thread.can_reply) return '本会话暂时无法回复。'
 	if (!list.remaining) return '今日额度已用完，请核对 Amanda 的每日上限。'

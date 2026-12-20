@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nextTick, reactive } from 'vue'
+import { nextTick, reactive, watch } from 'vue'
 import { createHash } from 'node:crypto'
 import * as sendHistory from '../src/views/market/task/send-history.ts'
 import { componentAt } from './local-ai-fixtures.mjs'
@@ -252,6 +252,7 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 				'../sheet-recipients': sheet,
 				'../amanda': amanda,
 				'./ManualEntry.vue': {},
+				'./CompanyHistory.vue': {},
 				'@/store': { useUserStore: () => user },
 				'../send-history': {
 					async matchHistory(...args) {
@@ -305,6 +306,7 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 			assert.equal(page.sentCount.value, 1)
 			assert.equal(page.pendingCount.value, 1)
 			assert.equal(page.unmatched.value.length, 698)
+			assert.equal(page.companies.value, undefined)
 		}
 		for (const invalid of ['701', '1001', '0', '-1', '1.5']) {
 			page.pickCount.value = invalid
@@ -316,6 +318,9 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 		assert.equal(page.selected.value.size, isAmanda ? 126 : 0)
 		if (isAmanda) {
 			assert.equal(changes.at(-1), addresses(reviewRows.slice(0, 126)))
+			page.search.value = 'Account125@'
+			assert.equal(page.hiddenCount.value, 125)
+			page.search.value = ''
 			page.toggle(page.report.value.rows[0], false)
 			assert.equal(changes.at(-1), addresses(reviewRows.slice(1, 126)))
 		}
@@ -584,6 +589,7 @@ test('manual picker additions preserve exclusions and never put names into the a
 		reactive({ amanda: true, manualMode: 'batch', disabled: false }),
 		{
 			'./ManualEntry.vue': {},
+			'./CompanyHistory.vue': {},
 			'../sheet-recipients': sheet,
 			'../amanda': amanda,
 			'@/store': { useUserStore: () => user },
@@ -621,4 +627,137 @@ test('manual picker additions preserve exclusions and never put names into the a
 	user.isLogin = false
 	assert.equal(changes.at(-1), '')
 	assert.equal(Object.keys(page.contacts.value).length, 0)
+})
+
+test('hashed company hints group only explicit matches and do not change send history', async () => {
+	const salt = 'c'.repeat(32)
+	const key = email =>
+		createHash('sha256')
+			.update(salt + ':' + email)
+			.digest('hex')
+	const addresses = [
+		'one@gmail.com',
+		'another@gmail.com',
+		'other@gmail.com',
+		'shared@gmail.com',
+		'missing@gmail.com',
+	]
+	const group = {
+		company_id: 11,
+		inquiry_group: true,
+		quoted_group: true,
+		owner_group: 4,
+		owner_version: 3,
+		sent_at: 100,
+		received_at: 200,
+	}
+	const index = {
+		salt,
+		rows: [{ key: key(addresses[0]), sent_at: 100, pending: false }],
+		companies: [
+			{ key: key(addresses[0]), ...group },
+			{ key: key(addresses[1]), ...group },
+			{ key: key(addresses[2]), company_id: 12 },
+			{ key: key(addresses[3]), company_id: 0 },
+			{ key: key('outside@gmail.com'), company_id: 15 },
+		],
+	}
+	const controller = new AbortController()
+	const result = await sendHistory.matchHistory(index, addresses, controller.signal)
+	assert.deepEqual([...result.sent.keys()], [addresses[0]])
+	assert.equal(result.companies.size, 4)
+	assert.equal(result.companies.has('outside@gmail.com'), false)
+	const props = reactive({
+		selected: new Set(addresses),
+		companies: result.companies,
+		groups: [{ id: 4, name: '负责人 · Demo', version: 3 }],
+	})
+	const ui = await componentAt('market/task/components/CompanyHistory.vue', props, {
+		'@/views/outreach/sourcing/CompanyDetail.vue': {},
+	})
+	assert.equal(ui.linked.value.length, 2)
+	assert.equal(ui.linked.value[0].emails.join(','), addresses.slice(0, 2).join(','))
+	assert.equal(ui.ambiguous.value.join(','), addresses[3])
+	assert.equal(ui.unknown.value, 1)
+	assert.equal(ui.owner(group), 'Demo')
+	assert.equal(ui.labels(group), '官网询盘、已报价')
+	assert.match(ui.latest(group), /收到来信/)
+	assert.match(ui.latest({}), /未查到/)
+	props.groups[0].version++
+	assert.match(ui.owner(group), /待核实/)
+	assert.match(ui.owner({ owner_conflict: true }), /多个分组/)
+	props.selected.delete(addresses[0])
+	props.selected.delete(addresses[1])
+	assert.equal(ui.linked.value.length, 1)
+	assert.equal(ui.linked.value[0].info.company_id, 12)
+	for (const companies of [
+		null,
+		[...index.companies, index.companies[0]],
+		[{ key: key(addresses[0]), company_id: -1 }],
+		[{ key: key(addresses[0]), company_id: 3, owner_group: 1 }],
+	]) {
+		const malformed = await sendHistory.matchHistory(
+			{ ...index, companies },
+			addresses,
+			controller.signal
+		)
+		assert.equal(malformed.companies, undefined)
+		assert.equal(malformed.sent.size, 1)
+	}
+	controller.abort()
+	await assert.rejects(sendHistory.matchHistory(index, addresses, controller.signal))
+})
+
+test('saved reviews and group changes fetch only an empty owner snapshot, and drop stale results', async () => {
+	const user = reactive({ isLogin: true, login: { token: 'fixture' } })
+	const props = reactive({ addresses: ['A@example.invalid'] })
+	const pending = []
+	const page = await componentAt(
+		'market/task/components/AddressHistory.vue',
+		props,
+		{
+			'../sheet-recipients': sheet,
+			'../send-history': sendHistory,
+			'./CompanyHistory.vue': {},
+			'@/store': { useUserStore: () => user },
+			'@/views/overview/mail-health': {
+				requestHealth(action, input, token, signal) {
+					assert.equal(action, 'amanda_send_index')
+					assert.equal(token, 'fixture')
+					assert.deepEqual(Object.keys(input), [])
+					const response = Promise.withResolvers()
+					pending.push({ ...response, signal })
+					return response.promise
+				},
+			},
+		},
+		{ AbortController, window: { setTimeout, clearTimeout } }
+	)
+	assert.equal(pending.length, 1)
+	props.addresses = ['b@example.invalid']
+	await nextTick()
+	assert.equal(pending.length, 2)
+	assert.equal(pending[0].signal.aborted, true)
+	const salt = 'd'.repeat(32)
+	const snapshot = email => ({
+		salt,
+		rows: [],
+		companies: [
+			{
+				key: createHash('sha256')
+					.update(salt + ':' + email)
+					.digest('hex'),
+				company_id: 2,
+			},
+		],
+	})
+	pending[0].resolve(snapshot('a@example.invalid'))
+	pending[1].resolve(snapshot('b@example.invalid'))
+	await pending[1].promise
+	if (page.checking.value)
+		await new Promise(resolve => watch(page.checking, resolve, { once: true }))
+	assert.deepEqual([...page.companies.value.keys()], ['b@example.invalid'])
+	user.isLogin = false
+	assert.equal(page.companies.value, undefined)
+	assert.equal(page.message.value, '')
 })

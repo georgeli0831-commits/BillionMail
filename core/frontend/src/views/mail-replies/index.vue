@@ -34,14 +34,42 @@
 				<strong>{{ inbox.unread ? inbox.unread + ' 封未读' : '暂无未读邮件' }}</strong>
 				· {{ inbox.auto_sync ? '自动同步已开启' : '自动同步未开启' }} ·
 				{{ inbox.last_sync ? '上次同步 ' + format(inbox.last_sync) : '尚未同步' }}
+				<span v-if="inbox.catching_up"> · 正在补查历史记录</span>
 				<span v-if="inbox.sync_error" class="warning"> · 同步失败，请稍后重试</span>
 			</template>
 			<template v-else>暂时无法获取自动同步状态</template>
 		</p>
 		<p class="note">
-			优先显示未读会话，最多 100 个。点击「立即同步」可检查最近 50 封来信，仅保留与 Amanda
-			已发邮件编号匹配的客户回复。
+			只保存与 Amanda 已发邮件匹配的客户回复。
+			<span v-if="inbox?.unmatched_count"
+				>累计 {{ inbox.unmatched_count }} 封未匹配或自动通知，请到阿里邮箱核对。</span
+			>
 		</p>
+		<nav class="mail-tabs" aria-label="会话范围">
+			<button
+				v-for="tab in tabs"
+				:key="tab.id"
+				type="button"
+				:disabled="locked"
+				:aria-pressed="view === tab.id"
+				@click="switchView(tab.id)">
+				{{ tab.name }}
+			</button>
+		</nav>
+		<form class="lookup" @submit.prevent="searchAll">
+			<input
+				v-model="lookup"
+				type="search"
+				:disabled="locked"
+				maxlength="120"
+				placeholder="按公司名或邮箱跨页查找"
+				aria-label="按公司名或邮箱跨页查找" />
+			<n-button attr-type="submit" :disabled="locked">查找</n-button>
+			<n-button v-if="query || groupId" :disabled="locked" @click="clearFilters">清除筛选</n-button>
+			<small v-if="view === 'due' || view === 'plans'"
+				>按北京时间提醒，含逾期事项。只提醒，不会自动发信。</small
+			>
+		</form>
 		<QuickGroups
 			ref="quickGroups"
 			:disabled="locked"
@@ -58,7 +86,22 @@
 		<div v-if="list?.threads.length" class="reply-grid">
 			<aside class="panel" aria-label="客户会话">
 				<div class="search">
-					<h2>客户会话 · {{ filtered.length }}</h2>
+					<h2>客户会话 · {{ list.total ?? filtered.length }}</h2>
+					<div v-if="pageNo || Number(list.total) > 100" class="pager">
+						<n-button size="small" :disabled="locked || !pageNo" @click="changePage(pageNo - 1)"
+							>上一页</n-button
+						>
+						<small
+							>{{ pageNo + 1 }} /
+							{{ Math.max(pageNo + 1, Math.ceil(Number(list.total) / 100)) }}</small
+						>
+						<n-button
+							size="small"
+							:disabled="locked || (pageNo + 1) * 100 >= Number(list.total)"
+							@click="changePage(pageNo + 1)"
+							>下一页</n-button
+						>
+					</div>
 					<select
 						class="group-filter"
 						aria-label="按客户分组筛选会话"
@@ -75,7 +118,7 @@
 						:disabled="locked"
 						clearable
 						aria-label="搜索客户邮箱或主题"
-						placeholder="搜索客户邮箱或主题" />
+						placeholder="本页筛选邮箱、公司或主题" />
 				</div>
 				<div class="group-selection" role="group" aria-label="选择分组客户">
 					<label title="只勾选当前筛选结果中的客户">
@@ -122,12 +165,19 @@
 							<strong class="thread-customer">
 								<bdi>{{ row.recipient }}</bdi>
 							</strong>
+							<small v-if="row.company">{{ row.company }}</small>
 							<span>{{ row.subject || '无主题' }}</span>
 							<small>
-								{{ format(row.updated_at) }} · {{ row.messages.length }} 条
-								{{ row.unread === 0 ? ' · 已读' : '' }}
+								{{ format(row.updated_at) }} · {{ row.messages.length
+								}}{{ row.has_more ? '+' : '' }} 条
+								{{ row.unread === 0 && latestIncoming(row) ? ' · 已读' : '' }}
 								{{ drafts.has(row.id) ? ' · 草稿' : suggestion(row) ? ' · AI 草稿' : '' }}
 							</small>
+							<small v-if="row.followup?.status === 'open'" class="plan-tag"
+								>{{ row.followup.paused ? '跟进已暂停' : row.followup.date + ' 补件' }} ·
+								{{ row.followup.note }}</small
+							>
+							<small v-if="row.feedback" class="warning">{{ feedbackName(row.feedback) }}</small>
 						</button>
 						<div class="row-actions">
 							<span v-if="row.unread" class="unread">{{ row.unread }} 未读</span>
@@ -162,7 +212,84 @@
 						@click="markRead()">
 						标为已读（{{ active.unread }}）
 					</n-button>
-					<small v-else-if="active.unread === 0">已读</small>
+					<small v-else-if="active.unread === 0 && latestIncoming(active)">已读</small>
+					<p v-if="active.company">{{ active.company }}</p>
+					<p v-if="active.feedback" class="warning">
+						最近反馈 · {{ feedbackName(active.feedback) }}
+						{{ active.feedback_at ? format(active.feedback_at) : '' }}
+					</p>
+					<div v-if="active.followup || active.can_plan" class="plan">
+						<template v-if="active.followup">
+							<strong
+								>{{
+									active.followup.status === 'open'
+										? '待补资料'
+										: active.followup.status === 'closed'
+											? '已结束提醒'
+											: '补件已提交'
+								}}
+								· {{ active.followup.date }}</strong
+							>
+							<p>原始请求 · {{ active.followup.request }}</p>
+							<p>待补事项 · {{ active.followup.note }}</p>
+							<p v-if="active.followup.paused" class="warning">{{ active.followup.paused }}</p>
+						</template>
+						<div v-if="!editingPlan" class="actions">
+							<n-button
+								v-if="active.can_plan"
+								size="small"
+								type="primary"
+								ghost
+								:disabled="locked"
+								@click="openPlan"
+								>{{ active.followup?.status === 'open' ? '修改提醒' : '登记原信补件' }}</n-button
+							>
+							<n-button
+								v-if="active.followup?.status === 'open'"
+								size="small"
+								:disabled="locked"
+								@click="savePlan(true)"
+								>结束提醒</n-button
+							>
+						</div>
+						<form v-else class="plan-form" @submit.prevent="savePlan(false)">
+							<label
+								>客户原始请求<n-input
+									v-model:value="plan.request"
+									:disabled="locked"
+									maxlength="500"
+									placeholder="例如，客户在展会上要求补充产品规格"
+							/></label>
+							<label
+								>待补事项<n-input
+									v-model:value="plan.note"
+									:disabled="locked"
+									maxlength="500"
+									placeholder="例如，补充规格和装箱资料"
+							/></label>
+							<label
+								>提醒日期（北京时间）<input
+									v-model="plan.date"
+									type="date"
+									:min="list.today"
+									:disabled="locked"
+									required
+							/></label>
+							<div class="actions">
+								<n-button
+									type="primary"
+									attr-type="submit"
+									:disabled="locked || !plan.request.trim() || !plan.note.trim() || !plan.date"
+									>保存提醒</n-button
+								>
+								<n-button :disabled="locked" @click="editingPlan = false">取消</n-button
+								><small>仅内部可见，保存不会发信。</small>
+							</div>
+						</form>
+					</div>
+					<n-button v-if="active.has_more" :disabled="locked" size="small" @click="older"
+						>加载更早记录</n-button
+					>
 				</div>
 				<ol ref="history" class="history" tabindex="0" aria-label="往来记录">
 					<li v-for="message in active.messages" :key="message.id" :class="message.direction">
@@ -177,7 +304,7 @@
 				<div class="compose">
 					<n-alert v-if="reason" type="warning" role="status">{{ reason }}</n-alert>
 					<template v-else-if="!prepared">
-						<h2>回复客户</h2>
+						<h2>{{ supplement ? '基于原信补充资料' : '回复客户' }}</h2>
 						<amanda-writer
 							:key="active.id + '-' + latestIncoming(active)"
 							reply
@@ -232,12 +359,12 @@
 								:loading="stage === 'preview'"
 								:disabled="!canPreview"
 								@click="preview">
-								预览回复
+								{{ supplement ? '预览补件' : '预览回复' }}
 							</n-button>
 						</div>
 					</template>
 					<template v-else>
-						<h2>确认本次回复</h2>
+						<h2>{{ supplement ? '确认本次补件' : '确认本次回复' }}</h2>
 						<p>发件人 · {{ displayName }} &lt;{{ prepared.sender }}&gt;</p>
 						<p>
 							收件人 · <bdi>{{ prepared.recipient }}</bdi>
@@ -257,7 +384,7 @@
 								:loading="stage === 'sending'"
 								:disabled="busy || needsRefresh"
 								@click="send">
-								确认发送 1 封回复
+								{{ supplement ? '确认发送 1 封补件' : '确认发送 1 封回复' }}
 							</n-button>
 						</div>
 					</template>
@@ -266,8 +393,23 @@
 			<p v-else class="panel empty">选择客户查看往来邮件。</p>
 		</div>
 		<section v-else-if="list" class="panel empty">
-			<h2>暂无客户回复</h2>
-			<p>可以点击「立即同步」检查 Amanda 的新回复。刷新记录只会读取已保存的会话。</p>
+			<h2>
+				{{
+					query || groupId
+						? '没有匹配的会话'
+						: view === 'due'
+							? '今日暂无待跟进事项'
+							: view === 'plans'
+								? '暂无待办'
+								: view === 'feedback'
+									? '暂无退信或拒收记录'
+									: view === 'waiting'
+										? '暂无仅发未回的邮件'
+										: '暂无客户回复'
+				}}
+			</h2>
+			<n-button v-if="pageNo" :disabled="locked" @click="changePage(0)">返回首页</n-button>
+			<p v-if="!view">可以点击「立即同步」检查 Amanda 的新回复。刷新记录只会读取已保存的会话。</p>
 		</section>
 		<p v-else-if="busy" role="status">正在读取会话…</p>
 	</main>
@@ -308,6 +450,62 @@ const reading = computed(() => stage.value === 'reading')
 const busy = computed(() => stage.value !== 'idle')
 const locked = computed(() => busy.value || !!prepared.value)
 const search = ref('')
+const tabs = [
+	{ id: '', name: '客户来信' },
+	{ id: 'due', name: '今日待跟进' },
+	{ id: 'plans', name: '全部待办' },
+	{ id: 'waiting', name: '仅发未回' },
+	{ id: 'feedback', name: '退信与拒收' },
+	{ id: 'all', name: '全部往来' },
+]
+const view = ref('')
+const lookup = ref('')
+const query = ref('')
+const pageNo = ref(0)
+const editingPlan = ref(false)
+const plan = ref({ request: '', note: '', date: '', version: 0 })
+function threadInput(sync: boolean) {
+	return {
+		sync,
+		...(view.value ? { view: view.value } : {}),
+		...(pageNo.value ? { page: pageNo.value } : {}),
+		...(query.value ? { query: query.value } : {}),
+		...(groupId.value ? { group_id: groupId.value } : {}),
+	}
+}
+function feedbackName(key: string) {
+	const labels: Record<string, string> = {
+		hard_bounce: '永久退信',
+		soft_bounce: '临时退信',
+		policy_rejection: '策略拒收',
+		complaint: '投诉',
+		unsubscribe: '退订',
+	}
+	return labels[key] ?? '请核查反馈'
+}
+function switchView(next: string) {
+	if (locked.value) return
+	view.value = next
+	return changePage(0)
+}
+function changePage(index: number) {
+	if (locked.value) return
+	pageNo.value = index
+	checkedCustomers.value.clear()
+	search.value = ''
+	return load(false)
+}
+function searchAll() {
+	if (locked.value) return
+	query.value = lookup.value.trim()
+	return changePage(0)
+}
+function clearFilters() {
+	if (locked.value) return
+	groupId.value = 0
+	lookup.value = ''
+	return searchAll()
+}
 const groups = shallowRef<GroupInfo[]>([])
 const groupId = ref(0)
 const members = shallowRef(new Set<string>())
@@ -329,10 +527,90 @@ const filtered = computed(() => {
 			(!groupId.value || members.value.has(t.recipient.toLowerCase())) &&
 			(!query ||
 				t.recipient.toLowerCase().includes(query) ||
+				t.company?.toLowerCase().includes(query) ||
 				t.subject.toLowerCase().includes(query))
 	)
 })
 const active = computed(() => filtered.value.find(t => t.id === selectedId.value))
+const supplement = computed(
+	() =>
+		!!active.value &&
+		!latestIncoming(active.value) &&
+		active.value.followup?.status === 'open' &&
+		!!active.value.can_plan
+)
+watch(
+	() => active.value?.id,
+	() => {
+		editingPlan.value = false
+	},
+	{ flush: 'sync' }
+)
+function openPlan() {
+	if (locked.value || !active.value?.can_plan) return
+	const p = active.value.followup
+	plan.value = {
+		request: p?.request ?? '',
+		note: p?.note ?? '',
+		date: p?.date && p.date >= (list.value?.today ?? '') ? p.date : (list.value?.today ?? ''),
+		version: p?.version ?? 0,
+	}
+	editingPlan.value = true
+}
+async function savePlan(close: boolean) {
+	const t = active.value
+	if (locked.value || !t || (!close && !editingPlan.value)) return
+	const version = ++revision
+	stage.value = 'loading'
+	problem.value = ''
+	try {
+		const input = close
+			? { action: 'close', version: t.followup?.version }
+			: { action: 'save', ...plan.value }
+		const ok = await request('amanda_followup', { thread_id: t.id, ...input })
+		if (version !== revision) return
+		if (ok !== true) throw new Error()
+		editingPlan.value = false
+		notice.value = close ? '已结束提醒。' : '补件提醒已保存，到期后请人工核对。未发送邮件。'
+		stage.value = 'idle'
+		await load(false, true)
+	} catch (error) {
+		if (version === revision) problem.value = failure(error, '未能保存，请刷新后核对最新记录。')
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+async function older() {
+	const t = active.value
+	if (locked.value || !t?.has_more || !t.before) return
+	const version = ++revision
+	stage.value = 'loading'
+	try {
+		const previous = readThreads(
+			await request('amanda_threads', { history: t.id, before: t.before })
+		).threads[0]
+		if (version !== revision || active.value !== t || !list.value) return
+		if (!previous || previous.id !== t.id || previous.recipient !== t.recipient) throw new Error()
+		const ids = new Set(t.messages.map(m => m.id))
+		const messages = [...previous.messages.filter(m => !ids.has(m.id)), ...t.messages].sort(
+			(a, b) => a.at - b.at || a.id.length - b.id.length || a.id.localeCompare(b.id)
+		)
+		list.value = {
+			...list.value,
+			threads: list.value.threads.map(row =>
+				row.id !== t.id
+					? row
+					: { ...row, messages, has_more: previous.has_more, before: previous.before }
+			),
+		}
+		await nextTick()
+		if (history.value) history.value.scrollTop = 0
+	} catch {
+		if (version === revision) problem.value = '无法读取更早记录，请刷新重试。'
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
 // Opening a conversation marks it read. Grouping works only on explicit
 // email selections and must never depend on the currently displayed thread.
 const groupManager = ref<InstanceType<typeof GroupManager>>()
@@ -464,6 +742,7 @@ const reason = computed(() => {
 const canPreview = computed(
 	() =>
 		!locked.value &&
+		!editingPlan.value &&
 		!pendingInsert.value &&
 		!needsRefresh.value &&
 		!reason.value &&
@@ -518,8 +797,9 @@ let controller: AbortController | undefined
 let lastRevision = inbox.value?.revision
 watch(
 	inbox,
-	status => {
+	(status, previous) => {
 		if (!status) return
+		if (previous && previous.sync_error !== status.sync_error) needsRefresh.value = true
 		if (status.revision !== lastRevision && (lastRevision || list.value)) needsRefresh.value = true
 		lastRevision = status.revision
 	},
@@ -541,7 +821,7 @@ watch([needsRefresh, locked, inbox], async ([changed, blocked], _, cleanup) => {
 	})
 	try {
 		const next = readThreads(
-			await requestHealth('amanda_threads', { sync: false }, user.login.token, task.signal)
+			await requestHealth('amanda_threads', threadInput(false), user.login.token, task.signal)
 		)
 		if (cancelled || version !== revision || locked.value) return
 		task.signal.throwIfAborted()
@@ -564,7 +844,12 @@ function acceptThreads(next: ThreadList) {
 	needsRefresh.value = false
 	refreshProblem.value = ''
 }
-type Action = 'amanda_threads' | 'amanda_groups' | 'amanda_reply_preview' | 'amanda_reply_dispatch'
+type Action =
+	| 'amanda_followup'
+	| 'amanda_threads'
+	| 'amanda_groups'
+	| 'amanda_reply_preview'
+	| 'amanda_reply_dispatch'
 async function request(action: Action, input: object) {
 	if (!user.isLogin || !user.login.token) throw new NoAccess()
 	const task = new AbortController()
@@ -627,6 +912,13 @@ async function refreshGroups(id?: number) {
 	}
 	try {
 		await readFilter(version, id === undefined)
+		if (version === revision && list.value?.total !== undefined) {
+			pageNo.value = 0
+			const next = readThreads(await request('amanda_threads', threadInput(false)))
+			if (version === revision) acceptThreads(next)
+		}
+	} catch {
+		if (version === revision) groupProblem.value = '无法更新分组会话，请刷新记录。'
 	} finally {
 		if (version === revision) stage.value = 'idle'
 	}
@@ -639,7 +931,7 @@ async function load(sync: boolean, afterSend = false) {
 	problem.value = ''
 	if (!afterSend) notice.value = ''
 	try {
-		const next = readThreads(await request('amanda_threads', { sync }))
+		const next = readThreads(await request('amanda_threads', threadInput(sync)))
 		if (version !== revision) return
 		await readFilter(version, true)
 		if (version !== revision) return
@@ -671,7 +963,11 @@ async function preview() {
 	const thread = active.value
 	if (!thread || !canPreview.value) return
 	const version = ++revision
-	const input = { thread_id: thread.id, body: body.value }
+	const input = {
+		thread_id: thread.id,
+		body: body.value,
+		...(supplement.value ? { followup_version: thread.followup?.version } : {}),
+	}
 	stage.value = 'preview'
 	problem.value = ''
 	notice.value = ''
@@ -705,6 +1001,7 @@ async function send() {
 		const receipt = await request('amanda_reply_dispatch', {
 			thread_id: thread.id,
 			body: reviewed.body,
+			...(supplement.value ? { followup_version: thread.followup?.version } : {}),
 			fingerprint: reviewed.fingerprint,
 			confirmed: true,
 		})
@@ -736,6 +1033,10 @@ function clearSession() {
 	notice.value = ''
 	problem.value = ''
 	search.value = ''
+	lookup.value = query.value = view.value = ''
+	pageNo.value = 0
+	editingPlan.value = false
+	plan.value = { request: '', note: '', date: '', version: 0 }
 	groups.value = []
 	groupId.value = 0
 	members.value = new Set()
@@ -766,6 +1067,72 @@ onUnmounted(clearSession)
 </script>
 
 <style scoped>
+.mail-tabs,
+.lookup,
+.pager {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.pager {
+	justify-content: space-between;
+}
+.mail-tabs {
+	border-bottom: 1px solid var(--color-border-1);
+}
+.mail-tabs button {
+	padding: 8px 10px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: none;
+	cursor: pointer;
+	color: inherit;
+	font: inherit;
+}
+.mail-tabs button[aria-pressed='true'] {
+	color: var(--color-primary-hover-1);
+	border-bottom-color: currentColor;
+	font-weight: 600;
+}
+.lookup input,
+.plan input[type='date'] {
+	padding: 7px 10px;
+	min-width: 0;
+	border: 1px solid var(--color-border-1);
+	background: var(--color-bg-1);
+	color: inherit;
+	border-radius: 4px;
+}
+.lookup input {
+	flex: 1 1 200px;
+	max-width: 330px;
+}
+.plan {
+	margin: 10px 0;
+	padding: 12px;
+	border-left: 3px solid var(--color-primary-1);
+	background: var(--color-bg-2);
+}
+.plan-form,
+.plan-form label {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	grid-template-columns: minmax(0, 1fr);
+}
+.plan-form {
+	margin-top: 8px;
+}
+.plan .actions {
+	margin-top: 6px;
+}
+.plan-tag {
+	color: var(--color-primary-hover-1);
+	white-space: normal;
+}
+
 :global(body:has(.reply-workspace)) {
 	min-width: 0;
 }

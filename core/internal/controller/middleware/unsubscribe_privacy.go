@@ -69,6 +69,8 @@ func IsAuthSecretPath(path string) bool {
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_preferences",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_ai_draft",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_compose_draft",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_batch_draft",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_followup",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_send_index",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_groups",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_threads",

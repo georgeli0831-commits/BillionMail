@@ -1,10 +1,61 @@
 export type HistoryEntry = { sent_at: number; pending: boolean }
 type IndexRow = HistoryEntry & { key: string }
 
-// The server sends only salted identifiers for its own records. Spreadsheet
+export type CompanyHistoryEntry = {
+	company_id: number
+	sent_at?: number
+	received_at?: number
+	inquiry_group?: boolean
+	quoted_group?: boolean
+	deal_group?: boolean
+	returning_group?: boolean
+	owner_group?: number
+	owner_version?: number
+	owner_conflict?: boolean
+}
+
+function companyIndex(rows: (CompanyHistoryEntry & { key: string })[] | null) {
+	// A missing, oversized or invalid company snapshot must not erase valid
+	// delivery evidence, or imply that an address has never been contacted.
+	if (!Array.isArray(rows) || rows.length > 50000) return
+	const index = new Map<string, CompanyHistoryEntry>()
+	for (const row of rows) {
+		if (
+			!row ||
+			typeof row.key !== 'string' ||
+			!/^[0-9a-f]{64}$/.test(row.key) ||
+			index.has(row.key) ||
+			!Number.isSafeInteger(row.company_id) ||
+			row.company_id < 0 ||
+			[row.sent_at, row.received_at].some(
+				v => v !== undefined && (!Number.isSafeInteger(v) || v <= 0 || v > 253402300799)
+			) ||
+			[row.owner_group, row.owner_version].some(
+				v => v !== undefined && (!Number.isSafeInteger(v) || v <= 0)
+			) ||
+			!!row.owner_group !== !!row.owner_version ||
+			[
+				row.inquiry_group,
+				row.quoted_group,
+				row.deal_group,
+				row.returning_group,
+				row.owner_conflict,
+			].some(v => v !== undefined && typeof v !== 'boolean')
+		)
+			return
+		index.set(row.key, row)
+	}
+	return index
+}
+
+// The server sends only salted email identifiers for its own records. Spreadsheet
 // cells and the identifiers calculated here never leave this browser.
 export async function matchHistory(result: unknown, keys: string[], signal: AbortSignal) {
-	const data = result as { salt: string; rows: IndexRow[] }
+	const data = result as {
+		salt: string
+		rows: IndexRow[]
+		companies: (CompanyHistoryEntry & { key: string })[] | null
+	}
 	if (
 		!data ||
 		typeof data.salt !== 'string' ||
@@ -30,6 +81,8 @@ export async function matchHistory(result: unknown, keys: string[], signal: Abor
 			throw new Error()
 		index.set(row.key, { sent_at: row.sent_at, pending: row.pending })
 	}
+	const organizations = companyIndex(data.companies)
+	const companies = organizations && new Map<string, CompanyHistoryEntry>()
 	const hits = new Map<string, HistoryEntry>()
 	const encoder = new TextEncoder()
 	for (let i = 0; i < keys.length; i += 50) {
@@ -42,9 +95,11 @@ export async function matchHistory(result: unknown, keys: string[], signal: Abor
 				)
 				const found = index.get(digest)
 				if (found) hits.set(key, found)
+				const company = organizations?.get(digest)
+				if (company) companies?.set(key, company)
 			})
 		)
 	}
 	signal.throwIfAborted()
-	return hits
+	return { sent: hits, companies }
 }

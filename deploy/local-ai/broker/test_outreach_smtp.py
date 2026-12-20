@@ -241,6 +241,24 @@ class WorkspaceTests(unittest.TestCase):
                 client.shutdown(socket.SHUT_RDWR)
                 self.assertEqual(remote.recv(80), b'')
 
+    def test_incremental_imap_budget_is_inbound_only(self):
+        self.server.workspace = Workspace(TOKEN, alimail=True)
+        hello = b'\x16\x03\x01\x00\x04test'
+        # Small synthetic limits make it possible to verify the exact point
+        # at which the socket closes without writing megabytes to a pipe.
+        with patch('outreach_smtp.MAX_STREAM', 16), patch('outreach_smtp.MAX_IMAP_RESPONSE', 64):
+            for route, nonce, size in ((ALI_SMTP, 'b', 12), (ALI_IMAP, 'c', 64)):
+                remote, client, reader = self.start(route, nonce=nonce * 48)
+                client.sendall(hello)
+                with remote.makefile('rb') as upstream:
+                    self.assertEqual(upstream.read(len(hello)), hello)
+                remote.sendall(b'x' * (size + 1))
+                self.assertEqual(reader.read(size + 1), b'x' * size)
+            remote, client, _ = self.start(ALI_IMAP, nonce='d' * 48)
+            client.sendall(hello + b'x' * 13)
+            with remote.makefile('rb') as upstream:
+                self.assertEqual(upstream.read(len(hello) + 13), hello + b'x' * 12)
+
     def test_plaintext_auth_is_never_relayed(self):
         gmail, client, _ = self.start()
         client.sendall(b'AUTH PLAIN fake\r\n')

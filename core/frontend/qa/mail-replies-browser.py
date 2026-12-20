@@ -33,6 +33,9 @@ def exercise(browser, root, width, screenshots):
     previous = dict(thread, id='ws-' + 'c' * 32, unread=0, subject='Re: Previous order',
                     updated_at=now-500, draft_state='disabled',
                     messages=[dict(id='10', at=now-500, direction='in', state='received', body='Thank you.')])
+    pending = dict(thread, id='ws-' + 'e' * 32, unread=0, can_reply=False, can_plan=True, company='Demo Kitchen',
+                   messages=thread['messages'][:1], draft_state='disabled')
+    today = '2030-01-08'
     sent = []
     inbox = dict(revision='first', unread=2, last_sync=now, sync_error=False, auto_sync=True, ai_enabled=False)
     reads, polls = [], []
@@ -119,10 +122,26 @@ def exercise(browser, root, width, screenshots):
                 return ok(dict(groups=[group] if changes else [], group_id=0 if operation == 'list' else 17,
                                recipients=members if operation != 'list' else []))
             calls.append((action, inp))
+            if action == 'followup':
+                assert inp == dict(action='save', thread_id=pending['id'], version=0,
+                                   date=today, request='Please send specifications', note='Packing details')
+                pending.update(can_reply=True, followup=dict(status='open', date=today, version=1,
+                               request=inp['request'], note=inp['note']))
+                return ok(True)
             if action == 'threads':
+                if inp.get('view') in ('waiting', 'due'):
+                    assert inp.get('query', 'Demo') == 'Demo' and not inp['sync']
+                    return ok(dict(threads=[pending], total=1, today=today, scanned=0, synced=0,
+                                   daily_limit=50, remaining=45-len(sent)))
                 assert set(inp) == {'sync'}
                 return ok(dict(threads=[thread, other, previous], scanned=7 if inp['sync'] else 0, synced=0,
                                daily_limit=50, remaining=45-len(sent)))
+            if action == 'reply_preview' and inp['thread_id'] == pending['id']:
+                assert inp['followup_version'] == 1 and inp['body'] == 'Requested packaging details'
+                end = now + 600
+                return ok(dict(**inp, recipient=recipient, subject=subject, sender=SENDER,
+                               footer='Signature and unsubscribe', expires_at=end,
+                               fingerprint=str(end) + '.' + 'e' * 64))
             assert inp['thread_id'] == thread['id']
             if action == 'reply_preview':
                 assert set(inp) == {'thread_id', 'body'}
@@ -240,7 +259,7 @@ def exercise(browser, root, width, screenshots):
     row_buttons = rows.locator('.row-group')
     select_all = page.locator('.group-selection input[type=checkbox]')
     batch = page.locator('.batch-group')
-    search = page.get_by_placeholder('搜索客户邮箱或主题')
+    search = page.get_by_placeholder('本页筛选邮箱、公司或主题')
     modal = page.locator('.group-manager')
 
     def unchanged():
@@ -385,6 +404,24 @@ def exercise(browser, root, width, screenshots):
         page.get_by_text('阿里邮箱已受理 · ws-', exact=False).wait_for()
         page.locator('.history').get_by_text(text, exact=True).wait_for()
     assert len(sent) == 2 and sum(kind == 'threads' and args['sync'] for kind, args in calls) == 1
+    page.get_by_text('仅发未回', exact=True).click()
+    page.get_by_label('按公司名或邮箱跨页查找').fill('Demo')
+    page.get_by_text('查找', exact=True).click()
+    page.get_by_text('登记原信补件', exact=True).click()
+    form = page.locator('.plan-form')
+    form.locator('input').nth(0).fill('Please send specifications')
+    form.locator('input').nth(1).fill('Packing details')
+    form.get_by_text('保存提醒', exact=True).click()
+    page.get_by_text('修改提醒', exact=True).wait_for()
+    page.get_by_text('今日待跟进', exact=True).click()
+    page.get_by_text('基于原信补充资料', exact=True).wait_for()
+    draft.fill('Requested packaging details')
+    page.get_by_text('预览补件', exact=True).click()
+    page.get_by_text('确认发送 1 封补件', exact=True).wait_for()
+    assert page.evaluate(overflow) and len(sent) == 2
+    if screenshots:
+        page.screenshot(path=screenshots / ('followup-%d.png' % width), full_page=True, animations='disabled')
+    page.get_by_text('返回修改', exact=True).click()
     inbox.update(revision='locked')
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     page.get_by_text('暂时无法获取自动同步状态', exact=True).wait_for()

@@ -45,8 +45,8 @@ func readInbox(ctx context.Context, dial func(context.Context, string, string) (
 }
 
 // A nil reader checks authentication only. Both inbox readers use the same
-// verified TLS session, read-only mailbox and bounded sequence range.
-func readMailbox[T any](ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), email, credential string, roots *x509.CertPool, read func(*imapclient.Client, imap.SeqSet) (T, error)) (T, error) {
+// verified TLS session and read-only mailbox. Each bounds its own requests.
+func readMailbox[T any](ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), email, credential string, roots *x509.CertPool, read func(*imapclient.Client, *imap.SelectData) (T, error)) (T, error) {
 	var empty T
 	if os.Getenv(AliEnabledEnv) != "true" || dial == nil {
 		return empty, ErrDisabled
@@ -92,8 +92,12 @@ func readMailbox[T any](ctx context.Context, dial func(context.Context, string, 
 	if err != nil || box == nil || !box.ReadOnly {
 		return empty, ErrTransport
 	}
+	return read(c, box)
+}
+
+func readInboxHeaders(c *imapclient.Client, box *imap.SelectData) (Inbox, error) {
 	if box.NumMessages == 0 {
-		return empty, nil
+		return Inbox{}, nil
 	}
 	var numbers imap.SeqSet
 	first := uint32(1)
@@ -101,10 +105,6 @@ func readMailbox[T any](ctx context.Context, dial func(context.Context, string, 
 		first = box.NumMessages - maxMessages + 1
 	}
 	numbers.AddRange(first, box.NumMessages)
-	return read(c, numbers)
-}
-
-func readInboxHeaders(c *imapclient.Client, numbers imap.SeqSet) (Inbox, error) {
 	section := &imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: []string{"From", "In-Reply-To", "References", "Auto-Submitted"}, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
 	messages, err := c.Fetch(numbers, &imap.FetchOptions{BodySection: []*imap.FetchItemBodySection{section}}).Collect()
 	if err != nil || len(messages) > maxMessages {

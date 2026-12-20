@@ -219,7 +219,7 @@ func amandaMailboxFixture(raw net.Conn, cert tls.Certificate) string {
 	reader := bufio.NewReader(server)
 	send := func(line string, args ...any) { _, _ = fmt.Fprintf(server, line+"\r\n", args...) }
 	send("* OK [CAPABILITY IMAP4rev1] synthetic")
-	for step := 0; step < 6; step++ {
+	for step := 0; step < 7; step++ {
 		line, err := reader.ReadString('\n')
 		if err != nil {
 			return fmt.Sprintf("disconnected %d", step)
@@ -239,10 +239,16 @@ func amandaMailboxFixture(raw net.Conn, cert tls.Certificate) string {
 			send("* OK [UIDVALIDITY 7] stable")
 			send("%s OK [READ-ONLY] selected", tag)
 		case 2:
-			if command != "FETCH 31:80 (UID BODY.PEEK[HEADER.FIELDS (From In-Reply-To References Auto-Submitted Message-ID Subject Return-Path Precedence Resent-From Resent-Sender X-Forwarded-For X-Forwarded-To X-Forwarded-From X-Autoreply X-Autorespond X-Loop List-Id List-Unsubscribe)]<0.8192>)" {
+			if command != "UID SEARCH UID 100:*" {
+				return "search"
+			}
+			send("* SEARCH 100 101 102")
+			send("%s OK search", tag)
+		case 3:
+			fields := strings.Join(amandaHeaderFields, " ")
+			if command != "UID FETCH 100:102 (UID BODY.PEEK[HEADER.FIELDS ("+fields+")]<0.8192>)" {
 				return "headers"
 			}
-			fields, _, _ := strings.Cut(strings.TrimPrefix(command, "FETCH 31:80 (UID BODY.PEEK[HEADER.FIELDS ("), ")]")
 			for i, data := range []string{
 				"Auto-Submitted: auto-replied\r\n" + customerHeaders,
 				customerHeaders,
@@ -255,20 +261,20 @@ func amandaMailboxFixture(raw net.Conn, cert tls.Certificate) string {
 				send("* %d FETCH (UID %d BODY[HEADER.FIELDS (%s)]<0> {%d}\r\n%s)", 31+i, 100+i, actual, len(data), data)
 			}
 			send("%s OK headers", tag)
-		case 3:
+		case 4:
 			if command != "UID FETCH 101 (UID INTERNALDATE BODYSTRUCTURE)" && command != "UID FETCH 101 (UID BODYSTRUCTURE INTERNALDATE)" {
 				return "unexpected structure lookup"
 			}
 			send("* 32 FETCH (UID 101 INTERNALDATE \"19-Dec-2026 10:00:00 +0800\" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"UTF-8\") NIL NIL \"7BIT\" 10 1 NIL NIL NIL NIL))")
 			send("%s OK meta", tag)
-		case 4:
+		case 5:
 			if command != "UID FETCH 101 (UID BODY.PEEK[1]<0.32768>)" {
 				return "unexpected body lookup"
 			}
 			// Simulate an expunge: same UID, different sequence number.
 			send("* 31 FETCH (UID 101 BODY[1]<0> {10}\r\nThank you!)")
 			send("%s OK body", tag)
-		case 5:
+		case 6:
 			if command != "LOGOUT" {
 				return "retry or write"
 			}
@@ -295,23 +301,39 @@ func TestAmandaInboxReadOnlyUIDScope(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 	defer cancel()
-	if _, _, err := ReadAmandaReplies(ctx, dial, m.Credential, nil); err != ErrDisabled || calls != 0 {
+	cursor := AmandaCursor{UIDValidity: 7, LastUID: 99}
+	if _, err := ReadAmandaReplies(ctx, dial, m.Credential, cursor, nil); err != ErrDisabled || calls != 0 {
 		t.Fatal("matched receipt callback must be mandatory")
 	}
 	checked := 0
-	replies, scanned, err := readAmandaReplies(ctx, dial, m.Credential, func(ref, sender string) bool {
+	scan, err := readAmandaReplies(ctx, dial, m.Credential, cursor, func(ref string) (string, error) {
 		checked++
-		return ref == replyRef && sender == "buyer@kitchen.example"
+		if ref != replyRef {
+			return "", nil
+		}
+		return "buyer@kitchen.example", nil
 	}, roots)
+	replies, scanned := scan.Replies, scan.Scanned
 	if calls != 1 {
 		t.Fatal("missing IMAP dial")
 	}
 	observation := <-trace
-	if err != nil || scanned != 3 || checked != 2 || len(replies) != 1 || observation != "ok" {
+	if err != nil || scan.Cursor.LastUID != 102 || scan.Unmatched != 2 || scanned != 3 || checked != 2 || len(replies) != 1 || observation != "ok" {
 		t.Fatalf("scan=%d matched=%d count=%d observation=%s err=%v", scanned, checked, len(replies), observation, err)
 	}
 	r := replies[0]
 	if r.Reference != replyRef || r.Subject != "Re: product" || r.MessageID != customerID || r.Sender != "buyer@kitchen.example" || r.Body != "Thank you!" || r.ReceivedAt != time.Date(2026, 12, 19, 2, 0, 0, 0, time.UTC).Unix() {
 		t.Fatal("wrong message or date")
+	}
+}
+
+func TestAmandaSupplementThread(t *testing.T) {
+	if !validAmandaThread(replyID, replyID) {
+		t.Fatal("missing reviewed root")
+	}
+	for _, id := range []string{customerID, strings.Replace(replyID, Domain, "elsewhere.example", 1), replyID + " " + replyID, replyID + "\r\nBcc: other@example.org", replyID + " ", strings.Replace(replyID, "ws-", "ws-x", 1)} {
+		if validAmandaThread(id, id) {
+			t.Fatal("invalid supplement root")
+		}
 	}
 }

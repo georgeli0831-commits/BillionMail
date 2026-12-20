@@ -41,11 +41,11 @@ func TestAmandaWorkerPostgres(t *testing.T) {
 	}}
 	receive := func(ref, id, body string, stamp int64) {
 		t.Helper()
-		_, err := svc.syncInbox(ctx, db, actor, func(_ context.Context, _ string, match func(string, string) bool) ([]outreachsmtp.AmandaInbound, int, error) {
-			if !match(ref, "buyer@vendor.invalid") {
+		_, err := svc.syncInbox(ctx, db, actor, func(_ context.Context, _ string, c outreachsmtp.AmandaCursor, lookup outreachsmtp.AmandaReceiptLookup) (outreachsmtp.AmandaScan, error) {
+			if addr, err := lookup(ref); err != nil || addr != "buyer@vendor.invalid" {
 				t.Fatal("receipt lost")
 			}
-			return []outreachsmtp.AmandaInbound{{Reference: ref, Sender: "buyer@vendor.invalid", Subject: "Question", MessageID: "<" + id + "@vendor.invalid>", Body: body, ReceivedAt: stamp}}, 1, nil
+			return syntheticReplies(c, []outreachsmtp.AmandaInbound{{Reference: ref, Sender: "buyer@vendor.invalid", Subject: "Question", MessageID: "<" + id + "@vendor.invalid>", Body: body, ReceivedAt: stamp}}), nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -60,7 +60,25 @@ func TestAmandaWorkerPostgres(t *testing.T) {
 	}
 	now = time.Unix(p.Since+20, 0).UTC()
 	receive(second, "old", "Old mail found late", p.Since-3)
-	receive(second, "stop", "Please unsubscribe me", now.Unix())
+	receive(second, "hold", "Not interested", now.Unix())
+	count("okwhip_amanda_preset_queue", 0)
+	// Even a recent arrival in the last batch of a UID reset must not arm
+	// automation. The following normal poll may enqueue once as before.
+	_, err = svc.syncInbox(ctx, db, actor, func(_ context.Context, _ string, c outreachsmtp.AmandaCursor, _ outreachsmtp.AmandaReceiptLookup) (outreachsmtp.AmandaScan, error) {
+		return outreachsmtp.AmandaScan{Cursor: outreachsmtp.AmandaCursor{UIDValidity: 8, LastUID: 200}, Scanned: 200, Unmatched: 200, More: true}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count("okwhip_amanda_inbox WHERE backlog AND uid_validity=8 AND last_uid=200", 1)
+	_, err = svc.syncInbox(ctx, db, actor, func(_ context.Context, _ string, c outreachsmtp.AmandaCursor, _ outreachsmtp.AmandaReceiptLookup) (outreachsmtp.AmandaScan, error) {
+		c.LastUID++
+		return outreachsmtp.AmandaScan{Cursor: c, Scanned: 1, Replies: []outreachsmtp.AmandaInbound{{Reference: root, Sender: "buyer@vendor.invalid", Subject: "Question", MessageID: "<tail@vendor.invalid>", Body: "Can we discuss?", ReceivedAt: now.Unix()}}}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count("okwhip_amanda_inbox WHERE NOT backlog AND uid_validity=8 AND last_uid=201", 1)
 	count("okwhip_amanda_preset_queue", 0)
 	receive(root, "new", "Can you help?", now.Unix())
 	receive(root, "new", "Can you help?", now.Unix())
@@ -95,6 +113,9 @@ func TestAmandaWorkerPostgres(t *testing.T) {
 	}
 	count("okwhip_amanda_preset_queue", 0)
 	count("okwhip_outreach_deliveries", 3)
+	receive(second, "stop", "Please unsubscribe me", now.Unix())
+	count("okwhip_suppressions WHERE source='mail_unsubscribe'", 1)
+	count("okwhip_amanda_preset_queue", 0)
 }
 
 func TestAmandaStopRequest(t *testing.T) {

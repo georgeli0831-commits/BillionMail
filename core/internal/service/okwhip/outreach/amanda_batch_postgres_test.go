@@ -91,14 +91,14 @@ func TestAmandaBatchAndConversationPostgres(t *testing.T) {
 	customer := strings.ToLower(addresses[0])
 	incoming := outreachsmtp.AmandaInbound{Reference: first.Reference, Sender: customer, MessageID: "<item1@sub.vendor.invalid>", Subject: "Re: Test order", Body: "Can we discuss this order?", ReceivedAt: now.Unix()}
 	reads := 0
-	mock := func(_ context.Context, _ string, match func(string, string) bool) ([]outreachsmtp.AmandaInbound, int, error) {
+	mock := func(_ context.Context, _ string, c outreachsmtp.AmandaCursor, lookup outreachsmtp.AmandaReceiptLookup) (outreachsmtp.AmandaScan, error) {
 		reads++
-		if match(incoming.Reference, "someone@other.invalid") || !match(incoming.Reference, customer) {
+		if addr, err := lookup(incoming.Reference); err != nil || addr != customer {
 			t.Fatal("message linked by wrong sender")
 		}
 		forged := incoming
 		forged.Sender = "other@other.invalid"
-		return []outreachsmtp.AmandaInbound{forged, incoming}, 2, nil
+		return syntheticReplies(c, []outreachsmtp.AmandaInbound{forged, incoming}), nil
 	}
 	sync := func(n int) AmandaThread {
 		list, err := s.conversations(ctx, db, actor, AmandaThreadsInput{Sync: true}, mock)

@@ -313,6 +313,10 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 }
 
 func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor int64, lookup AmandaLookup, fn func(context.Context, gdb.TX, amandaSnapshot) error) error {
+	return s.withPolicy(ctx, db, actor, lookup, false, fn)
+}
+
+func (s amandaService) withPolicy(ctx context.Context, db gdb.DB, actor int64, lookup AmandaLookup, exclusive bool, fn func(context.Context, gdb.TX, amandaSnapshot) error) error {
 	if actor <= 0 || db == nil || !lookup.valid() || gdb.TXFromCtx(ctx, db.GetGroup()) != nil {
 		return ErrUnavailable
 	}
@@ -322,6 +326,13 @@ func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor int64, 
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	return db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		// Opt-outs and hard bounces must take the exclusive policy lock first.
+		// Never upgrade a shared lock after taking the pacing lock.
+		if exclusive {
+			if err := suppression.AcquirePublicOptOutTx(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if err := lockDelivery(ctx, tx); err != nil {
 			return err
 		}
