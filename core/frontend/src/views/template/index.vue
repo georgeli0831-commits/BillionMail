@@ -6,6 +6,7 @@
 			<template #toolsLeft>
 				<n-button type="primary" @click="handleConfirmTemplateType('HTML')">可视新建模板</n-button>
 				<n-button @click="handleAdd"> AI 或模块模板 </n-button>
+				<n-button @click="router.push('/mail-design')">图文排版</n-button>
 			</template>
 			<template #toolsRight>
 				<bt-search
@@ -77,6 +78,7 @@ import {
 	getTemplateList,
 	updateTemplate,
 } from '@/api/modules/market/template'
+import { isDesignTemplate } from '../mail-design/design'
 import type { Template, TemplateParams } from './interface'
 
 // import TemplateAdd from './components/TemplateAdd.vue'
@@ -293,7 +295,9 @@ const confirmUpdateTemplateName = async (row: Template) => {
 }
 // Handle edit
 const handleEdit = (row: Template) => {
-	if (row.add_type == 2 && row.chat_id) {
+	if (isDesignTemplate(row)) {
+		router.push({ path: '/mail-design', query: { edit: row.id } })
+	} else if (row.add_type == 2 && row.chat_id) {
 		router.push({ name: 'ai-template', params: { chatId: row.chat_id } })
 	} else {
 		formModalApi.setState({ isEdit: true, row, subjectOnly: false })
@@ -302,6 +306,7 @@ const handleEdit = (row: Template) => {
 }
 
 function handleEditSubject(row: Template) {
+	if (isDesignTemplate(row)) return handleEdit(row)
 	formModalApi.setState({ isEdit: true, row, subjectOnly: true })
 	formModalApi.open()
 }

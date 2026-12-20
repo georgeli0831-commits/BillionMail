@@ -103,7 +103,7 @@ func (k messageKey) open(content string) (letter, error) {
 }
 
 func recordOutbound(ctx context.Context, tx gdb.TX, actor int64, root string, msg outreachsmtp.Message, stamp int64) error {
-	ok, err := (messageKey{actor, root, msg.Reference, "out", "out:" + msg.Reference, stamp}).insert(ctx, tx, letter{Subject: msg.Subject, Body: msg.Body})
+	ok, err := (messageKey{actor, root, msg.Reference, "out", "out:" + msg.Reference, stamp}).insert(ctx, tx, letter{Subject: msg.Subject, Body: msg.PlainBody()})
 	if err != nil || !ok {
 		return ErrUnavailable
 	}

@@ -18,6 +18,7 @@
 			channel="amanda"
 			:subject="shared.subject"
 			:body="shared.body"
+			:design="shared.design"
 			:frozen="!!prepared || stage === 'sending'"
 			@restore="restoreShared" />
 		<div v-if="!reviewId && !otherCampaign && (reopened || status?.can_set_limit)" class="mb-12px">
@@ -154,6 +155,7 @@
 			v-if="!activeId && !otherCampaign && status?.can_set_limit"
 			v-model:subject="subject"
 			v-model:body="body"
+			v-model:design="design"
 			:selected="0"
 			:overrides="0"
 			:bytes="bodyBytes"
@@ -233,6 +235,7 @@
 				<AmandaTextEditor
 					v-model:subject="subject"
 					v-model:body="body"
+					v-model:design="design"
 					:selected="selected.length"
 					:overrides="overridesCount"
 					:bytes="bodyBytes"
@@ -328,6 +331,38 @@
 					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }}。本批从预览起最多连续发送
 					4 小时。
 				</p>
+				<section v-if="prepared.design" class="layout-review" aria-label="图文邮件预览">
+					<div class="layout-actions">
+						<strong>整批使用同一套排版</strong>
+						<n-button v-if="externalImages.length" size="small" @click="showMedia = !showMedia">
+							{{ showMedia ? '隐藏图片' : '显示图片' }}
+						</n-button>
+					</div>
+					<p v-if="externalImages.length && !showMedia">
+						点「显示图片」会访问图片所在的网站。对方邮箱可能需手动加载图片。
+					</p>
+					<p v-if="prepared.personalized">
+						以下用第一封做示例。每位客户的标题和正文请在下方逐封核对。
+					</p>
+					<h4>{{ prepared.personalized?.[0].subject ?? prepared.subject }}</h4>
+					<DesignPreview
+						interactive
+						:design="prepared.design"
+						:body="prepared.personalized?.[0].body ?? prepared.body"
+						:media="showMedia || !externalImages.length" />
+					<div v-if="destinations.length" class="review-links">
+						<strong>请核对按钮和视频打开的地址</strong>
+						<p v-for="(block, i) in destinations" :key="i">
+							{{ block.text }} · <bdi>{{ block.href }}</bdi>
+						</p>
+					</div>
+					<details v-if="externalImages.length">
+						<summary>查看图片来源</summary>
+						<p v-for="(src, i) in externalImages" :key="i">
+							<bdi>{{ src }}</bdi>
+						</p>
+					</details>
+				</section>
 				<div v-if="prepared.personalized" class="personal-review" aria-label="逐封最终内容">
 					<article v-for="(item, i) in prepared.personalized" :key="item.recipient">
 						<strong>{{ i + 1 }} · {{ item.recipient }}</strong>
@@ -339,8 +374,10 @@
 					<ul class="addresses my-12px" aria-label="已审核收件人">
 						<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
 					</ul>
-					<strong>{{ prepared.subject }}</strong>
-					<pre class="my-12px">{{ prepared.body }}</pre>
+					<template v-if="!prepared.design">
+						<strong>{{ prepared.subject }}</strong>
+						<pre class="my-12px">{{ prepared.body }}</pre>
+					</template>
 				</template>
 				<small v-if="prepared.personalized">每封邮件都会附上以下签名和独立退订链接。</small>
 				<pre class="signature">{{ prepared.footer }}</pre>
@@ -405,6 +442,8 @@
 
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
+import DesignPreview from '@/views/mail-design/DesignPreview.vue'
+import type { MailDesign } from '@/views/mail-design/design'
 import AmandaTextEditor from './AmandaTextEditor.vue'
 import { incompleteFields } from '../merge-copy'
 import {
@@ -431,6 +470,7 @@ import {
 	type AmandaReceipt,
 	type AmandaPreview,
 	batchCapacity,
+	fitsDesignRequest,
 	dispositions,
 	hold,
 	matchesReceipt,
@@ -455,6 +495,19 @@ const user = useUserStore()
 const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'limit' | 'saving'>('idle')
 const status = ref<AmandaStatus | null>(null)
 const prepared = ref<AmandaPreview | null>(null)
+const showMedia = ref(false)
+watch(prepared, () => {
+	showMedia.value = false
+})
+const destinations = computed(
+	() => prepared.value?.design?.blocks.filter(block => block.href) ?? []
+)
+const externalImages = computed(
+	() =>
+		prepared.value?.design?.blocks.flatMap(block =>
+			block.src?.startsWith('https://') ? [block.src] : []
+		) ?? []
+)
 const identity = computed(() => prepared.value ?? status.value)
 const message = ref('')
 const selected = ref<string[]>([])
@@ -465,8 +518,15 @@ const activeId = computed(() => props.reviewId ?? reopened.value?.review_ids[0])
 const eligible = computed(() =>
 	reopened.value ? resumedAddresses.value : props.expectedRecipients
 )
-const shared = ref({ subject: '', body: '' })
-const local = ref<{ subject: string; body: string }>()
+type DraftLetter = { subject: string; body: string; design?: MailDesign }
+const shared = ref<DraftLetter>({ subject: '', body: '' })
+const local = ref<DraftLetter>()
+const design = computed({
+	get: () => (local.value ?? shared.value).design,
+	set: (value: MailDesign | undefined) => {
+		;(local.value ?? shared.value).design = value
+	},
+})
 const subject = computed({
 	get: () => (local.value ?? shared.value).subject,
 	set: (value: string) => {
@@ -483,8 +543,8 @@ const restored = ref(false)
 const draftNote = ref('')
 const draftProblem = ref(false)
 let editor: ReturnType<typeof batchEditor> | undefined
-function restoreShared(value: { subject: string; body: string }) {
-	shared.value = { subject: value.subject, body: value.body }
+function restoreShared(value: DraftLetter) {
+	shared.value = { subject: value.subject, body: value.body, design: value.design }
 	// A slow common-draft read may finish after the list opens. It may only
 	// initialize an untouched, empty list and must never replace a restored one.
 	if (
@@ -492,6 +552,7 @@ function restoreShared(value: { subject: string; body: string }) {
 		!restored.value &&
 		!local.value.subject &&
 		!local.value.body &&
+		!local.value.design &&
 		!overridesCount.value &&
 		!prepared.value &&
 		!editor?.dirty
@@ -595,6 +656,8 @@ const finalCopies = computed(() =>
 const copyError = computed(() => {
 	if (incompleteFields(personalizeText(subject.value + '\n' + body.value)))
 		return '共用文案里还有没填好的字段，请删掉后重新插入。'
+	if (!fitsDesignRequest(input.value))
+		return '图文和名单内容合起来太大，请减少图片、缩短正文或分批审核。'
 	if (!personal.value) return ''
 	const bytes = new TextEncoder()
 	const invalid = finalCopies.value.findIndex(
@@ -678,6 +741,7 @@ const input = computed<AmandaInput>(() => ({
 	subject: subject.value.trim(),
 	body: body.value.replace(/\r\n?/g, '\n').trim(),
 	batch_reviewed: batchReviewed.value,
+	...(design.value ? { design: design.value } : {}),
 }))
 const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).length)
 const ready = computed(
@@ -715,7 +779,7 @@ let controller: AbortController | undefined
 
 watch(working, value => emit('busy', value), { flush: 'sync' })
 watch(
-	[selected, subject, body, countText, personal, finalCopies],
+	[selected, subject, body, design, countText, personal, finalCopies],
 	() => {
 		batchReviewed.value = false
 		approved.value = false
@@ -755,11 +819,12 @@ function draftText(): BatchText {
 		subject: subject.value,
 		body: body.value,
 		individual: personal.value,
+		...(design.value ? { design: design.value } : {}),
 		copies: [...rows.values()],
 	}
 }
 watch(
-	[selected, subject, body, personal, overrides],
+	[selected, subject, body, design, personal, overrides],
 	() => {
 		if (stage.value === 'idle' && !needsRefresh.value && !prepared.value) editor?.queue(draftText())
 	},
@@ -998,7 +1063,7 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 			restored.value = !!row.draft
 			draftNote.value = row.draft ? '已恢复加密名单草稿' : '逐人修改和收件选择将加密保存至本名单'
 			const d = row.draft
-			local.value = d ? { subject: d.subject, body: d.body } : { ...shared.value }
+			local.value = d ? { subject: d.subject, body: d.body, design: d.design } : { ...shared.value }
 			if (d) {
 				overrides.value = Object.fromEntries(
 					d.copies.filter(c => !blocked.value.has(c.recipient)).map(c => [c.recipient, c])
@@ -1157,6 +1222,29 @@ async function send() {
 </script>
 
 <style scoped>
+.layout-review {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+	margin-block: 14px;
+	overflow-wrap: anywhere;
+	line-height: 1.6;
+}
+.layout-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.review-links {
+	background: var(--color-bg-2, #f6f9fb);
+	padding: 12px;
+	border-radius: 8px;
+}
+.layout-review summary {
+	cursor: pointer;
+}
 .merge-summary,
 .merge-error {
 	margin: 10px 0;

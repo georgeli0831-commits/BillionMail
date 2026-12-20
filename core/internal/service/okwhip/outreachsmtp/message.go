@@ -35,7 +35,8 @@ var (
 // company and address come from the approved server-side settings. The U2
 // issuer must have created the URL for this exact recipient and task.
 type Message struct {
-	Reference              string `json:"-"`
+	Design                 *Design `json:"-"`
+	Reference              string  `json:"-"`
 	Email, Name            string
 	Credential             string `json:"-"`
 	To, Subject, Body      string
@@ -149,6 +150,12 @@ func renderEnvelope(m Message, amanda bool) ([]byte, error) {
 		fmt.Fprintf(&out, "In-Reply-To: %s\r\nReferences: %s\r\n", m.InReplyTo, m.References)
 	}
 	fmt.Fprintf(&out, "List-Unsubscribe: <%s>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", m.UnsubscribeURL)
+	if m.Design != nil {
+		if !amanda || m.InReplyTo != "" || m.References != "" || m.AutoReply {
+			return nil, ErrMessage
+		}
+		return renderDesign(&out, m, id, footer)
+	}
 	out.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	w := quotedprintable.NewWriter(&out)
 	_, err := fmt.Fprintf(w, "%s\n\n%s\n", strings.TrimSpace(body), footer)

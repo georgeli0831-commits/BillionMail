@@ -6,9 +6,10 @@
 				套用邮件模板
 			</n-button>
 		</div>
-		<section v-if="choosing" class="template-picker" aria-label="选择邮件模板">
+		<section v-if="choosing" ref="picker" class="template-picker" aria-label="选择邮件模板">
 			<p>
-				从 HTML 模板提取文字。Amanda 发送纯文字，不带图片、排版或隐藏的链接地址。请先核对下方内容。
+				在 <router-link to="/mail-design">邮件设置</router-link> 制作图文模板，保留图片和按钮。 普通
+				HTML 模板仅提取文字。
 			</p>
 			<p v-if="loading" role="status">正在打开模板…</p>
 			<select
@@ -18,25 +19,51 @@
 				:disabled="disabled">
 				<option :value="0">选择一份模板</option>
 				<option v-for="item in templates" :key="item.id" :value="item.id">
-					{{ item.temp_name }}
+					{{ isDesignTemplate(item) ? '图文' : '文字' }} · {{ item.temp_name }}
 				</option>
 			</select>
-			<p v-else-if="!failed">还没有可用模板。可在「模板」页新建，或直接在这里写。</p>
+			<p v-else-if="!failed">还没有模板。可以先写正文，再添加排版。</p>
+			<p v-if="notFound && !chosen" role="status">找不到这份图文模板，请重新选择。</p>
 			<p v-if="failed" role="status">模板暂时没有打开，可以直接写邮件。</p>
 			<template v-if="proposal">
 				<strong>{{ showFields(proposal.subject) || '使用当前标题' }}</strong>
-				<pre>{{ showFields(proposal.body) }}</pre>
-				<small v-if="overrides">已单独修改的 {{ overrides }} 封保持不变。</small>
+				<template v-if="proposal.design">
+					<DesignPreview :design="proposal.design" :body="showFields(proposal.body)" />
+					<small>全批次共用此排版，外部图片在最终预览时按需加载。</small>
+				</template>
+				<template v-else>
+					<pre>{{ showFields(proposal.body) }}</pre>
+					<small
+						>{{ design ? '会移除现有排版。' : '' }}仅套用文字，不带图片、样式或隐藏链接。</small
+					>
+				</template>
+				<small v-if="overrides">已单独修改的 {{ overrides }} 封保留各自的标题和正文。</small>
 			</template>
-			<p v-else-if="chosen" role="status">模板内容为空或过长，请换一份模板。</p>
+			<p v-else-if="chosen" role="status">无法完整读取这份模板，请在邮件设置中核对或换一份。</p>
 			<div class="tools">
 				<n-button v-if="proposal" type="primary" :disabled="disabled" @click="accept">
 					{{ subject || body ? '替换共用草稿' : '使用这份模板' }}
+				</n-button>
+				<n-button
+					v-if="proposal?.design && (subject || body)"
+					:disabled="disabled"
+					@click="useLayout">
+					仅套用排版
 				</n-button>
 				<n-button v-if="failed" :disabled="disabled" @click="load">重试</n-button>
 				<n-button @click="close">取消</n-button>
 			</div>
 		</section>
+		<div v-if="design && !choosing" class="applied-layout">
+			<div class="tools">
+				<strong>已套用图文排版</strong>
+				<n-button size="small" :disabled="disabled" @click="removeLayout">移除排版</n-button>
+			</div>
+			<details>
+				<summary>查看排版与共用正文</summary>
+				<DesignPreview :design="design" :body="showFields(body)" />
+			</details>
+		</div>
 		<p class="helper">
 			点一下要填名字的位置，再点「联系人」或「公司」。名单里的每个人都会看到自己的内容。
 		</p>
@@ -95,6 +122,9 @@
 </template>
 <script setup lang="ts">
 import { computed, ref, nextTick, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import DesignPreview from '@/views/mail-design/DesignPreview.vue'
+import { isDesignTemplate, readTemplate, type MailDesign } from '@/views/mail-design/design'
 import { getTemplateAll } from '@/api/modules/market/template'
 import { useUserStore } from '@/store'
 import type { Template } from '../../template/interface'
@@ -111,12 +141,22 @@ import {
 const props = defineProps<{
 	subject: string
 	body: string
+	design?: MailDesign
 	disabled: boolean
 	selected: number
 	overrides: number
 	bytes: number
 }>()
-const emit = defineEmits<{ 'update:subject': [text: string]; 'update:body': [text: string] }>()
+const emit = defineEmits<{
+	'update:subject': [text: string]
+	'update:body': [text: string]
+	'update:design': [value: MailDesign | undefined]
+}>()
+const router = useRouter()
+const route = useRoute()
+const picker = ref<HTMLElement>()
+const notFound = ref(false)
+let linkedId = 0
 const user = useUserStore()
 const headline = ref<HTMLInputElement[]>([])
 const message = ref<HTMLTextAreaElement[]>([])
@@ -136,9 +176,28 @@ function close() {
 	loading.value = false
 	templates.value = []
 	chosen.value = 0
+	notFound.value = false
+	linkedId = 0
 }
 watch(() => user.login.token, close)
 onBeforeUnmount(close)
+// A link from the designer offers the saved template once. Never replace
+// writing from this device or a restored draft until the owner applies it.
+watch(
+	[() => route.query.design, () => props.disabled],
+	async ([id, disabled]) => {
+		if (disabled || typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(+id))
+			return
+		linkedId = Number(id)
+		// Navigation cancels pending API reads, including the template list.
+		await router.replace({ query: { ...route.query, design: undefined }, hash: route.hash })
+		if (linkedId !== Number(id)) return
+		choosing.value = true
+		void load()
+		void nextTick(() => picker.value?.scrollIntoView({ block: 'start' }))
+	},
+	{ immediate: true, flush: 'post' }
+)
 function choose() {
 	if (props.disabled) return
 	if (choosing.value) return close()
@@ -161,16 +220,23 @@ async function load() {
 				typeof t.html_content === 'string' &&
 				t.html_content.trim()
 		)
+		if (linkedId) {
+			const match = templates.value.find(t => t.id === linkedId && isDesignTemplate(t))
+			chosen.value = match?.id ?? 0
+			notFound.value = !match
+			linkedId = 0
+		}
 	} catch {
 		if (request === revision) failed.value = true
 	} finally {
 		if (request === revision) loading.value = false
 	}
 }
-const proposal = computed<Letter | undefined>(() => {
+const proposal = computed<(Letter & { design?: MailDesign }) | undefined>(() => {
 	const row = templates.value.find(t => t.id === chosen.value)
 	if (!row) return
 	try {
+		if (isDesignTemplate(row)) return readTemplate(row)
 		return letterFromHTML(row.subject || '', row.html_content)
 	} catch {
 		return
@@ -180,8 +246,20 @@ function accept() {
 	if (!proposal.value || props.disabled) return
 	if (proposal.value.subject) emit('update:subject', proposal.value.subject)
 	emit('update:body', proposal.value.body)
+	emit('update:design', proposal.value.design)
 	hint.value = '已套用模板，你可以直接修改标题和正文。'
 	close()
+}
+function useLayout() {
+	if (props.disabled || !proposal.value?.design) return
+	emit('update:design', proposal.value.design)
+	hint.value = '已套用排版，标题和正文保持不变。'
+	close()
+}
+function removeLayout() {
+	if (props.disabled) return
+	emit('update:design', undefined)
+	hint.value = '已移除排版，保留标题和正文。'
 }
 function update(key: keyof Letter, e: Event) {
 	if (props.disabled) return
@@ -245,6 +323,19 @@ function greet() {
 	margin: 14px 0 18px;
 }
 .template-picker {
+	scroll-margin-top: 90px;
+}
+.template-picker a,
+.applied-layout summary {
+	color: var(--color-primary-hover-1);
+	text-decoration: underline;
+	cursor: pointer;
+}
+.applied-layout summary {
+	padding-top: 8px;
+}
+.template-picker,
+.applied-layout {
 	padding: 14px;
 	background: var(--color-bg-2);
 	border-radius: 8px;

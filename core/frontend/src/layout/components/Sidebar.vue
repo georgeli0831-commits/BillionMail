@@ -142,6 +142,7 @@ const iconMap: Record<string, VNodeChild> = {
 	overview: <i class="i-mdi-web"></i>,
 	market: <i class="i-mdi-email-fast-outline"></i>,
 	'mail-replies': <i class="i-mdi-message-reply-outline"></i>,
+	'mail-design': <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M10 9v12m3-8h5m-5 4h3"/></svg>,
 	api: <i class="i-mdi-chart-line"></i>,
 	contacts: <i class="i-mdi-user-multiple-outline"></i>,
 	domain: <i class="i-mdi-web"></i>,

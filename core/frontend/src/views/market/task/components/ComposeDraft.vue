@@ -15,9 +15,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useUserStore } from '@/store'
+import { validDesign, sameDesign, type MailDesign } from '@/views/mail-design/design'
 import { requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 
 type TextFields = {
+	design?: MailDesign
 	subject: string
 	body: string
 	body_mode: 'plain' | 'html' | 'template'
@@ -27,6 +29,7 @@ type TextFields = {
 }
 const props = defineProps<{
 	channel: 'amanda' | 'single'
+	design?: MailDesign
 	subject: string
 	body: string
 	mode?: TextFields['body_mode']
@@ -44,6 +47,7 @@ const fields = computed<TextFields>(() => ({
 	name: props.name ?? '',
 	template_id: props.templateId ?? 0,
 	include_logo: !!props.includeLogo,
+	...(props.channel === 'amanda' && props.design ? { design: props.design } : {}),
 }))
 const snapshot = computed(() => JSON.stringify(fields.value))
 const status = ref('正在读取草稿…')
@@ -81,6 +85,7 @@ function validate(raw: unknown) {
 		typeof value.subject !== 'string' ||
 		typeof value.body !== 'string' ||
 		typeof value.name !== 'string' ||
+		(value.design !== undefined && (props.channel !== 'amanda' || !validDesign(value.design))) ||
 		(props.channel === 'amanda' &&
 			(value.body_mode !== 'plain' || value.include_logo || value.template_id || value.name))
 	)
@@ -110,7 +115,10 @@ function run(save: boolean) {
 			if (save) {
 				if (
 					result.version !== version + 1 ||
-					Object.keys(sent).some(k => result[k as keyof TextFields] !== sent[k as keyof TextFields])
+					!sameDesign(result.design, sent.design) ||
+					Object.keys(sent).some(
+						k => k !== 'design' && result[k as keyof TextFields] !== sent[k as keyof TextFields]
+					)
 				)
 					throw new Error()
 				confirmed = before
@@ -122,6 +130,7 @@ function run(save: boolean) {
 					name: result.name,
 					template_id: result.template_id,
 					include_logo: result.include_logo,
+					design: result.design,
 				})
 				if (result.version && confirmed !== snapshot.value) {
 					if (
@@ -130,6 +139,7 @@ function run(save: boolean) {
 						sent.subject ||
 						sent.body ||
 						sent.name ||
+						sent.design ||
 						sent.template_id ||
 						sent.include_logo ||
 						sent.body_mode !== (props.channel === 'single' ? 'template' : 'plain')

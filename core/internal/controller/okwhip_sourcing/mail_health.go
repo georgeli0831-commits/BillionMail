@@ -79,13 +79,11 @@ func saveMailbox(ctx context.Context, db gdb.DB, actor int64, in mailboxRequest)
 func decodeHealth[I any](body []byte, input *I) error {
 	limit := 48 << 10
 	switch any(input).(type) {
-	case *outreach.AmandaBatchDraftInput:
+	case *outreach.AmandaBatchDraftInput, *outreach.AmandaComposeDraftInput:
 		if len(body) > 1<<20 {
 			return strictjson.ErrInvalid
 		}
 		return strictjson.DecodeNested(body, input)
-	case *outreach.AmandaComposeDraftInput:
-		limit = 1 << 20
 	case *outreach.AmandaDraft, *amandaConfirmRequest:
 		if len(body) > 1<<20 || strictjson.DecodeNested(body, input) != nil {
 			return strictjson.ErrInvalid
