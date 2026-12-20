@@ -1,5 +1,6 @@
 import test from 'node:test'
 import * as helpers from '../src/views/market/task/amanda.ts'
+import * as mailGroups from '../src/views/mail-groups/groups.ts'
 import * as mailDesign from '../src/views/mail-design/design.ts'
 import * as mergeCopy from '../src/views/market/task/merge-copy.ts'
 import assert from 'node:assert/strict'
@@ -12,6 +13,7 @@ import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 const health = await moduleAt('overview/mail-health.ts', {})
 const batchDraft = await moduleAt('market/task/batch-draft.ts', {
 	'./amanda': helpers,
+	'../../mail-groups/groups.ts': mailGroups,
 	'../../mail-design/design.ts': mailDesign,
 })
 const recipients = ['a@example.invalid', 'b@example.invalid', 'c@example.invalid']
@@ -1008,6 +1010,7 @@ test('a linked template is offered once, requires action and can wrap an existin
 	const route = reactive({ query: { mode: 'amanda', design: '82' } })
 	const updates = []
 	const fields = mailDesign.serialize({ subject: 'New subject', body: 'New text', design: layout })
+	const sample = body => mailDesign.serialize({ subject: 'Test', body, design: layout })
 	const picker = await componentAt(
 		'market/task/components/AmandaTextEditor.vue',
 		props,
@@ -1024,6 +1027,9 @@ test('a linked template is offered once, requires action and can wrap an existin
 				getTemplateAll: async () => [
 					{ ...fields, id: 82, temp_name: 'Layout' },
 					{ ...fields, id: 83, temp_name: 'Incomplete', drag_data: '' },
+					{ ...sample('Hi there,\n\nNew text'), id: 84, temp_name: 'Generic' },
+					{ ...sample('Hi {{contact}},\n\nNew text'), id: 85, temp_name: 'Personal' },
+					{ ...sample('Hello, this is a sentence.'), id: 86, temp_name: 'Sentence' },
 				],
 			},
 			'../merge-copy': mergeCopy,
@@ -1038,6 +1044,18 @@ test('a linked template is offered once, requires action and can wrap an existin
 	assert.equal(picker.chosen.value, 82)
 	assert.equal(picker.proposal.value.body, 'New text')
 	assert.equal(updates.length, 0)
+	picker.chosen.value = 84
+	assert.equal(picker.proposal.value.body, 'Dear {{contact}},\n\nNew text')
+	picker.addressCustomer.value = false
+	assert.equal(picker.proposal.value.body, 'Hi there,\n\nNew text')
+	picker.chosen.value = 85
+	picker.addressCustomer.value = true
+	assert.equal(picker.proposal.value.body, 'Hi {{contact}},\n\nNew text')
+	picker.chosen.value = 86
+	assert.equal(picker.addressCustomer.value, false)
+	assert.equal(picker.proposal.value.body, 'Hello, this is a sentence.')
+	picker.addressCustomer.value = true
+	assert.equal(picker.proposal.value.body, 'Dear {{contact}},\n\nHello, this is a sentence.')
 	picker.chosen.value = 83
 	assert.equal(picker.proposal.value, undefined)
 	picker.accept()
@@ -1047,6 +1065,10 @@ test('a linked template is offered once, requires action and can wrap an existin
 	assert.deepEqual(updates, [['update:design', layout]])
 	picker.removeLayout()
 	assert.deepEqual(updates.at(-1), ['update:design', undefined])
+	props.subject = ''
+	props.body = 'Hi {{contact}},\n\nKeep this opening.'
+	picker.fillBasics()
+	assert.deepEqual(updates.slice(2), [['update:subject', 'A quick question for {{company}}']])
 })
 
 test('shared draft restores and compares the exact layout and refuses a dropped button', async () => {
@@ -1093,4 +1115,77 @@ test('shared draft restores and compares the exact layout and refuses a dropped 
 	await page.flush()
 	assert.match(page.problem.value, /尚未保存/)
 	assert.ok(mailDesign.sameDesign(props.design, layout))
+})
+
+test('template candidates can be inspected without replacing a letter, saving or approving it', async () => {
+	const { page, draftCalls, calls, dispatches } = await mount({ withoutSelection: true })
+	page.subject.value = 'Keep my subject'
+	page.body.value = 'Original text'
+	page.textEditor.value = {
+		chosen: 9,
+		proposal: { subject: 'For {{company}}', body: 'Dear {{contact}},\n\nDetails', design: layout },
+	}
+	const before = JSON.stringify([page.shared.value, page.selected.value, calls, draftCalls])
+	page.previewRecipient(recipients[0], { contact: 'Alice', company: 'Bridge' })
+	assert.equal(page.sample.value.pending, true)
+	assert.equal(page.sample.value.contact, 'Alice')
+	assert.equal(page.sample.value.subject, 'For Bridge')
+	assert.equal(page.sample.value.body, 'Dear Alice,\n\nDetails')
+	assert.ok(mailDesign.sameDesign(page.sample.value.design, layout))
+	assert.equal(page.sampleMedia.value, false)
+	await page.saveDraft()
+	assert.equal(JSON.stringify([page.shared.value, page.selected.value, calls, draftCalls]), before)
+	assert.equal(dispatches().length, 0)
+})
+
+test('reopened owner profiles re-link exact rendered letters but preserve edits and snapshots', async () => {
+	const server = new Map()
+	const { props, page, dispatches } = await mount({ server })
+	const profiles = recipients.map((email, i) => ({ email, contact: 'Buyer' + i, company: 'Co' + i }))
+	props.contacts = Object.fromEntries(profiles.map(p => [p.email, p]))
+	page.subject.value = 'For {{company}}'
+	page.body.value = 'Dear {{contact}},\n\nHello'
+	page.cursor.value = 1
+	page.revise('body', 'For one person only')
+	await page.saveDraft()
+	assert.match(page.savedMessage.value, /草稿已保存/)
+	assert.equal(dispatches().length, 0)
+	server.get('8').profiles = profiles.slice(0, 2)
+	const reopened = await mount({ server, withoutSelection: true })
+	await reopened.page.listDrafts()
+	await reopened.page.openDraft(reopened.page.recent.value[0])
+	await new Promise(resolve => setImmediate(resolve))
+	const current = reopened.page
+	assert.equal(current.overridesCount.value, 2)
+	current.subject.value = 'Update for {{company}}'
+	current.body.value = 'Dear {{contact}},\n\nNew text'
+	assert.equal(current.copies.value[0].subject, 'Update for Co0')
+	assert.equal(current.copies.value[0].body, 'Dear Buyer0,\n\nNew text')
+	assert.equal(current.copies.value[1].body, 'For one person only')
+	assert.equal(current.copies.value[2].body, 'Dear Buyer2,\n\nHello')
+	current.previewRecipient(recipients[0])
+	assert.equal(current.sample.value.company, 'Co0')
+	assert.equal(current.sample.value.subject, current.copies.value[0].subject)
+	await current.saveDraft()
+	assert.equal(current.batchReviewed.value, false)
+	assert.equal(reopened.dispatches().length, 0)
+	const invalid = { ...server.get('8'), profiles: [{...profiles[0], email: 'unknown@example.invalid'}] }
+	assert.throws(() => batchDraft.readBatch(invalid, [8]))
+})
+
+test('a list opened after editing is saved even before making another edit', async () => {
+	const server = new Map()
+	const { props, page, dispatches } = await mount({ server, withoutSelection: true })
+	props.contacts = { [recipients[0]]: { contact: 'Alice', company: 'Bridge' } }
+	page.subject.value = 'For {{company}}'
+	page.body.value = 'Dear {{contact}},\n\nHello'
+	props.reviewId = 8
+	props.expectedRecipients = recipients
+	await nextTick()
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(page.ready.value, false)
+	await page.editor.flush()
+	assert.equal(server.get('8').draft.copies[0].body, 'Dear Alice,\n\nHello')
+	assert.deepEqual(server.get('8').draft.recipients, recipients)
+	assert.equal(dispatches().length, 0)
 })

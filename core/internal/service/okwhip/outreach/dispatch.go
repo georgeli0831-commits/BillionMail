@@ -82,7 +82,7 @@ func safe(err error) error {
 	for _, allowed := range []error{
 		errPlan, ErrPreferenceInput, ErrPreferenceChanged, ErrPreferenceUnavailable,
 		ErrComposeDraftInput, ErrComposeDraftChanged, ErrAIUnavailable, ErrAIDraft, ErrAIRunning,
-		ErrGroupInput, ErrGroupName, ErrGroupChanged, ErrGroupCapacity,
+		ErrGroupInput, ErrGroupName, ErrGroupChanged, ErrGroupCapacity, ErrProfileInput, ErrProfileConflict,
 		ErrSelection, ErrRequest, ErrUnavailable, ErrPermission, ErrPreview, ErrPaused, ErrQuota, ErrTiming, ErrStopped, ErrCompany,
 		outreachpolicy.ErrBusiness, outreachpolicy.ErrCategory, outreachpolicy.ErrEvidence, outreachpolicy.ErrDomain, outreachpolicy.ErrSuppressed,
 		outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage,

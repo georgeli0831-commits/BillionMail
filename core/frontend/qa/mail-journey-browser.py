@@ -30,7 +30,7 @@ class Rehearsal(manual['ManualFixture']):
             assert inp['recipients'] == addresses[:3]
             assert inp['personalized'] == [
                 dict(recipient=addresses[0], subject='For Bridge today', body='Dear Alice,\n\nHere is the guide.'),
-                dict(recipient=addresses[1], subject='Lake only', body='Dear Lake team,\n\nHere is the guide.'),
+                dict(recipient=addresses[1], subject='Lake only', body='Dear Lake,\n\nHere is the guide.'),
                 dict(recipient=addresses[2], subject='For your team today', body='Hello,\n\nHere is the guide.')]
             self.previews += 1
             response = self.mail('status', {'review_id': 1})
@@ -55,7 +55,10 @@ class Rehearsal(manual['ManualFixture']):
                     '<script>window.untrusted=1</script><p hidden>private</p>'
                     '<img src="https://never.example.invalid/pixel" onerror="window.untrusted=1">')
             return route.fulfill(json=dict(code=0, success=True, data=[
-                dict(id=1, temp_name='Guide', subject='For {{company}} today', html_content=html)]))
+                dict(id=1, temp_name='Guide', subject='For {{company}} today', html_content=html),
+                dict(id=2, temp_name='Short', subject='', html_content='<p>Please review the guide.</p>'),
+                dict(id=3, temp_name='Generic', subject='Catalog for {{company}}',
+                     html_content='<p>Hi there,<br><br>Please check.</p>')]))
         if path != routes['BATCH'] + 'manual_submit':
             return super().intercept(route)
         assert req.url == origin + path and req.method == 'POST'
@@ -106,13 +109,50 @@ def exercise(browser, device, width, dist, out):
         sheet.get_by_text('全选本次导入（4）', exact=True).click()
         sheet.locator('.sheet-row').last.locator('.n-checkbox').click()
         snap('import')
+        # Choosing a template should preview it immediately without applying it.
+        button('套用邮件模板').click()
+        page.get_by_label('选择已有邮件模板').select_option('3')
+        toggle = page.locator('.template-picker .n-checkbox', has_text='按客户称呼')
+        expect(toggle).to_have_attribute('aria-checked', 'true')
+        button('预览 ' + addresses[1]).click()
+        sample = page.locator('.recipient-sample')
+        expect(sample.locator('h4')).to_have_text('Catalog for Lake')
+        expect(sample.locator('pre')).to_have_text('Dear Lake,\n\nPlease check.')
+        assert not server.writes and not server.saved
+        button('关闭预览').click()
+        expect(sample).to_be_hidden()
+        toggle.click()
+        expect(page.locator('.template-picker pre')).to_have_text('Hi there,\n\nPlease check.')
+        page.get_by_label('选择已有邮件模板').select_option('2')
+        expect(toggle).to_have_attribute('aria-checked', 'false')
+        expect(button('保存草稿')).to_be_disabled()
+        button('预览 ' + addresses[0]).click()
+        expect(sample).to_contain_text('模板预览，尚未套用')
+        expect(sample).to_contain_text('Alice · Bridge')
+        expect(sample).to_contain_text('Fixture Company')
+        expect(sample).to_contain_text('Fixture Address')
+        expect(sample).to_contain_text('回复至')
+        expect(sample).to_contain_text('退订链接')
+        expect(sample.locator('pre')).to_have_text('Please review the guide.')
+        assert not server.writes and not server.saved
+        button('套用模板并编辑').click()
+        expect(sample).to_be_hidden()
+        button('补全标题和称呼').click()
+        expect(page.get_by_label('Amanda 邮件主题', exact=True)).to_have_value('A quick question for 【公司】')
+        expect(page.get_by_label('Amanda 纯文本正文', exact=True)).to_have_value('Dear 【联系人】,\n\nPlease review the guide.')
+        button('保存草稿').click()
+        expect(page.locator('.save-note')).to_contain_text('共用草稿已保存')
+        assert server.drafts['amanda']['subject'] == 'A quick question for {{company}}'
+        assert server.drafts['amanda']['body'] == 'Dear {{contact}},\n\nPlease review the guide.'
         button('核对并保存所选名单').click()
         expect(page.get_by_text('本次已选 3 人', exact=True)).to_be_visible()
+        expect(page.locator('.save-note')).to_contain_text('名单草稿已加密保存')
+        assert server.batches[(1,)]['draft']['copies'][0]['subject'] == 'A quick question for Bridge'
         button('下一步 · 写邮件').click()
         expect(button('AI 个性化拟稿')).to_be_in_viewport()
         button('AI 个性化拟稿').click()
         button('生成草稿').click()
-        button('使用这份草稿').click()
+        button('确认替换现有正文').click()
         title = page.get_by_label('Amanda 邮件主题', exact=True)
         body = page.get_by_label('Amanda 纯文本正文', exact=True)
         expect(title).to_have_value('For 【公司】')
@@ -129,13 +169,14 @@ def exercise(browser, device, width, dist, out):
         expect(editor.locator('input')).to_have_value('For Bridge today')
         expect(editor.locator('textarea')).to_have_value('Dear Alice,\n\nHere is the guide.')
         button('下一封').click()
-        expect(editor.locator('textarea')).to_have_value('Dear Lake team,\n\nHere is the guide.')
+        expect(editor.locator('textarea')).to_have_value('Dear Lake,\n\nHere is the guide.')
         editor.locator('input').fill('Lake only')
         button('下一封').click()
         expect(editor.locator('textarea')).to_have_value('Hello,\n\nHere is the guide.')
         snap('fallback')
         button('套用邮件模板').click()
         page.get_by_label('选择已有邮件模板').select_option('1')
+        expect(toggle).to_have_count(0)
         expect(page.locator('.template-picker pre')).to_have_text('Dear 【联系人】,\n\nHere is the guide.')
         assert not page.evaluate('!!window.untrusted')
         button('替换共用草稿').click()

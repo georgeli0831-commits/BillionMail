@@ -73,7 +73,10 @@ export function hasFields(text: string) {
 }
 export function cleanField(value?: string) {
 	const s = (value ?? '').trim()
-	return !s || s.length > 140 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}@{}<>]/u.test(s) || /^[=+-]/.test(s)
+	return !s ||
+		Array.from(s).length > 180 ||
+		/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}@{}<>]/u.test(s) ||
+		/^[=+-]/.test(s)
 		? ''
 		: s
 }
@@ -95,21 +98,22 @@ export function personalizeText(text: string, person?: ContactInfo, greeting = t
 	// A missing name must never produce "Dear there" or an empty salutation.
 	// Handle only a whole greeting line. Never rewrite somebody's message text.
 	text = text.replace(
-		/^Dear[ \t]+\{\{\s*(contact|company)\s*\}\}(?:[ \t]+team)?[ \t]*[,，][ \t]*(?=\r?\n|$)/i,
-		(_, key: string) => {
+		/^Dear[ \t]+\{\{\s*(contact|company)\s*\}\}([ \t]+team)?[ \t]*[,，][ \t]*(?=\r?\n|$)/i,
+		(_, key: string, suffix?: string) => {
 			if (key.toLowerCase() === 'contact' && name) return 'Dear ' + name + ','
-			if (company) return 'Dear ' + company + (/\bteam$/i.test(company) ? '' : ' team') + ','
+			if (company)
+				return 'Dear ' + company + (suffix && !/\bteam$/i.test(company) ? suffix : '') + ','
 			return name ? 'Dear ' + name + ',' : 'Hello,'
 		}
 	)
 	const source =
-		!name && !fallback
+		!name && !company && !fallback
 			? text
 					.replace(/^\{\{contact\}\}，您好/, '您好')
 					.replace(/^(Hola|Bonjour|Guten Tag|Olá) \{\{contact\}\},/, '$1,')
 			: text
 	return source.replace(fields, (_, key: string) =>
-		key.toLowerCase() === 'contact' ? name || fallback : company || organization
+		key.toLowerCase() === 'contact' ? name || company || fallback : company || organization
 	)
 }
 

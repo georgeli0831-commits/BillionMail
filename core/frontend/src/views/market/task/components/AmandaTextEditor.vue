@@ -26,10 +26,23 @@
 			<p v-if="notFound && !chosen" role="status">找不到这份图文模板，请重新选择。</p>
 			<p v-if="failed" role="status">模板暂时没有打开，可以直接写邮件。</p>
 			<template v-if="proposal">
-				<strong>{{ showFields(proposal.subject) || '使用当前标题' }}</strong>
+				<span role="status">模板预览，尚未套用。可点任一邮箱预览，确定后再套用。</span>
+				<template v-if="!ownGreeting">
+					<n-checkbox v-model:checked="addressCustomer" :disabled="disabled">按客户称呼</n-checkbox>
+					<small>{{
+						addressCustomer
+							? '先用姓名，缺姓名用公司全名，两项都缺用 Hello。取消勾选可保留模板原文。'
+							: '保留模板原文。勾选后将按每位客户生成称呼。'
+					}}</small>
+				</template>
+				<small v-else>模板开头已有客户字段，按原文替换。</small>
+				<strong>{{
+					showFields(proposal.subject || subject) || '模板没有标题，请套用后补充'
+				}}</strong>
+				<small v-if="!proposal.subject && subject">模板没有标题，将沿用当前草稿的标题。</small>
 				<template v-if="proposal.design">
 					<DesignPreview :design="proposal.design" :body="showFields(proposal.body)" />
-					<small>全批次共用此排版，外部图片在最终预览时按需加载。</small>
+					<small>全批次共用此排版，外部图片在预览时可手动显示。</small>
 				</template>
 				<template v-else>
 					<pre>{{ showFields(proposal.body) }}</pre>
@@ -37,7 +50,7 @@
 						>{{ design ? '会移除现有排版。' : '' }}仅套用文字，不带图片、样式或隐藏链接。</small
 					>
 				</template>
-				<small v-if="overrides">已单独修改的 {{ overrides }} 封保留各自的标题和正文。</small>
+				<small v-if="overrides">保留 {{ overrides }} 封独立文案的标题和正文。</small>
 			</template>
 			<p v-else-if="chosen" role="status">无法完整读取这份模板，请在邮件设置中核对或换一份。</p>
 			<div class="tools">
@@ -65,7 +78,7 @@
 			</details>
 		</div>
 		<p class="helper">
-			点一下要填名字的位置，再点「联系人」或「公司」。名单里的每个人都会看到自己的内容。
+			点一下要填名字的位置，再点「联系人」或「公司」。没有姓名时自动用公司全名。
 		</p>
 		<div v-for="key in parts" :key="key" class="part">
 			<div class="tools">
@@ -114,6 +127,22 @@
 				placeholder="在这里写正文或修改 AI 草稿。签名和退订信息会自动加上。"
 				@input="update('body', $event)"></textarea>
 		</div>
+		<div class="tools draft-tools">
+			<n-button size="small" :disabled="disabled || !!chosen" @click="fillBasics"
+				>补全标题和称呼</n-button
+			>
+			<n-button
+				type="primary"
+				secondary
+				:loading="saving"
+				:disabled="disabled || !!chosen || !(subject || body || design || bound)"
+				@click="emit('save')"
+				>保存草稿</n-button
+			>
+		</div>
+		<small role="status" class="save-note">
+			{{ chosen ? '选择的模板还没有套用。请先套用或取消，再保存草稿。' : saveNote }}
+		</small>
 		<p v-if="hint" role="status">{{ hint }}</p>
 		<p v-if="Array.from(subject).length > 160 || bytes > 32000" role="alert">
 			内容过长，请缩短标题或正文。
@@ -146,8 +175,12 @@ const props = defineProps<{
 	selected: number
 	overrides: number
 	bytes: number
+	bound?: boolean
+	saving?: boolean
+	saveNote?: string
 }>()
 const emit = defineEmits<{
+	save: []
 	'update:subject': [text: string]
 	'update:body': [text: string]
 	'update:design': [value: MailDesign | undefined]
@@ -232,7 +265,7 @@ async function load() {
 		if (request === revision) loading.value = false
 	}
 }
-const proposal = computed<(Letter & { design?: MailDesign }) | undefined>(() => {
+const templateLetter = computed<(Letter & { design?: MailDesign }) | undefined>(() => {
 	const row = templates.value.find(t => t.id === chosen.value)
 	if (!row) return
 	try {
@@ -241,6 +274,35 @@ const proposal = computed<(Letter & { design?: MailDesign }) | undefined>(() => 
 	} catch {
 		return
 	}
+})
+const firstLineOf = (text: string) => text.trimStart().split(/\r?\n/, 1)[0].trim()
+const hasOpeningField = (text: string) => /\{\{\s*(contact|company)\s*\}\}/i.test(firstLineOf(text))
+const ownGreeting = computed(() => hasOpeningField(templateLetter.value?.body ?? ''))
+// Do not guess whether a sentence, a name or an unfamiliar language is a salutation.
+const genericGreeting = computed(() =>
+	/^(?:hi|hello|dear)(?:[ \t]+(?:there|all|everyone|team|friend|friends|customer|customers|valued customer|partner|partners|sir|madam|sir(?:\s*\/\s*| or | and )madam))?[,，!！:]?$/i.test(
+		firstLineOf(templateLetter.value?.body ?? '')
+	)
+)
+const addressCustomer = ref(false)
+watch(
+	templateLetter,
+	() => {
+		addressCustomer.value = genericGreeting.value
+	},
+	{ flush: 'sync' }
+)
+const proposal = computed(() => {
+	const letter = templateLetter.value
+	if (!letter || !addressCustomer.value || ownGreeting.value) return letter
+	const text = genericGreeting.value
+		? 'Dear {{contact}},\n\n' +
+			letter.body
+				.trimStart()
+				.replace(/^[^\n]*(?:\n|$)/, '')
+				.trimStart()
+		: greeting(letter.body)
+	return { ...letter, body: text }
 })
 function accept() {
 	if (!proposal.value || props.disabled) return
@@ -299,6 +361,17 @@ function insert(key: keyof Letter, field: Field) {
 		target.setSelectionRange(start + token.length, start + token.length)
 	})
 }
+// A candidate remains a preview until the owner explicitly accepts it.
+defineExpose({ proposal, chosen, accept })
+function fillBasics() {
+	if (props.disabled || chosen.value) return
+	if (!props.subject.trim()) emit('update:subject', 'A quick question for {{company}}')
+	if (hasOpeningField(props.body)) {
+		hint.value = '已保留原有称呼，点收件人旁的「预览」查看效果。'
+		return
+	}
+	greet()
+}
 function greet() {
 	if (props.disabled) return
 	const text = greeting(props.body)
@@ -307,7 +380,7 @@ function greet() {
 		return
 	}
 	emit('update:body', text)
-	hint.value = '按联系人称呼。缺姓名时称呼公司团队，两项都缺时用 Hello。'
+	hint.value = '按联系人称呼。缺姓名时称呼公司全名，两项都缺时用 Hello。'
 }
 </script>
 <style scoped>
@@ -340,6 +413,7 @@ function greet() {
 	background: var(--color-bg-2);
 	border-radius: 8px;
 }
+.save-note,
 .helper,
 .template-picker p {
 	color: var(--color-text-2);

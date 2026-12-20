@@ -49,7 +49,7 @@
 			</n-flex>
 			<p v-if="downloadError" role="alert">模板下载失败，请重试。</p>
 			<p v-if="amanda" class="text-secondary">
-				表格留在本机，保存名单只提交勾选的邮箱。更换表格只替换表格中的地址。
+				表格留在本机。核对名单只提交勾选的邮箱，确认加入分组时会保存姓名和公司。
 			</p>
 			<p v-else class="text-secondary">
 				每行填一个邮箱。表格留在本机，点击「群发预检」只提交勾选的邮箱，不会发信。
@@ -155,7 +155,7 @@
 					>本次已排队 {{ report.counts.processed }}</n-tag
 				>
 			</n-flex>
-			<div v-if="amanda && !!sheet && allValid.length" class="personal-fields">
+			<div v-if="amanda && allValid.length" class="personal-fields">
 				<span
 					>有联系人 {{ allValid.length - missingContact }} 人 · 有公司名
 					{{ allValid.length - missingCompany }} 人</span
@@ -177,7 +177,7 @@
 					>缺公司 {{ missingCompany }} 人</n-button
 				>
 				<small v-if="missingContact || missingCompany" class="text-secondary">
-					点缺项查看名单。可以改选上方的列，或稍后逐封修改。
+					点缺项查看名单。没有姓名时自动用公司全名称呼，也可以逐封修改。
 				</small>
 			</div>
 			<div v-if="amanda && allValid.length" class="history-check" role="status">
@@ -306,13 +306,11 @@
 						"
 						@update:checked="toggle(row, $event)">
 						<span class="sheet-address" dir="auto">{{ row.address || '—' }}</span>
-						<span
-							v-if="row.contact || (amanda && canSelect(row) && row.line > 0)"
-							class="sheet-company">
+						<span v-if="row.contact || (amanda && canSelect(row))" class="sheet-company">
 							{{ row.contact || '未填联系人' }}
 						</span>
 						<span
-							v-if="row.company || (amanda && canSelect(row) && row.line > 0)"
+							v-if="row.company || (amanda && canSelect(row))"
 							class="sheet-company text-secondary"
 							dir="auto"
 							>{{ row.company || '未填公司' }}</span
@@ -364,7 +362,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ManualEntry from './ManualEntry.vue'
 import CompanyHistory from './CompanyHistory.vue'
-import type { GroupInfo } from '@/views/mail-groups/groups'
+import type { GroupInfo, GroupProfile } from '@/views/mail-groups/groups'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
 import { matchHistory, type HistoryEntry, type CompanyHistoryEntry } from '../send-history'
@@ -437,7 +435,7 @@ const fileReport = computed(
 const report = computed(() => {
 	const part = fileReport.value
 	if (!props.amanda || !extra.value.length) return part
-	const keys = new Set(extra.value.map(r => r.address.toLowerCase()))
+	const keys = new Map(extra.value.map((r, i) => [r.address.toLowerCase(), i]))
 	const counts = part
 		? { ...part.counts }
 		: { available: 0, reviewed: 0, processed: 0, duplicate: 0, invalid: 0, empty: 0 }
@@ -447,8 +445,10 @@ const report = computed(() => {
 		counts[status]++
 		return { key, address, contact, company, line: -i - 1, status, reason: '' }
 	})
+	const duplicates: SheetRecipient[] = []
 	const fileRows = (part?.rows ?? []).filter(row => {
 		if (!canSelect(row) || !keys.has(row.key)) return true
+		duplicates.push(row)
 		counts[row.status]--
 		counts.duplicate++
 		return false
@@ -467,9 +467,17 @@ const report = computed(() => {
 			message: '合并后超过 1000 个邮箱。整张表格尚未加入，请拆分表格或减少已添加的地址。',
 		}
 	}
+	// Supplement empty fields on an exact match only, without changing selection.
+	for (const candidate of duplicates) {
+		const item = rows[keys.get(candidate.key)!]
+		if (item.company && candidate.company && item.company !== candidate.company) continue
+		if (item.contact && candidate.contact && item.contact !== candidate.contact) continue
+		item.contact ||= candidate.contact
+		item.company ||= candidate.company
+	}
 	return { rows: [...fileRows, ...rows], counts, message: part?.message ?? '' }
 })
-// These fields are local-only hints for rendering drafts. Never include them in review requests.
+// This subset is used by the editor and explicit group changes only. Review requests carry addresses alone.
 const contacts = computed(() => {
 	const hints: Record<string, { contact: string; company: string }> = {}
 	if (props.amanda) {
@@ -515,8 +523,14 @@ function appendManual(rows: string[][]) {
 		rows.map(([address, contact = '', company = '']) => ({ address, contact, company, group: 0 }))
 	)
 }
-function addGroup(addresses: string[], group: number) {
-	addRows(addresses.map(address => ({ address, contact: '', company: '', group })))
+function addGroup(addresses: string[], group: number, profiles: GroupProfile[] = []) {
+	const details = new Map(profiles.map(p => [p.email.toLowerCase(), p]))
+	addRows(
+		addresses.map(address => {
+			const person = details.get(address.toLowerCase())
+			return { address, group, contact: person?.contact ?? '', company: person?.company ?? '' }
+		})
+	)
 }
 function removeAdditions(group: number, key?: string) {
 	const keep = new Set(selected.value)

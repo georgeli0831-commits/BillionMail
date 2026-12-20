@@ -322,3 +322,40 @@ test('session switch, close, disable and unmount discard pending responses', asy
 		assert.equal(page.data.value.groups.length, 0)
 	}
 })
+
+test('customer details can only be attached to an exact, unique member and searchable by name', async () => {
+ const profiles=[{email:a,contact:'Nina',company:'Example Market'}]
+ const server={...data(),profiles}
+ const {page}=await setup(()=>server)
+ await page.openGroup(17)
+ page.search.value='MARKET'
+ assert.deepEqual(plain(page.filtered.value),[a])
+ page.search.value='Nina'
+ assert.deepEqual(plain(page.filtered.value),[a])
+ assert.deepEqual(plain(groups.readGroups(server).profiles),profiles)
+ for(const bad of [[{...profiles[0],email:c}], profiles.concat(profiles), [{...profiles[0],company:'=formula'}], [{...profiles[0],contact:'Name\nFrom'}], [{...profiles[0],contact:'',company:''}]]){
+ assert.throws(()=>groups.readGroups({...server,profiles:bad}))
+ }
+})
+test('profile completion modifies missing fields only after confirmation and checks the response',async()=>{
+ const profiles=[{email:a,contact:'Lee',company:'Test Co'}]
+ const first={...data(),profiles:[{...profiles[0],contact:''}]}
+ const second={...data([a,b],2),profiles}
+ const {page,calls}=await setup(input=>input.action==='members'?first:second,{contacts:{[a.toLowerCase()]:{company:'Test Co',contact:'Lee'}}})
+ await page.openGroup(17)
+ page.stageProfiles()
+ assert.equal(calls.length,1)
+ const proposal=plain(page.pending.value.input)
+ assert.deepEqual(proposal,{action:'profiles',group_id:17,version:1,profiles:[{email:a,company:'',contact:'Lee'}],confirmed:true})
+ assert.throws(()=>groups.checkResult(data([a,b],2),proposal,first))
+ await page.confirmChange()
+ assert.deepEqual(calls[1],proposal)
+ assert.equal(page.supplements.value.length,0)
+ assert.deepEqual(plain(page.data.value.profiles),profiles)
+})
+test('only new selected group members carry their contact fields', async()=>{
+ const {page}=await setup(()=>data([b]),{contacts:{[a.toLowerCase()]:{contact:'Zoe',company:'Kitchen'},[b]:{contact:'Existing',company:'Do not send'},[c]:{contact:'Other',company:'Not selected'}}})
+ await page.openGroup(17)
+ page.stageMembers('add')
+ assert.deepEqual(plain(page.pending.value.input.profiles),[{email:a,contact:'Zoe',company:'Kitchen'}])
+})

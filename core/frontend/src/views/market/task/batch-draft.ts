@@ -1,3 +1,4 @@
+import { readProfiles, type GroupProfile } from '../../mail-groups/groups.ts'
 import { validDesign, type MailDesign } from '../../mail-design/design.ts'
 import { batchCapacity, type PersonalCopy } from './amanda'
 
@@ -16,6 +17,7 @@ export interface BatchSummary {
 type BatchReply = BatchSummary & {
 	version: number
 	eligible: string[]
+	profiles?: GroupProfile[]
 	attempted?: string[]
 	draft?: BatchText
 }
@@ -58,6 +60,7 @@ export function readBatch(row: BatchReply, ids: number[], expected?: string[]) {
 		(row.attempted !== undefined && !exact(row.attempted))
 	)
 		throw new Error()
+	if (row.profiles !== undefined) row = { ...row, profiles: readProfiles(row.profiles, eligible) }
 	if (!row.version) {
 		if (row.draft !== undefined || row.attempted !== undefined) throw new Error()
 		return row

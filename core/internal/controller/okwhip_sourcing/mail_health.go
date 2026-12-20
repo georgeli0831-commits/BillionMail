@@ -95,7 +95,18 @@ func decodeHealth[I any](body []byte, input *I) error {
 			}
 		}
 		return nil
-	case *outreach.AmandaPreferenceInput, *outreach.AmandaGroupInput:
+	case *outreach.AmandaGroupInput:
+		if len(body) > 1<<20 || strictjson.DecodeNested(body, input) != nil {
+			return strictjson.ErrInvalid
+		}
+		if len(body) > 384<<10 {
+			var parts map[string]json.RawMessage
+			if json.Unmarshal(body, &parts) != nil || len(body)-len(parts["profiles"]) > 384<<10 {
+				return strictjson.ErrInvalid
+			}
+		}
+		return nil
+	case *outreach.AmandaPreferenceInput:
 		limit = 384 << 10
 	}
 	if len(body) > limit || strictjson.Decode(body, input) != nil {

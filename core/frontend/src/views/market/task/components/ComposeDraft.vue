@@ -184,6 +184,33 @@ function flush() {
 	if (!problem.value && version >= 0 && snapshot.value !== confirmed) return run(true)
 	return active
 }
+// Wait for an in-flight restore/save first. Never acknowledge a newer edit
+// based on an earlier response or retry a conflicting version automatically.
+async function saveNow() {
+	const id = generation
+	await nextTick()
+	if (disposed || id !== generation || props.frozen) return false
+	await active
+	if (
+		disposed ||
+		id !== generation ||
+		props.frozen ||
+		conflict.value ||
+		problem.value ||
+		version < 0
+	)
+		return false
+	await flush()
+	return (
+		id === generation &&
+		!disposed &&
+		!problem.value &&
+		!pending.value &&
+		version > 0 &&
+		snapshot.value === confirmed
+	)
+}
+defineExpose({ saveNow, status, problem })
 function schedule() {
 	window.clearTimeout(timer)
 	if (restoring || problem.value || version < 0 || active || snapshot.value === confirmed) return

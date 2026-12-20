@@ -15,6 +15,7 @@
 		</p>
 		<ComposeDraft
 			v-show="!activeId || !status?.can_set_limit"
+			ref="commonEditor"
 			channel="amanda"
 			:subject="shared.subject"
 			:body="shared.body"
@@ -159,13 +160,18 @@
 			@apply="applyAI" />
 		<AmandaTextEditor
 			v-if="!activeId && !otherCampaign && status?.can_set_limit"
+			ref="textEditor"
 			v-model:subject="subject"
 			v-model:body="body"
 			v-model:design="design"
+			:saving="savingDraft"
+			:bound="!!activeId"
+			:save-note="saveNote"
 			:selected="0"
 			:overrides="0"
 			:bytes="bodyBytes"
-			:disabled="locked" />
+			:disabled="locked"
+			@save="saveDraft" />
 		<div v-else-if="!activeId && !otherCampaign && (body || subject)" class="draft-sample">
 			<strong>{{ subject }}</strong>
 			<pre>{{ body }}</pre>
@@ -250,13 +256,18 @@
 					</option>
 				</select>
 				<AmandaTextEditor
+					ref="textEditor"
 					v-model:subject="subject"
 					v-model:body="body"
 					v-model:design="design"
+					:saving="savingDraft"
+					:bound="!!activeId"
+					:save-note="saveNote"
 					:selected="selected.length"
 					:overrides="overridesCount"
 					:bytes="bodyBytes"
-					:disabled="locked" />
+					:disabled="locked"
+					@save="saveDraft" />
 				<div class="merge-summary">
 					<n-button
 						v-if="!overridesCount && !hasFields(subject + body)"
@@ -292,8 +303,7 @@
 						:disabled="locked"
 						aria-label="选择要编辑的收件人">
 						<option v-for="(item, i) in copies" :key="item.recipient" :value="i">
-							{{ i + 1 }} · {{ item.recipient
-							}}{{ overrides[item.recipient] ? ' · 已单独修改' : '' }}
+							{{ i + 1 }} · {{ item.recipient }}{{ overrides[item.recipient] ? ' · 独立文案' : '' }}
 						</option>
 					</select>
 					<p v-if="currentDetail" class="contact-detail">{{ currentDetail }}</p>
@@ -318,12 +328,22 @@
 						:maxlength="32000"
 						@update:value="revise('body', $event)" />
 					<small>这里的修改仅属于当前名单和收件人。换设备后请打开同一份名单草稿，重新审核。</small>
+					<n-flex align="center"
+						><n-button
+							size="small"
+							:loading="savingDraft"
+							:disabled="locked || !!textEditor?.chosen"
+							@click="saveDraft"
+							>保存本批修改</n-button
+						>
+						<small v-if="savedMessage" role="status">本批修改已保存。</small></n-flex
+					>
 				</section>
 				<p v-if="copyError" role="alert" class="merge-error">{{ copyError }}</p>
 				<p v-if="!selected.length" class="merge-error">先勾选要发给谁，再审核邮件。</p>
 				<n-checkbox
 					v-model:checked="batchReviewed"
-					:disabled="locked || !selected.length || !!countText">
+					:disabled="locked || !selected.length || !!countText || !!textEditor?.chosen">
 					我已核对本批 {{ selected.length }} 位收件人和邮件内容。
 				</n-checkbox>
 				<div class="mt-12px">
@@ -363,6 +383,9 @@
 					<strong
 						>收件人 · <bdi>{{ reviewAddress }}</bdi></strong
 					>
+					<span v-if="contactLabel(reviewAddress)" class="contact-detail">{{
+						contactLabel(reviewAddress)
+					}}</span>
 					<h4>{{ reviewCopy.subject }}</h4>
 					<pre v-if="!prepared.design" dir="auto">{{ reviewCopy.body }}</pre>
 					<template v-else>
@@ -479,21 +502,61 @@
 				<strong
 					>收件人 · <bdi>{{ sample.recipient }}</bdi></strong
 				>
-				<small>仅预览，勾选状态不变。最终审核时会附上签名和退订信息。</small>
+				<span v-if="sample.contact || sample.company" class="preview-person">
+					{{ [sample.contact, sample.company].filter(Boolean).join(' · ') }}
+				</span>
+				<span v-if="identity" class="preview-sender">
+					发件人 · {{ identity.display_name }} &lt;{{ identity.sender }}&gt;<br />
+					回复至 · {{ identity.reply_to }}
+				</span>
+				<p v-if="sample.pending" class="template-candidate" role="status">
+					模板预览，尚未套用。{{
+						sample.hasEdit ? '此人已有独立文案，套用模板会保留其原文。' : '套用后才会保存到草稿。'
+					}}
+				</p>
+				<small v-else
+					>仅预览，勾选状态不变。{{ sample.hasEdit ? '正在查看此人的独立文案。' : '' }}</small
+				>
+				<small>邮件标题</small>
 				<h4>{{ sample.subject || '尚未填写邮件标题' }}</h4>
-				<template v-if="design">
-					<small v-if="design.blocks.some(b => b.src?.startsWith('https://'))"
-						>外部图片在最终审核时可手动显示。</small
-					>
-					<DesignPreview :design="design" :body="sample.body" />
+				<template v-if="sample.design">
+					<div
+						v-if="sample.design.blocks.some(b => b.src?.startsWith('https://'))"
+						class="layout-actions">
+						<small>显示图片会访问图片所在的网站。</small>
+						<n-button size="small" @click="sampleMedia = !sampleMedia">{{
+							sampleMedia ? '隐藏图片' : '显示图片'
+						}}</n-button>
+					</div>
+					<DesignPreview :design="sample.design" :body="sample.body" :media="sampleMedia" />
+					<div v-if="sample.design.blocks.some(b => b.href)" class="review-links">
+						<strong>按钮和链接</strong>
+						<p v-for="(b, i) in sample.design.blocks.filter(block => block.href)" :key="i">
+							{{ b.text }} · {{ b.href }}
+						</p>
+					</div>
 				</template>
 				<pre v-else-if="sample.body" dir="auto">{{ sample.body }}</pre>
 				<p v-else>还没写正文。可以先写一份草稿，或套用邮件模板。</p>
+				<div v-if="identity" class="preview-signature">
+					{{ identity.company }}<br />{{ identity.postal_address }}<br />
+					Food-grade N2O · For culinary use only · 21+<br />
+					Do not inhale.<br />
+					To stop receiving these emails, reply "unsubscribe" or use this link:<br />
+					<small>正式发送时将附上此人的专属退订链接。</small>
+				</div>
 			</section>
 			<template #footer>
 				<n-flex justify="end">
 					<n-button @click="sample = undefined">关闭预览</n-button>
-					<n-button type="primary" @click="writeAfterPreview">去写邮件</n-button>
+					<n-button
+						v-if="sample?.pending"
+						type="primary"
+						:disabled="locked || !textEditor?.proposal"
+						@click="applySample">
+						{{ subject || body ? '替换共用草稿并编辑' : '套用模板并编辑' }}
+					</n-button>
+					<n-button v-else type="primary" @click="writeAfterPreview">去写邮件</n-button>
 				</n-flex>
 			</template>
 		</n-modal>
@@ -555,7 +618,20 @@ const user = useUserStore()
 const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'limit' | 'saving'>('idle')
 const status = ref<AmandaStatus | null>(null)
 const prepared = ref<AmandaPreview | null>(null)
-const sample = ref<PersonalCopy>()
+const sample = ref<
+	PersonalCopy & {
+		design?: MailDesign
+		contact?: string
+		company?: string
+		pending: boolean
+		hasEdit: boolean
+	}
+>()
+const sampleMedia = ref(false)
+const commonEditor = ref<InstanceType<typeof ComposeDraft>>()
+const textEditor = ref<InstanceType<typeof AmandaTextEditor>>()
+const savingDraft = ref(false)
+const savedMessage = ref('')
 const reviewAddress = ref('')
 const reviewCopy = computed(() => {
 	const batch = prepared.value
@@ -603,27 +679,60 @@ const eligible = computed(() =>
 type DraftLetter = { subject: string; body: string; design?: MailDesign }
 const shared = ref<DraftLetter>({ subject: '', body: '' })
 const local = ref<DraftLetter>()
+let localLetterTouched = false
 const design = computed({
 	get: () => (local.value ?? shared.value).design,
 	set: (value: MailDesign | undefined) => {
+		if (local.value) localLetterTouched = true
 		;(local.value ?? shared.value).design = value
 	},
 })
 const subject = computed({
 	get: () => (local.value ?? shared.value).subject,
 	set: (value: string) => {
+		if (local.value) localLetterTouched = true
 		;(local.value ?? shared.value).subject = value
 	},
 })
 const body = computed({
 	get: () => (local.value ?? shared.value).body,
 	set: (value: string) => {
+		if (local.value) localLetterTouched = true
 		;(local.value ?? shared.value).body = value
 	},
 })
 const restored = ref(false)
 const draftNote = ref('')
 const draftProblem = ref(false)
+const saveNote = computed(() => {
+	if (activeId.value) {
+		if (draftProblem.value) return draftNote.value
+		if (savedMessage.value) return savedMessage.value
+		if (draftNote.value === '已恢复加密名单草稿') return '已恢复上次保存的标题、称呼、正文和排版。'
+		return '名单 #' + activeId.value + ' · ' + draftNote.value
+	}
+	return (
+		commonEditor.value?.problem ||
+		savedMessage.value ||
+		commonEditor.value?.status ||
+		'正在读取草稿…'
+	)
+})
+const savedProfiles = ref<Record<string, ContactInfo>>({})
+function personFor(address: string) {
+	const key = address.toLowerCase()
+	const current = reopened.value ? undefined : props.contacts?.[key]
+	const stored = savedProfiles.value[key]
+	if (!current && !stored) return undefined
+	return {
+		contact: current?.contact || stored?.contact || '',
+		company: current?.company || stored?.company || '',
+	}
+}
+function contactLabel(address: string) {
+	const person = personFor(address)
+	return [person?.contact, person?.company].filter(Boolean).join(' · ')
+}
 let editor: ReturnType<typeof batchEditor> | undefined
 function restoreShared(value: DraftLetter) {
 	shared.value = { subject: value.subject, body: value.body, design: value.design }
@@ -637,7 +746,7 @@ function restoreShared(value: DraftLetter) {
 		!local.value.design &&
 		!overridesCount.value &&
 		!prepared.value &&
-		!editor?.dirty
+		!localLetterTouched
 	)
 		local.value = { ...shared.value }
 }
@@ -661,7 +770,7 @@ function applyAI(copy: { subject: string; body: string }) {
 function applyIndividual(copy: { subject: string; body: string }) {
 	const recipient = current.value?.recipient
 	if (!recipient || locked.value || props.otherCampaign) return
-	const person = props.contacts?.[recipient.toLowerCase()]
+	const person = personFor(recipient)
 	overrides.value[recipient] = {
 		recipient,
 		subject: personalizeSubject(copy.subject, person, copy.body).trim(),
@@ -669,19 +778,18 @@ function applyIndividual(copy: { subject: string; body: string }) {
 	}
 	batchReviewed.value = false
 }
-function makeCopy(recipient: string, person?: ContactInfo): PersonalCopy {
+function makeCopy(recipient: string, person?: ContactInfo, draft?: DraftLetter): PersonalCopy {
+	const sourceBody = draft?.body ?? body.value
 	return {
 		recipient,
-		subject: personalizeSubject(subject.value, person, body.value).trim(),
-		body: personalizeText(body.value, person).replace(/\r\n?/g, '\n').trim(),
+		subject: personalizeSubject(draft?.subject || subject.value, person, sourceBody).trim(),
+		body: personalizeText(sourceBody, person).replace(/\r\n?/g, '\n').trim(),
 	}
 }
 const copies = computed<PersonalCopy[]>(() =>
 	personal.value
 		? selected.value.map(
-				recipient =>
-					overrides.value[recipient] ??
-					makeCopy(recipient, props.contacts?.[recipient.toLowerCase()])
+				recipient => overrides.value[recipient] ?? makeCopy(recipient, personFor(recipient))
 			)
 		: []
 )
@@ -702,14 +810,26 @@ function previewRecipient(email: string, person?: ContactInfo) {
 	// A local sheet row can be previewed before selection. Only a member of
 	// this saved list can use an individual edit from its encrypted draft.
 	if (reopened.value && !actual) return
-	const copy = actual
-		? (overrides.value[actual] ?? makeCopy(actual, props.contacts?.[key]))
-		: makeCopy(email, person)
+	const candidate = textEditor.value?.proposal
+	const info = actual ? personFor(actual) : person
+	const edit = actual && overrides.value[actual]
+	const copy = (!candidate && edit) || makeCopy(actual || email, info, candidate)
+	sampleMedia.value = false
 	sample.value = {
+		pending: !!candidate,
+		hasEdit: !!edit,
+		contact: info?.contact,
+		company: info?.company,
+		design: candidate ? candidate.design : design.value,
 		recipient: copy.recipient,
 		subject: copy.subject.trim(),
 		body: copy.body.replace(/\r\n?/g, '\n').trim(),
 	}
+}
+function applySample() {
+	if (!sample.value?.pending || locked.value || !textEditor.value?.proposal) return
+	textEditor.value.accept()
+	writeAfterPreview()
 }
 function previewFromList(event: Event) {
 	const select = event.currentTarget as HTMLSelectElement
@@ -733,7 +853,7 @@ const coverage = computed(() => {
 	let missingNames = 0,
 		missingCompanies = 0
 	for (const address of addresses) {
-		const info = props.contacts?.[address.toLowerCase()]
+		const info = personFor(address)
 		if (!cleanField(info?.contact)) missingNames++
 		if (!cleanField(info?.company)) missingCompanies++
 	}
@@ -743,13 +863,13 @@ const coverage = computed(() => {
 	if (/\{\{\s*company\s*\}\}/i.test(text) && missingCompanies)
 		parts.push(missingCompanies + ' 人缺公司')
 	return parts.length
-		? parts.join('，') + '。已用备用称呼，请逐封查看。'
+		? parts.join('，') + '。缺姓名时自动用公司全名，请逐封查看。'
 		: '已按名单自动填写。下方可以单独改一封。'
 })
 const currentDetail = computed(() => {
 	const address = current.value?.recipient
-	if (!address || overrides.value[address] || !hasFields(subject.value + body.value)) return ''
-	const info = props.contacts?.[address.toLowerCase()]
+	if (!address) return ''
+	const info = personFor(address)
 	return [cleanField(info?.contact) || '无联系人', cleanField(info?.company) || '无公司'].join(
 		' · '
 	)
@@ -849,7 +969,7 @@ const reason = computed(() =>
 		? hold(identity.value, selected.value.length) || hold(status.value, selected.value.length)
 		: '请先核对发件设置。'
 )
-const working = computed(() => stage.value !== 'idle' || !!prepared.value)
+const working = computed(() => stage.value !== 'idle' || !!prepared.value || savingDraft.value)
 const locked = computed(() => props.disabled || working.value || needsRefresh.value)
 const input = computed<AmandaInput>(() => ({
 	...lookup.value,
@@ -864,6 +984,7 @@ const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).leng
 const ready = computed(
 	() =>
 		!draftProblem.value &&
+		!textEditor.value?.chosen &&
 		!!user.isLogin &&
 		!!user.login.token &&
 		!!status.value &&
@@ -886,6 +1007,7 @@ const canPreview = computed(() => !locked.value && ready.value)
 const reviewTip = computed(() => {
 	if (locked.value || !selected.value.length || copyError.value) return ''
 	if (draftProblem.value) return '请先处理上方草稿提示。'
+	if (textEditor.value?.chosen) return '请先套用模板或取消选择，再审核。'
 	if (countText.value) return '点「按顺序选取」确认人数，或清空输入框。'
 	if (!subject.value.trim()) return '请填写邮件标题。'
 	if (!body.value.trim()) return '请填写邮件正文。'
@@ -896,8 +1018,16 @@ let controller: AbortController | undefined
 
 watch(working, value => emit('busy', value), { flush: 'sync' })
 watch(
+	() => textEditor.value?.chosen,
+	choice => {
+		if (choice) batchReviewed.value = false
+		if (sample.value?.pending) sample.value = undefined
+	}
+)
+watch(
 	[selected, subject, body, design, countText, personal, finalCopies],
 	() => {
+		savedMessage.value = ''
 		sample.value = undefined
 		batchReviewed.value = false
 		approved.value = false
@@ -949,6 +1079,32 @@ watch(
 	{ deep: true, flush: 'sync' }
 )
 
+async function saveDraft() {
+	if (
+		locked.value ||
+		props.otherCampaign ||
+		textEditor.value?.chosen ||
+		!status.value?.can_set_limit ||
+		draftProblem.value
+	)
+		return
+	const id = revision
+	savingDraft.value = true
+	savedMessage.value = ''
+	try {
+		if (activeId.value) {
+			const current = editor
+			if (!current) return
+			current.queue(draftText())
+			if ((await current.flush()) && current === editor && !current.dirty && id === revision)
+				savedMessage.value = '草稿已保存。可在「查看最近的名单草稿」继续编辑。'
+		} else if ((await commonEditor.value?.saveNow()) && id === revision) {
+			savedMessage.value = '共用草稿已保存。标题、称呼、正文和排版已保留，收件人请另存名单。'
+		}
+	} finally {
+		savingDraft.value = false
+	}
+}
 function onHidden() {
 	if (document.hidden) void editor?.flush()
 }
@@ -1044,6 +1200,8 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	savedProfiles.value = {}
+	savedMessage.value = ''
 	returnToEditor = false
 	sample.value = undefined
 	editor?.leave()
@@ -1051,6 +1209,7 @@ function reset() {
 	draftProblem.value = false
 	draftNote.value = ''
 	restored.value = false
+	localLetterTouched = false
 	local.value = undefined
 	recent.value = undefined
 	resumedAddresses.value = []
@@ -1189,11 +1348,25 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 			draftProblem.value = false
 			restored.value = !!row.draft
 			draftNote.value = row.draft ? '已恢复加密名单草稿' : '逐人修改和收件选择将加密保存至本名单'
+			savedProfiles.value = Object.fromEntries(
+				(row.profiles ?? []).map(item => [
+					item.email.toLowerCase(),
+					{ contact: item.contact, company: item.company },
+				])
+			)
 			const d = row.draft
 			local.value = d ? { subject: d.subject, body: d.body, design: d.design } : { ...shared.value }
 			if (d) {
 				overrides.value = Object.fromEntries(
-					d.copies.filter(c => !blocked.value.has(c.recipient)).map(c => [c.recipient, c])
+					d.copies
+						.filter(c => {
+							if (blocked.value.has(c.recipient)) return false
+							// Re-link only copies exactly reproducible from this list.
+							// Keep per-person edits and snapshots with missing or changed profiles intact.
+							const copy = makeCopy(c.recipient, personFor(c.recipient))
+							return c.subject !== copy.subject || c.body !== copy.body
+						})
+						.map(c => [c.recipient, c])
 				)
 				fieldMode.value = d.individual
 				selected.value = d.recipients.filter(email => !blocked.value.has(email))
@@ -1209,6 +1382,9 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 		// when it exceeds today's balance. Never dispatch a silently trimmed subset.
 		if (initial && !restored.value && capacity.value && available.value.length <= capacity.value)
 			selected.value = [...available.value]
+		// During initial load the edit watcher is paused. Persist the new
+		// list even if the owner made every edit before submitting it.
+		if (initial && restore && !restored.value && selected.value.length) editor?.queue(draftText())
 		return status.value
 	} catch (error) {
 		if (version !== revision) return
@@ -1352,6 +1528,21 @@ async function send() {
 .recipient-sample {
 	max-height: min(58vh, 620px);
 	overflow: auto;
+}
+.preview-sender,
+.preview-signature {
+	font-size: 13px;
+	color: var(--color-text-2);
+	overflow-wrap: anywhere;
+}
+.preview-signature {
+	border-top: 1px solid var(--n-border-color, #ddd);
+	padding-top: 10px;
+}
+.template-candidate {
+	padding: 8px;
+	background: var(--color-bg-2);
+	margin: 0;
 }
 .recipient-sample small {
 	color: var(--color-text-2);
