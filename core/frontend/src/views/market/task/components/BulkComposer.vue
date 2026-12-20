@@ -134,6 +134,13 @@
 			@busy="previewBusy = $event"
 			@review="review = $event">
 			<template v-if="amanda" #recipient-tools>
+				<n-button
+					v-if="readyReview && !review?.campaign"
+					type="primary"
+					:disabled="locked"
+					@click="writer?.goToEditor()">
+					下一步 · 写邮件
+				</n-button>
 				<n-button :disabled="groupsDisabled" :loading="checking" @click="checkRecipients"
 					>核对是否发过</n-button
 				>
@@ -164,6 +171,7 @@
 	</n-card>
 	<amanda-compose
 		v-if="amanda"
+		ref="writer"
 		:initial-status="initialStatus"
 		:review-id="readyReview?.id"
 		:review-ids="readyReview?.review_ids"
@@ -225,6 +233,7 @@ const reviewInput = computed(() => {
 	if (source.value === 'sheet') return sheetAddresses.value
 	return undefined
 })
+const writer = ref<InstanceType<typeof AmandaCompose>>()
 const sheetAddresses = ref('')
 const sheetBusy = ref(false)
 const reviewed = ref<string[]>([])

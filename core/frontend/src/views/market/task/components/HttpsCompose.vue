@@ -1,7 +1,19 @@
 <template>
 	<n-card title="新建邮件">
 		<template #header-extra>
-			<n-button :disabled="!canLeave()" @click="router.push('/market/task')">发送记录</n-button>
+			<n-flex size="small" align="center">
+				<n-button size="small" :disabled="!canLeave()" @click="router.push('/market/task')"
+					>发送记录</n-button
+				>
+				<n-button
+					size="small"
+					secondary
+					type="primary"
+					:disabled="!canLeave()"
+					@click="router.push('/mail-replies')"
+					>邮件回复</n-button
+				>
+			</n-flex>
 		</template>
 		<n-alert v-if="loadError && mode !== 'amanda'" class="mb-16px" type="warning" role="alert">
 			{{ loadError }}

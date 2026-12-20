@@ -40,10 +40,14 @@
 				<span v-else class="text-secondary">CSV、XLS、XLSX · 5 MiB 以内 · 最多 1000 行数据</span>
 			</n-flex>
 			<p v-if="downloadError" role="alert">模板下载失败，请重试。</p>
-			<p class="text-secondary">
-				模板每行填写一个邮箱，联系人和公司为选填。表格只在浏览器中读取。点击下方“{{
-					amanda ? '核对并保存所选名单' : '群发预检'
-				}}”后，才会把勾选的邮箱提交到自有后台。保存名单不会上传原表或公司名，也不会发信。
+			<p v-if="amanda" class="text-secondary">
+				<template v-if="!file"
+					>每行填一个邮箱。填上联系人和公司，写邮件时就能自动替换称呼和标题。</template
+				>
+				表格留在本机，保存名单只提交勾选的邮箱。写进邮件的内容会随草稿保存。
+			</p>
+			<p v-else class="text-secondary">
+				每行填一个邮箱。表格留在本机，点击「群发预检」只提交勾选的邮箱，不会发信。
 			</p>
 			<div v-if="names.length" class="sheet-fields">
 				<div v-if="names.length > 1">
@@ -67,11 +71,22 @@
 							:disabled="locked"
 							@update:value="chooseEmail" />
 					</div>
+					<div v-if="amanda" class="contact-column">
+						<div>联系人列（选填）</div>
+						<n-select
+							aria-label="联系人列"
+							placeholder="不使用联系人"
+							clearable
+							:value="columns.contact ?? null"
+							:options="nameOptions"
+							:disabled="locked"
+							@update:value="chooseContact" />
+					</div>
 					<div>
 						<div>公司列（选填）</div>
 						<n-select
 							aria-label="公司列"
-							placeholder="不显示公司"
+							placeholder="不使用公司"
 							clearable
 							:value="columns.company"
 							:options="companyOptions"
@@ -83,6 +98,9 @@
 					</n-checkbox>
 				</template>
 			</div>
+			<small v-if="sheet && amanda && selected.size" class="text-secondary">
+				修改表头或列后需重新勾选，避免用错称呼。
+			</small>
 			<p v-if="loading" role="status">正在本地读取表格…</p>
 			<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
 		</template>
@@ -103,7 +121,32 @@
 					>本次已排队 {{ report.counts.processed }}</n-tag
 				>
 			</n-flex>
-			<div v-if="amanda" class="history-check" role="status">
+			<div v-if="amanda && !manualMode && allValid.length" class="personal-fields">
+				<span
+					>有联系人 {{ allValid.length - missingContact }} 人 · 有公司名
+					{{ allValid.length - missingCompany }} 人</span
+				>
+				<n-button
+					v-if="missingContact"
+					text
+					type="primary"
+					:disabled="locked"
+					@click="showOnly('missing-contact')"
+					>缺联系人 {{ missingContact }} 人</n-button
+				>
+				<n-button
+					v-if="missingCompany"
+					text
+					type="primary"
+					:disabled="locked"
+					@click="showOnly('missing-company')"
+					>缺公司 {{ missingCompany }} 人</n-button
+				>
+				<small v-if="missingContact || missingCompany" class="text-secondary">
+					点缺项查看名单。可以改选上方的列，或稍后逐封修改。
+				</small>
+			</div>
+			<div v-if="amanda && allValid.length" class="history-check" role="status">
 				<strong>发送记录核对</strong>
 				<template v-if="historyState === 'ready'">
 					<span>已发过 {{ sentCount }}</span>
@@ -112,9 +155,8 @@
 				</template>
 				<span v-else-if="historyState === 'checking'">正在核对…</span>
 				<span v-else-if="historyState === 'error'">核对失败，不能判断是否发过。</span>
-				<span v-else>没有可核对的邮箱</span>
+
 				<n-button
-					v-if="allValid.length"
 					size="small"
 					:disabled="locked || historyState === 'checking'"
 					@click="checkHistory"
@@ -131,40 +173,60 @@
 					@update:value="filter = $event" />
 				<n-input
 					v-model:value="search"
-					aria-label="搜索邮箱或公司"
+					aria-label="搜索邮箱、联系人或公司"
 					placeholder="搜索邮箱、联系人或公司"
 					clearable
 					:disabled="locked"
 					:maxlength="320"
 					autocomplete="off" />
 			</div>
-			<n-flex align="center">
-				<strong aria-live="polite">已选 {{ selected.size }} / {{ selectionLimit }}</strong>
+			<div v-if="amanda && filtering" class="selection-scope">
+				<n-flex align="center">
+					<strong>{{ filtered.length }} 条结果</strong>
+					<n-button text type="primary" :disabled="locked" @click="showOnly('available')"
+						>清除筛选</n-button
+					>
+				</n-flex>
+				<n-flex v-if="first.length" align="center">
+					<n-button
+						v-if="selectedHere < first.length"
+						:disabled="locked"
+						@click="pickFiltered(true)">
+						全选当前结果（{{ first.length }}）
+					</n-button>
+					<n-button v-if="selectedHere" :disabled="locked" @click="pickFiltered(false)">
+						取消当前勾选（{{ selectedHere }}）
+					</n-button>
+				</n-flex>
+				<small class="text-secondary">下方整份名单的选择按钮会忽略筛选，替换当前勾选。</small>
+			</div>
+			<n-flex v-if="allValid.length" align="center">
+				<strong aria-live="polite"
+					>已选 {{ selected.size }} /
+					{{ amanda && !manualMode ? allValid.length : selectionLimit }} 人</strong
+				>
 				<template v-if="amanda">
-					<n-button :disabled="locked || !allValid.length" @click="update(processedKeys(allValid))"
+					<n-button :disabled="locked" @click="update(processedKeys(allValid))"
 						>{{ manualMode ? '全选手动名单' : '全选本次导入' }}（{{ allValid.length }}）</n-button
 					>
 					<n-button
 						v-if="historyState === 'ready'"
 						type="primary"
 						secondary
-						:disabled="locked || historyState !== 'ready' || !unmatched.length"
+						:disabled="locked || !unmatched.length"
 						@click="update(processedKeys(unmatched))"
 						>只选未查到记录（{{ unmatched.length }}）</n-button
 					>
-					<n-input
-						v-model:value="pickCount"
-						placeholder="输入数量"
-						:input-props="{ inputmode: 'numeric', 'aria-label': '按顺序选择的邮箱数量' }"
-						:maxlength="4"
-						style="width: 110px"
-						:disabled="locked || !!selected.size" />
-					<n-button :disabled="locked || !!selected.size || !validCount" @click="selectCount">
-						按数量选择
-					</n-button>
-					<n-button :disabled="locked || !!selected.size || !first.length" @click="selectFirst">
-						全选当前结果（{{ first.length }}）
-					</n-button>
+					<template v-if="!selected.size && first.length">
+						<n-input
+							v-model:value="pickCount"
+							placeholder="输入数量"
+							:input-props="{ inputmode: 'numeric', 'aria-label': '按顺序选择的邮箱数量' }"
+							:maxlength="4"
+							style="width: 110px"
+							:disabled="locked" />
+						<n-button :disabled="locked || !validCount" @click="selectCount"> 按数量选择 </n-button>
+					</template>
 				</template>
 				<n-button
 					v-else
@@ -172,14 +234,12 @@
 					@click="selectFirst">
 					选择前 50 个
 				</n-button>
-				<n-button :disabled="locked || !selected.size" @click="clearSelection">清空选择</n-button>
+				<n-button v-if="selected.size" :disabled="locked" @click="clearSelection"
+					>清空选择</n-button
+				>
 			</n-flex>
-			<n-alert
-				v-if="amanda && (search.trim() || filter !== 'available') && hiddenCount"
-				type="warning"
-				role="status">
-				已选 {{ selected.size }} 人，其中
-				{{ hiddenCount }} 人不在当前筛选结果中。全选本次名单和只选未查到记录都会忽略筛选。
+			<n-alert v-if="amanda && filtering && hiddenCount" type="warning" role="status">
+				已选 {{ selected.size }} 人，其中 {{ hiddenCount }} 人不在当前筛选结果中。
 			</n-alert>
 			<CompanyHistory
 				v-if="amanda && selected.size && historyState === 'ready'"
@@ -187,15 +247,11 @@
 				:companies="companies"
 				:groups="historyGroups" />
 			<p v-if="amanda" class="text-secondary">
-				<span v-if="search.trim() || filter !== 'available'" class="selection-warning"
-					>当前筛选可选
-					{{ first.length }} 人。全选整份名单或只选未查到记录时，范围会扩大到筛选结果以外。</span
+				<template v-if="!allValid.length">没有可选邮箱。请检查邮箱列和表格中的地址。</template>
+				<template v-else-if="first.length && !selected.size && pickCount && !validCount"
+					>请输入 1 至 {{ first.length }} 的整数。</template
 				>
-				{{
-					manualMode ? '全选手动名单包括已添加的全部邮箱' : '全选本次导入包括本表所有有效去重邮箱'
-				}}，忽略筛选并替换勾选。可逐个取消，翻页保留勾选。发送前仍会复查。
-				<template v-if="selected.size">可手动增减，重新按数量选择前请清空。</template>
-				<template v-else-if="pickCount && !validCount">请输入不超过当前可选数量的正整数。</template>
+				<template v-else>可逐个勾选或取消，翻页保留勾选。</template>
 			</p>
 			<p v-else class="text-secondary">
 				当前结果 {{ filtered.length }} 行。“选择前 50 个”按筛选结果从第一行选起，翻页保留勾选。
@@ -216,10 +272,17 @@
 						"
 						@update:checked="toggle(row, $event)">
 						<span class="sheet-address" dir="auto">{{ row.address || '—' }}</span>
-						<span v-if="row.contact" class="sheet-company">{{ row.contact }}</span>
-						<span v-if="row.company" class="sheet-company text-secondary" dir="auto">{{
-							row.company
-						}}</span>
+						<span
+							v-if="row.contact || (amanda && canSelect(row) && !manualMode)"
+							class="sheet-company">
+							{{ row.contact || '未填联系人' }}
+						</span>
+						<span
+							v-if="row.company || (amanda && canSelect(row) && !manualMode)"
+							class="sheet-company text-secondary"
+							dir="auto"
+							>{{ row.company || '未填公司' }}</span
+						>
 					</n-checkbox>
 					<span class="text-secondary sheet-status">
 						<strong
@@ -252,6 +315,9 @@
 				:disabled="locked"
 				:page-slot="5"
 				@update:page="page = $event" />
+			<p v-if="amanda && selected.size" class="next-step" role="status">
+				已选 {{ selected.size }} 人。下一步点「核对并保存所选名单」后写邮件，不会发信。
+			</p>
 		</template>
 	</section>
 </template>
@@ -329,7 +395,7 @@ const contacts = computed(() => {
 })
 function setManual(rows: string[][], selectedKeys = new Set<string>()) {
 	if (locked.value || !props.amanda || !props.manualMode) return
-	columns.value = { email: 0, company: 2, header: true }
+	columns.value = { email: 0, contact: 1, company: 2, header: true }
 	sheet.value = rows.length
 		? { sheet: '手动输入', columns: ['邮箱', '联系人', '公司'], rows }
 		: undefined
@@ -359,8 +425,24 @@ const columnOptions = computed(
 				: `第 ${value + 1} 列`,
 		})) ?? []
 )
+const nameOptions = computed(() =>
+	columnOptions.value.filter(
+		option => option.value !== columns.value.email && option.value !== columns.value.company
+	)
+)
 const companyOptions = computed(() =>
-	columnOptions.value.filter(option => option.value !== columns.value.email)
+	columnOptions.value.filter(
+		option =>
+			option.value !== columns.value.email &&
+			(!props.amanda || option.value !== columns.value.contact)
+	)
+)
+const filtering = computed(() => !!search.value.trim() || filter.value !== 'available')
+const missingContact = computed(
+	() => report.value?.rows.filter(row => canSelect(row) && !row.contact).length ?? 0
+)
+const missingCompany = computed(
+	() => report.value?.rows.filter(row => canSelect(row) && !row.company).length ?? 0
 )
 const filters = computed(() => [
 	...(props.amanda && historyState.value === 'ready'
@@ -368,6 +450,12 @@ const filters = computed(() => [
 				{ label: '已发过', value: 'sent' },
 				{ label: '结果待核实', value: 'unknown' },
 				{ label: '未查到发送记录', value: 'unmatched' },
+			]
+		: []),
+	...(props.amanda && !props.manualMode
+		? [
+				{ label: '缺联系人', value: 'missing-contact' },
+				{ label: '缺公司', value: 'missing-company' },
 			]
 		: []),
 	{ label: '未提交审核', value: 'unreviewed' },
@@ -386,11 +474,10 @@ const filtered = computed(() => {
 		return kind === 'sent' ? !!item?.sent_at : kind === 'unknown' ? !!item && !item.sent_at : !item
 	})
 })
-const hiddenCount = computed(
-	() =>
-		selected.value.size -
-		filtered.value.filter(row => canSelect(row) && selected.value.has(row.key)).length
+const selectedHere = computed(
+	() => filtered.value.filter(row => canSelect(row) && selected.value.has(row.key)).length
 )
+const hiddenCount = computed(() => selected.value.size - selectedHere.value)
 const selectionLimit = computed(() => (props.amanda ? AMANDA_SHEET_LIMIT : RECIPIENT_LIMIT))
 const first = computed(() => selectedAddresses(filtered.value, undefined, selectionLimit.value))
 const pickCount = ref('')
@@ -607,6 +694,7 @@ async function readFile(current: File, index?: number) {
 			throw new Error()
 		columns.value = suggestColumns(parsed)
 		sheet.value = parsed
+		if (!allValid.value.length && report.value?.rows.length) filter.value = 'all'
 	} catch (cause) {
 		if (!active()) return
 		sheetIndex.value = null
@@ -624,6 +712,12 @@ function chooseEmail(email: number) {
 	if (locked.value) return
 	columns.value.email = email
 	if (columns.value.company === email) columns.value.company = null
+	if (columns.value.contact === email) columns.value.contact = null
+	resetSelection()
+}
+function chooseContact(contact: number | null) {
+	if (locked.value) return
+	columns.value.contact = contact
 	resetSelection()
 }
 function chooseCompany(company: number | null) {
@@ -670,6 +764,21 @@ function selectCount() {
 	if (props.amanda && validCount.value && !selected.value.size)
 		update(processedKeys(first.value.slice(0, validCount.value)))
 }
+function showOnly(kind: RecipientFilter) {
+	if (locked.value) return
+	search.value = ''
+	filter.value = kind
+	page.value = 1
+}
+function pickFiltered(include: boolean) {
+	if (locked.value || !props.amanda || !filtering.value) return
+	const keys = new Set(selected.value)
+	for (const address of first.value) {
+		if (include) keys.add(address.toLowerCase())
+		else keys.delete(address.toLowerCase())
+	}
+	update(keys)
+}
 function clearSelection() {
 	update(new Set())
 }
@@ -703,10 +812,24 @@ function clearSelection() {
 	color: #b65c05;
 	font-weight: 600;
 }
-.selection-warning {
-	display: block;
+.personal-fields {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+}
+.personal-fields small {
+	width: 100%;
+}
+.selection-scope {
+	display: grid;
+	gap: 8px;
+	padding: 10px 12px;
+	border-left: 3px solid var(--color-primary-1);
+	background-color: var(--color-bg-2);
+}
+.next-step {
 	font-weight: 600;
-	color: var(--color-warning, #a14b0b);
 }
 .sheet-file {
 	overflow-wrap: anywhere;
@@ -770,5 +893,40 @@ function clearSelection() {
 	max-width: 100%;
 	justify-self: end;
 	overflow-x: auto;
+}
+@media (max-width: 640px) {
+	.sheet-fields > div:not(.n-checkbox) {
+		grid-template-columns: 8em minmax(0, 1fr);
+		align-items: center;
+	}
+	.sheet-fields,
+	.sheet-filters {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.sheet-picker :deep(.n-pagination > .n-pagination-item:not(:first-child)) {
+		margin: 0 0 0 4px;
+	}
+	.sheet-picker :deep(.personal-fields .n-button) {
+		min-height: 34px;
+	}
+	.sheet-picker :deep(.n-input__input-el) {
+		font-size: 16px;
+	}
+	.sheet-row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-items: start;
+		gap: 4px;
+		padding: 10px;
+	}
+	.sheet-status {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+		padding-left: 22px;
+		text-align: left;
+		max-width: none;
+	}
 }
 </style>

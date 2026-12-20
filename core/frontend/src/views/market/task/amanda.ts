@@ -69,7 +69,7 @@ const fields = /\{\{\s*(contact|company)\s*\}\}/gi
 export function hasFields(text: string) {
 	return /\{\{\s*(contact|company)\s*\}\}/i.test(text)
 }
-function cleanField(value?: string) {
+export function cleanField(value?: string) {
 	const s = (value ?? '').trim()
 	return !s || s.length > 140 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}@{}<>]/u.test(s) || /^[=+-]/.test(s)
 		? ''
@@ -90,6 +90,16 @@ export function personalizeText(text: string, person?: ContactInfo, greeting = t
 						: ['there', 'your team']
 	const name = cleanField(person?.contact)
 	const company = cleanField(person?.company)
+	// A missing name must never produce "Dear there" or an empty salutation.
+	// Handle only a whole greeting line. Never rewrite somebody's message text.
+	text = text.replace(
+		/^Dear[ \t]+\{\{\s*(contact|company)\s*\}\}(?:[ \t]+team)?[ \t]*[,，][ \t]*(?=\r?\n|$)/i,
+		(_, key: string) => {
+			if (key.toLowerCase() === 'contact' && name) return 'Dear ' + name + ','
+			if (company) return 'Dear ' + company + (/\bteam$/i.test(company) ? '' : ' team') + ','
+			return name ? 'Dear ' + name + ',' : 'Hello,'
+		}
+	)
 	const source =
 		!name && !fallback
 			? text
@@ -99,6 +109,14 @@ export function personalizeText(text: string, person?: ContactInfo, greeting = t
 	return source.replace(fields, (_, key: string) =>
 		key.toLowerCase() === 'contact' ? name || fallback : company || organization
 	)
+}
+
+// A subject has no salutation. A missing name should identify the company
+// when available, never read "For there" or derive a name from an address.
+export function personalizeSubject(text: string, person: ContactInfo | undefined, body: string) {
+	const contact = cleanField(person?.contact) || cleanField(person?.company)
+	const source = contact ? text : text.replace(/\{\{\s*contact\s*\}\}/gi, '{{company}}')
+	return personalizeText(source, { contact, company: cleanField(person?.company) }, body)
 }
 
 export function copiesMatch(

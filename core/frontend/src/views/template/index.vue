@@ -1,27 +1,57 @@
 <template>
-	<div class="p-24px">
+	<div class="template-home">
+		<TemplateLayout />
 		<div class="bt-title">{{ t('template.template') }}</div>
 		<bt-table-layout>
 			<template #toolsLeft>
-				<n-button type="primary" @click="handleAdd">
-					{{ t('market.template.actions.add') }}
-				</n-button>
+				<n-button type="primary" @click="handleConfirmTemplateType('HTML')">可视新建模板</n-button>
+				<n-button @click="handleAdd"> AI 或模块模板 </n-button>
 			</template>
 			<template #toolsRight>
-				<bt-search v-model:value="tableParams.keyword" :width="240"
-					:placeholder="t('market.template.search.namePlaceholder')" @search="() => getTableData(true)">
+				<bt-search
+					v-model:value="tableParams.keyword"
+					:width="240"
+					:placeholder="t('market.template.search.namePlaceholder')"
+					@search="() => getTableData(true)">
 				</bt-search>
 			</template>
 			<template #table>
-				<n-data-table :loading="loading" :columns="columns" :data="tableList">
+				<div v-if="compact && tableList.length" class="template-cards">
+					<article v-for="row in tableList" :key="row.id">
+						<strong>{{ row.temp_name }}</strong>
+						<p>{{ row.subject || '未设置标题' }}</p>
+						<n-flex>
+							<n-button type="primary" @click="handleEdit(row)">{{
+								row.add_type === 2 ? 'AI 草稿' : '编辑'
+							}}</n-button>
+							<n-button @click="handlePreview(row.html_content)">预览</n-button>
+							<n-button @click="handleEditSubject(row)">标题</n-button>
+							<n-button @click="languageVersionsRef?.open(row.id)">语言版本</n-button>
+							<n-button v-if="row.add_type !== 2" @click="handleDuplicate(row)">复制</n-button>
+							<n-button @click="handleDelete(row)">删除</n-button>
+						</n-flex>
+					</article>
+				</div>
+				<n-data-table v-else :loading="loading" :columns="columns" :data="tableList">
 					<template #empty>
 						<bt-table-help> </bt-table-help>
 					</template>
 				</n-data-table>
 			</template>
 			<template #pageRight>
-				<bt-table-page v-model:page="tableParams.page" v-model:page-size="tableParams.page_size"
-					:item-count="tableTotal" @refresh="getTableData">
+				<n-pagination
+					v-if="compact"
+					v-model:page="tableParams.page"
+					:page-size="tableParams.page_size"
+					:item-count="tableTotal"
+					:page-slot="3"
+					@update:page="() => getTableData()" />
+				<bt-table-page
+					v-else
+					v-model:page="tableParams.page"
+					v-model:page-size="tableParams.page_size"
+					:item-count="tableTotal"
+					@refresh="getTableData">
 				</bt-table-page>
 			</template>
 			<template #modal>
@@ -37,18 +67,26 @@
 
 <script lang="tsx" setup>
 import { DataTableColumns, NButton, NFlex, NTag } from 'naive-ui'
+import { useMediaQuery } from '@vueuse/core'
 import { useModal } from '@/hooks/modal/useModal'
 import { useTableData } from '@/hooks/useTableData'
 import { confirm, formatTime } from '@/utils'
-import { deleteTemplate, duplicateTemplate, getTemplateList ,updateTemplate} from '@/api/modules/market/template'
+import {
+	deleteTemplate,
+	duplicateTemplate,
+	getTemplateList,
+	updateTemplate,
+} from '@/api/modules/market/template'
 import type { Template, TemplateParams } from './interface'
 
 // import TemplateAdd from './components/TemplateAdd.vue'
+import TemplateLayout from './components/TemplateLayout.vue'
 import TemplateForm from './components/TemplateForm.vue'
 import TemplatePreview from './components/TemplatePreview.vue'
 import CreateTplModal from './components/CreateTplModal.vue'
 import LanguageVersions from './components/LanguageVersions.vue'
 
+const compact = useMediaQuery('(max-width: 1000px)')
 const router = useRouter()
 
 const { t } = useI18n()
@@ -74,7 +112,7 @@ const getNewTableData = async () => {
 	await getTableData()
 	tableList.value.forEach(item => {
 		item.isEdit = false
-		item.edit_name = ""
+		item.edit_name = ''
 	})
 }
 
@@ -91,29 +129,46 @@ const columns = ref<DataTableColumns<Template>>([
 		},
 		render: row => {
 			if (!row.isEdit) {
-				return <div class="flex justify-start gap-1.25 items-center">
-					<NButton
-						type="primary"
-						text
-						onClick={() => {
-							handleEdit(row)
-						}}>
-						{row.temp_name}
-					</NButton>
-					<i class="i-ci:edit-pencil-line-01 text-14px cursor-pointer" onClick={()=>{
-						row.isEdit = true
-						row.edit_name = row.temp_name
-						}}></i>
-				</div>
+				return (
+					<div class="flex justify-start gap-1.25 items-center">
+						<NButton
+							type="primary"
+							text
+							onClick={() => {
+								handleEdit(row)
+							}}>
+							{row.temp_name}
+						</NButton>
+						<i
+							class="i-ci:edit-pencil-line-01 text-14px cursor-pointer"
+							onClick={() => {
+								row.isEdit = true
+								row.edit_name = row.temp_name
+							}}></i>
+					</div>
+				)
 			} else {
-				return <div class="flex justify-start gap-1.25 items-center">
-					<n-input class="edit-domain-input" v-model:value={row.edit_name}></n-input>
-					<n-button text type="info" class="text-12px" onClick={()=>confirmUpdateTemplateName(row)}>{t('market.template.edit.confirm')}</n-button>
-					<n-button text type="default" onClick={()=>{
-						row.isEdit = false
-						row.edit_name = ""
-						}}>{t('market.template.edit.cancel')}</n-button>
-				</div>
+				return (
+					<div class="flex justify-start gap-1.25 items-center">
+						<n-input class="edit-domain-input" v-model:value={row.edit_name}></n-input>
+						<n-button
+							text
+							type="info"
+							class="text-12px"
+							onClick={() => confirmUpdateTemplateName(row)}>
+							{t('market.template.edit.confirm')}
+						</n-button>
+						<n-button
+							text
+							type="default"
+							onClick={() => {
+								row.isEdit = false
+								row.edit_name = ''
+							}}>
+							{t('market.template.edit.cancel')}
+						</n-button>
+					</div>
+				)
 			}
 		},
 	},
@@ -220,16 +275,17 @@ const handleAdd = () => {
 
 // Confirm choose template type
 const handleConfirmTemplateType = (type: string) => {
-	if (type == "Drag") {
+	createTemplateModalRef.value?.close()
+	if (type == 'Drag') {
 		formModalApi.setState({ isEdit: false, type: 1, row: null, subjectOnly: false })
-	} else if (type == "HTML") {
+	} else if (type == 'HTML') {
 		formModalApi.setState({ isEdit: false, type: 0, row: null, subjectOnly: false })
 	}
 	formModalApi.open()
 }
 
 // Confirm update template's name
-const confirmUpdateTemplateName = async (row:Template)=>{
+const confirmUpdateTemplateName = async (row: Template) => {
 	const name = row.edit_name as string
 	await updateTemplate({ id: row.id, temp_name: name })
 	row.temp_name = name
@@ -238,7 +294,7 @@ const confirmUpdateTemplateName = async (row:Template)=>{
 // Handle edit
 const handleEdit = (row: Template) => {
 	if (row.add_type == 2 && row.chat_id) {
-		router.push({ name: "ai-template", params: { chatId: row.chat_id } })
+		router.push({ name: 'ai-template', params: { chatId: row.chat_id } })
 	} else {
 		formModalApi.setState({ isEdit: true, row, subjectOnly: false })
 		formModalApi.open()
@@ -282,6 +338,29 @@ const handleDelete = (row: Template) => {
 </script>
 
 <style lang="scss" scoped>
+.template-home {
+	padding: 20px;
+	min-width: 0;
+}
+.template-cards {
+	display: grid;
+	gap: 12px;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.template-cards article {
+	padding: 14px;
+	background: var(--color-bg-1);
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+.template-cards p {
+	margin-block: 6px 12px;
+}
+@media (max-width: 640px) {
+	.template-home {
+		padding: 10px;
+	}
+}
 .template-container {
 	padding: 16px;
 	background-color: #fff;

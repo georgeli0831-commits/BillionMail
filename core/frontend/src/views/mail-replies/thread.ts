@@ -128,6 +128,26 @@ export function latestIncoming(thread: MailThread) {
 	return last
 }
 
+// Collapse only a clearly separated trailing quote. Never fold interleaved
+// answers, non-quoted signatures, or the entire message. Do not parse HTML.
+export function splitQuotedReply(text: string) {
+	const lines = text.split(/\r?\n/)
+	let start = lines.length
+	let quotes = 0
+	while (start > 0) {
+		const line = lines[start - 1].trimStart()
+		if (line.startsWith('>')) quotes++
+		else if (line.trim()) break
+		start--
+	}
+	if (quotes >= 2) {
+		if (start && /(?:wrote|写道)[:：]\s*$/i.test(lines[start - 1])) start--
+		const message = lines.slice(0, start).join('\n').trimEnd()
+		if (message) return { message, quote: lines.slice(start).join('\n').trimStart() }
+	}
+	return { message: text, quote: '' }
+}
+
 export function replyHold(thread: MailThread, list: ThreadList) {
 	if (!latestIncoming(thread)) {
 		if (thread.followup?.paused) return thread.followup.paused
