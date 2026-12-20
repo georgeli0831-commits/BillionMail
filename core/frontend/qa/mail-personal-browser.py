@@ -76,8 +76,8 @@ def exercise(browser, dist, width, folder):
     try:
         page.goto(ORIGIN + '/market?mode=amanda')
         button('批量输入').click()
-        picker = page.locator('.manual-picker:visible')
-        picker.locator('textarea').fill(FIRST + '\tAlice\tExample A\n' + OTHER + '\tBob\tExample B')
+        picker = page.locator('.sheet-picker:visible')
+        picker.locator('textarea#manual-batch').fill(FIRST + '\tAlice\tExample A\n' + OTHER + '\tBob\tExample B')
         button('批量添加').click()
         expect(picker).to_contain_text('未查到 2')
         # Start with an unbound common template, then keep list edits isolated.
@@ -89,8 +89,8 @@ def exercise(browser, dist, width, folder):
         button('使用这份草稿').click()
         expect(page.locator('.compose-draft:visible')).to_contain_text('草稿已保存')
         button('核对并保存所选名单').click()
-        expect(page.get_by_text('名单 #1', exact=False).first).to_be_visible()
-        button('全选 2 人').click()
+        expect(page.get_by_text('本次已选 2 人', exact=True)).to_be_visible()
+        button('下一步 · 写邮件').click()
         editor = page.locator('.personal-copy')
         title = editor.locator('input')
         body = editor.locator('textarea')
@@ -144,17 +144,19 @@ def exercise(browser, dist, width, folder):
         button('返回修改').click()
         expect(preview).to_be_disabled()
         expect(body).to_have_value(FIRST_COPY + ' First edit.')
-        page.locator('.n-radio', has_text='从表格选择').click()
-        sheet = page.locator('.sheet-picker:visible')
-        expect(sheet.locator('input[type=file]')).to_be_enabled()
-        sheet.locator('input[type=file]').set_input_files(dict(
+        button('清空手动名单').click()
+        expect(picker.locator('.sheet-row')).to_have_count(0)
+        expect(button('核对并保存所选名单')).to_be_disabled()
+        expect(picker.locator('input[type=file]')).to_be_enabled()
+        picker.locator('input[type=file]').set_input_files(dict(
             name='isolated.csv', mimeType='text/csv', buffer=('Email,Contact,Company\n' + FIRST +
                                                             ',Sandy,Example Sheet\n').encode()))
-        expect(sheet).to_contain_text('未查到 1')
+        expect(picker).to_contain_text('未查到 1')
+        expect(picker).not_to_contain_text('Alice')
+        expect(picker).to_contain_text('Sandy')
         button('全选本次导入（1）').click()
         button('核对并保存所选名单').click()
-        expect(page.get_by_text('名单 #2', exact=False).first).to_be_visible()
-        button('全选 1 人').click()
+        expect(page.get_by_text('本次已选 1 人', exact=True)).to_be_visible()
         expect(title).to_have_value('Your enquiry for Example Sheet')
         expect(body).to_have_value('Hi Sandy,\n\nWould a short catalog help Example Sheet?')
         assert server.drafts['amanda']['body'] == BODY

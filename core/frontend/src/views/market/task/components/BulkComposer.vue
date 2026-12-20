@@ -1,87 +1,174 @@
 <template>
-	<n-card size="small" :title="amanda ? '1 · 选择收件人' : '群发收件人'">
-		<QuickGroups
-			v-if="amanda && !inactive"
-			ref="quickGroups"
-			:disabled="groupsDisabled"
-			@loaded="historyGroups = $event"
-			@choose="id => manager?.openGroup(id)"
-			@edit="id => manager?.openGroup(id)"
-			@manage="manager?.open()" />
-		<p v-if="amanda" class="text-secondary mb-12px">
-			先选客户，再写邮件。核对名单不会发信，最后由你确认发送。
-		</p>
-		<n-flex v-if="amanda" class="mb-12px" align="center">
-			<group-manager
-				ref="manager"
-				:recipients="selectedContacts"
-				:disabled="groupsDisabled"
-				allow-pick
-				@pick="pickGroup"
-				@changed="groupsChanged" />
-			<span class="text-secondary">可按分组选人，也可把勾选的客户加入分组。</span>
-		</n-flex>
+	<amanda-compose
+		v-if="amanda"
+		ref="writer"
+		:initial-status="initialStatus"
+		:review-id="readyReview?.id"
+		:review-ids="readyReview?.review_ids"
+		:disabled="!!inactive || previewBusy || sheetBusy || manualPending"
+		:contacts="contacts"
+		:expected-recipients="eligibleRecipients"
+		:other-campaign="!!review?.campaign"
+		@busy="campaignBusy = $event"
+		@selection="sendSelection = $event">
+		<template #recipients="{ reopened, prepared, active, previewLocked }">
+			<section v-show="!reopened && !prepared" class="recipients" aria-label="选择收件人">
+				<n-radio-group
+					v-model:value="source"
+					:disabled="groupsDisabled || manualPending"
+					aria-label="群发收件人来源">
+					<n-space
+						><n-radio value="sheet">选择收件人</n-radio
+						><n-radio value="saved">已提交名单</n-radio></n-space
+					>
+				</n-radio-group>
+				<sheet-recipients
+					v-show="source === 'sheet'"
+					ref="sheetPicker"
+					amanda
+					:history-groups="historyGroups"
+					:history-revision="historyRevision"
+					:disabled="previewBusy || campaignBusy || campaignLocked || !!inactive"
+					:processed="processed"
+					:reviewed="reviewed"
+					:send-count="active ? sendSelection.length : undefined"
+					@busy="sheetBusy = $event"
+					@change="sheetChanged">
+					<template #preview="{ row, locked: rowLocked }"
+						><n-button
+							class="preview-one"
+							secondary
+							type="primary"
+							:disabled="rowLocked || previewLocked"
+							:aria-label="'预览 ' + row.address"
+							@click="previewRecipient(row)"
+							>预览</n-button
+						>
+					</template>
+					<template #write>
+						<n-button size="small" :disabled="previewLocked" @click="writer?.goToEditor()"
+							>去写邮件</n-button
+						>
+					</template>
+					<template #customer-tools>
+						<n-flex align="center">
+							<n-button type="primary" :disabled="groupsDisabled" @click="manager?.open()"
+								>导入客户列表</n-button
+							>
+							<div v-show="selectedContacts.length">
+								<group-manager
+									ref="manager"
+									:recipients="selectedContacts"
+									:disabled="groupsDisabled"
+									allow-pick
+									@pick="pickGroup"
+									@changed="groupsChanged" />
+							</div>
+
+							<span class="text-secondary">{{
+								selectedContacts.length
+									? '点「客户分组」可把勾选的邮箱加入分组。'
+									: '在分组里勾选客户，加入下方列表。'
+							}}</span>
+						</n-flex>
+						<n-flex v-if="populatedGroups.length" align="center" class="existing-groups">
+							<span>已有客户</span>
+							<n-button
+								v-for="group in populatedGroups"
+								:key="group.id"
+								secondary
+								type="primary"
+								:disabled="groupsDisabled"
+								@click="manager?.openGroup(group.id)">
+								<span>{{ group.name }}（{{ group.count }}）</span>
+							</n-button>
+						</n-flex>
+						<QuickGroups
+							v-if="!inactive"
+							ref="quickGroups"
+							:disabled="groupsDisabled"
+							@loaded="historyGroups = $event"
+							@choose="id => manager?.openGroup(id)"
+							@edit="id => manager?.openGroup(id)"
+							@manage="manager?.open()" />
+					</template>
+				</sheet-recipients>
+				<p v-if="source === 'saved'" class="mt-12px">
+					可重开最近提交的 30 份名单，每组最多 50 人。切换回「选择收件人」可继续编辑本次名单。
+				</p>
+				<bulk-mail-preview
+					:key="'amanda-' + source"
+					amanda
+					:batch-id="0"
+					:company-ids="emptyIds"
+					:companies="emptyCompanies"
+					:manual-recipients="reviewInput"
+					:from-sheet="source === 'sheet'"
+					:saved-direct="source === 'saved'"
+					:disabled="
+						sheetBusy ||
+						campaignBusy ||
+						manualPending ||
+						!!inactive ||
+						(source !== 'saved' && !!review?.campaign)
+					"
+					separate-campaign
+					@busy="previewBusy = $event"
+					@review="review = $event">
+					<template #recipient-tools>
+						<n-button
+							v-if="readyReview && !review?.campaign"
+							type="primary"
+							:disabled="previewLocked"
+							@click="writer?.goToEditor()">
+							下一步 · 写邮件
+						</n-button>
+						<n-button :disabled="groupsDisabled" :loading="checking" @click="checkRecipients"
+							>核对是否发过</n-button
+						>
+					</template>
+				</bulk-mail-preview>
+				<p v-if="historyTip" role="status" class="mt-8px">{{ historyTip }}</p>
+				<address-history
+					v-if="source === 'saved'"
+					ref="existingHistory"
+					:history-groups="historyGroups"
+					:history-revision="historyRevision"
+					:addresses="selectedContacts" />
+				<n-flex v-if="source === 'sheet' && review" align="center" class="mt-12px">
+					<n-button :disabled="locked" @click="nextGroup">继续选下一组</n-button>
+					<span
+						>已保存 {{ review.recipient_count }} 个邮箱。换组不会发送邮件，下一组需重新勾选。</span
+					>
+				</n-flex>
+			</section>
+		</template>
+	</amanda-compose>
+	<n-card v-else size="small" title="群发收件人">
 		<n-radio-group
 			v-model:value="source"
 			:disabled="locked || queuedSheet"
 			aria-label="群发收件人来源">
 			<n-space>
 				<n-radio value="sheet">从表格选择</n-radio>
-				<n-radio v-if="!amanda" value="customer">从客户开发选择</n-radio>
-				<n-radio v-if="amanda && (source === 'group' || groupAddresses.length)" value="group"
-					>分组所选（{{ groupAddresses.length }}）</n-radio
-				>
+				<n-radio value="customer">从客户开发选择</n-radio>
 				<n-radio value="manual">手动输入邮箱</n-radio>
 				<n-radio value="saved">已提交名单</n-radio>
 			</n-space>
 		</n-radio-group>
-		<div v-if="amanda && source === 'group'" class="mt-12px">
-			<n-flex align="center">
-				<strong>本次已选 {{ groupAddresses.length }} 个邮箱</strong>
-				<n-button size="small" :disabled="locked || !groupAddresses.length" @click="clearGroup"
-					>清空本次选择</n-button
-				>
-			</n-flex>
-			<p v-if="!groupAddresses.length" class="text-secondary">
-				本次名单已清空。请打开「客户分组」重新选择。
-			</p>
-			<p v-else class="text-secondary">移除只影响本次名单。要重新选人，请打开「客户分组」。</p>
-			<ul class="selected-customers" aria-label="本次分组收件人">
-				<li v-for="address in groupAddresses" :key="address">
-					<n-tag closable :disabled="locked" :title="address" @close="dropAddress(address)">
-						{{ address }}
-					</n-tag>
-				</li>
-			</ul>
-		</div>
 		<sheet-recipients
 			v-show="source === 'sheet'"
 			ref="sheetPicker"
-			:history-groups="historyGroups"
-			:history-revision="historyRevision"
-			:amanda="amanda"
 			:disabled="previewBusy || campaignBusy || campaignLocked || queuedSheet"
 			:processed="processed"
 			:reviewed="reviewed"
 			@busy="sheetBusy = $event"
 			@change="sheetChanged" />
-		<sheet-recipients
-			v-if="amanda"
-			v-show="source === 'manual'"
-			ref="manualPicker"
-			:history-groups="historyGroups"
-			:history-revision="historyRevision"
-			:manual-mode="manualMode"
-			amanda
-			:disabled="locked || !!inactive"
-			@change="manualChanged" />
 		<p v-if="source === 'saved'" class="mt-12px">
-			可重开你最近提交的 30 份名单。<template v-if="amanda"
-				>超过 50 人的名单会分段保存，重新打开时每次查看一组。</template
-			><template v-else>客户批次的名单请在原批次中查看。</template>
+			可重开你最近提交的 30 份名单。客户批次的名单请在原批次中查看。
 		</p>
 		<p v-if="source === 'sheet' && reviewed.length" class="text-secondary mt-12px">
-			本页已提交审核 {{ reviewed.length }} 个不同邮箱<span v-if="!amanda"
+			本页已提交审核 {{ reviewed.length }} 个不同邮箱<span
 				>，已加入队列 {{ processed.length }} 个</span
 			>。刷新后可在「已提交名单」查看记录。
 		</p>
@@ -102,7 +189,7 @@
 			</ul>
 		</div>
 		<n-input
-			v-if="!amanda && source === 'manual'"
+			v-if="source === 'manual'"
 			v-model:value="addresses"
 			class="mt-12px"
 			type="textarea"
@@ -113,75 +200,28 @@
 			placeholder="每行一个邮箱，也可用逗号或分号分隔。最多 50 个地址。" />
 		<bulk-mail-preview
 			v-if="source !== 'customer' || selection"
-			:key="(amanda ? 'amanda-' : '') + source"
-			:amanda="amanda"
+			:key="source"
 			:batch-id="source === 'customer' ? (selection?.batchId ?? 0) : 0"
 			:company-ids="source === 'customer' ? (selection?.companyIds ?? emptyIds) : emptyIds"
 			:companies="selection?.companies ?? emptyCompanies"
 			:manual-recipients="reviewInput"
-			:from-sheet="source === 'sheet' || source === 'group' || (amanda && source === 'manual')"
-			:from-manual="amanda && source === 'manual'"
-			:from-group="source === 'group'"
+			:from-sheet="source === 'sheet'"
 			:saved-direct="source === 'saved'"
 			:disabled="
-				sheetBusy ||
-				campaignBusy ||
-				campaignLocked ||
-				manualPending ||
-				(source !== 'saved' && !!review?.campaign)
+				sheetBusy || campaignBusy || campaignLocked || (source !== 'saved' && !!review?.campaign)
 			"
 			separate-campaign
 			@busy="previewBusy = $event"
-			@review="review = $event">
-			<template v-if="amanda" #recipient-tools>
-				<n-button
-					v-if="readyReview && !review?.campaign"
-					type="primary"
-					:disabled="locked"
-					@click="writer?.goToEditor()">
-					下一步 · 写邮件
-				</n-button>
-				<n-button :disabled="groupsDisabled" :loading="checking" @click="checkRecipients"
-					>核对是否发过</n-button
-				>
-				<n-button-group aria-label="手动添加方式">
-					<n-button
-						v-for="option in manualOptions"
-						:key="option.mode"
-						:disabled="groupsDisabled"
-						:aria-pressed="source === 'manual' && manualMode === option.mode"
-						:type="source === 'manual' && manualMode === option.mode ? 'primary' : 'default'"
-						@click="openManual(option.mode)"
-						>{{ option.label }}</n-button
-					>
-				</n-button-group>
-			</template>
-		</bulk-mail-preview>
-		<p v-if="amanda && historyTip" role="status" class="mt-8px">{{ historyTip }}</p>
-		<address-history
-			v-if="amanda && (source === 'saved' || source === 'group')"
-			ref="existingHistory"
-			:history-groups="historyGroups"
-			:history-revision="historyRevision"
-			:addresses="selectedContacts" />
-		<n-flex v-if="source === 'sheet' && review" align="center" class="mt-12px">
+			@review="review = $event" /><n-flex
+			v-if="source === 'sheet' && review"
+			align="center"
+			class="mt-12px">
 			<n-button :disabled="locked" @click="nextGroup">继续选下一组</n-button>
 			<span>已保存 {{ review.recipient_count }} 个邮箱。换组不会发送邮件，下一组需重新勾选。</span>
 		</n-flex>
 	</n-card>
-	<amanda-compose
-		v-if="amanda"
-		ref="writer"
-		:initial-status="initialStatus"
-		:review-id="readyReview?.id"
-		:review-ids="readyReview?.review_ids"
-		:disabled="!!inactive || previewBusy || sheetBusy || manualPending"
-		:contacts="contacts"
-		:expected-recipients="eligibleRecipients"
-		:other-campaign="!!review?.campaign"
-		@busy="campaignBusy = $event" />
 	<bulk-mail-campaign
-		v-else
+		v-if="!amanda"
 		:review-id="readyReview?.id"
 		:disabled="previewBusy || sheetBusy"
 		:expected-recipients="eligibleRecipients"
@@ -197,13 +237,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { BulkMailCampaignReceipt, BulkMailReview } from '@/api/modules/bulk-mail-preview'
 import type { BatchCompany } from '@/types/customer-batches'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
 import { uniqueAddresses, type GroupInfo } from '@/views/mail-groups/groups'
-import { recipientAddress } from '../sheet-recipients'
+import type { SheetRecipient } from '../sheet-recipients'
 import BulkMailCampaign from '@/views/outreach/sourcing/BulkMailCampaign.vue'
 import BulkMailPreview from '@/views/outreach/sourcing/BulkMailPreview.vue'
 import AmandaCompose from './AmandaCompose.vue'
@@ -224,12 +264,10 @@ const props = defineProps<{
 	initialStatus?: import('../amanda').AmandaStatus
 }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-const source = ref<'customer' | 'manual' | 'sheet' | 'saved' | 'group'>('sheet')
-const groupAddresses = ref<string[]>([])
-const pickedGroup = ref(0)
+const source = ref<'customer' | 'manual' | 'sheet' | 'saved'>('sheet')
+const sendSelection = ref<string[]>([])
 const reviewInput = computed(() => {
 	if (source.value === 'manual') return addresses.value
-	if (source.value === 'group') return groupAddresses.value.join('\n')
 	if (source.value === 'sheet') return sheetAddresses.value
 	return undefined
 })
@@ -243,28 +281,15 @@ const manager = ref<InstanceType<typeof GroupManager>>()
 const quickGroups = ref<InstanceType<typeof QuickGroups>>()
 const selection = ref<CustomerSelection | null>(null)
 const addresses = ref('')
-const manualOptions = [
-	{ mode: 'single', label: '单个输入' },
-	{ mode: 'batch', label: '批量输入' },
-] as const
-const manualMode = ref<'single' | 'batch'>('single')
 const sheetPicker = ref<InstanceType<typeof SheetRecipients>>()
-const manualPicker = ref<InstanceType<typeof SheetRecipients>>()
 const existingHistory = ref<InstanceType<typeof AddressHistory>>()
-const activePicker = computed(() =>
-	source.value === 'manual'
-		? manualPicker.value
-		: source.value === 'sheet'
-			? sheetPicker.value
-			: undefined
-)
-const manualPending = computed(
-	() => !!props.amanda && source.value === 'manual' && !!manualPicker.value?.pending
-)
+const activePicker = computed(() => (source.value === 'sheet' ? sheetPicker.value : undefined))
+const manualPending = computed(() => !!props.amanda && !!activePicker.value?.pending)
 const checking = computed(
 	() => activePicker.value?.historyState === 'checking' || !!existingHistory.value?.checking
 )
 const historyGroups = ref<GroupInfo[]>([])
+const populatedGroups = computed(() => historyGroups.value.filter(group => group.count > 0))
 const historyRevision = ref(0)
 const historyTip = ref('')
 const pickerOpen = ref(false)
@@ -293,16 +318,9 @@ const readyReview = computed(() => (eligibleRecipients.value.length ? review.val
 
 const selectedContacts = computed(() => {
 	if (!props.amanda) return []
-	if (source.value === 'group') return groupAddresses.value
 	if (source.value === 'saved')
 		return (review.value?.snapshot.rows ?? []).map(row => row.delivery_address ?? row.email)
 	if (source.value === 'sheet') return sheetAddresses.value ? sheetAddresses.value.split('\n') : []
-	if (source.value === 'manual')
-		return addresses.value
-			.split(/[\r\n,;，；]+/)
-			.map(item => item.trim())
-			.filter(Boolean)
-			.map(recipientAddress)
 	return []
 })
 
@@ -316,16 +334,9 @@ const contacts = computed(() => {
 	}
 	return hints
 })
-function manualChanged(next: string) {
-	if (source.value === 'manual' && next !== addresses.value) review.value = null
-	addresses.value = next
-}
-function openManual(mode: 'single' | 'batch') {
-	if (!props.amanda || groupsDisabled.value) return
-	manualMode.value = mode
-	source.value = 'manual'
-	historyTip.value = ''
-	void nextTick(() => manualPicker.value?.focus())
+function previewRecipient(row: SheetRecipient) {
+	if (groupsDisabled.value || !props.amanda || source.value !== 'sheet') return
+	writer.value?.previewRecipient(row.address, { contact: row.contact ?? '', company: row.company })
 }
 function checkRecipients() {
 	if (!props.amanda || groupsDisabled.value) return
@@ -343,24 +354,8 @@ function pickGroup(input: string[], groupId: number) {
 	if (!props.amanda || props.inactive || locked.value || queuedSheet.value) return
 	const selected = uniqueAddresses(input)
 	if (!selected?.length || selected.length !== input.length) return
-	pickedGroup.value = groupId
-	if (source.value === 'group' && selected.join('\n') === reviewInput.value) return
-	review.value = null
-	groupAddresses.value = selected
-	source.value = 'group'
-}
-
-function clearGroup() {
-	if (locked.value) return
-	if (source.value === 'group') review.value = null
-	groupAddresses.value = []
-}
-
-function dropAddress(address: string) {
-	if (locked.value || source.value !== 'group' || !groupAddresses.value.includes(address)) return
-	review.value = null
-	groupAddresses.value = groupAddresses.value.filter(item => item !== address)
-	if (!groupAddresses.value.length) clearGroup()
+	if (source.value !== 'sheet') return
+	sheetPicker.value?.addGroup(selected, groupId)
 }
 
 function groupsChanged(removedFrom: number) {
@@ -368,16 +363,16 @@ function groupsChanged(removedFrom: number) {
 	historyRevision.value++
 	void quickGroups.value?.refresh()
 	// Never silently substitute rows from another source after a removal.
-	if (removedFrom && pickedGroup.value === removedFrom) clearGroup()
+	if (removedFrom) sheetPicker.value?.dropGroup(removedFrom)
 }
 
 watch(locked, value => emit('busy', value), { flush: 'sync' })
 watch(
 	() => props.amanda,
 	() => {
-		if (source.value === 'group' || source.value === 'manual') source.value = 'sheet'
+		source.value = 'sheet'
 		addresses.value = ''
-		groupAddresses.value = []
+		sheetAddresses.value = ''
 		review.value = null
 	},
 	{ flush: 'sync' }
@@ -428,6 +423,30 @@ function nextGroup() {
 </script>
 
 <style scoped>
+.recipients {
+	min-width: 0;
+	margin: 16px 0;
+	padding-block: 14px;
+	border-block: 1px solid var(--n-border-color, #e5e7eb);
+}
+.existing-groups {
+	max-height: 130px;
+	overflow: auto;
+}
+.existing-groups :deep(.n-button__content) {
+	min-width: 0;
+	max-width: 100%;
+	text-align: left;
+}
+.existing-groups :deep(.n-button) {
+	max-width: 100%;
+	white-space: normal;
+	height: auto;
+	min-height: 36px;
+	padding-block: 6px;
+	overflow-wrap: anywhere;
+}
+
 .selected-customers {
 	display: flex;
 	flex-wrap: wrap;

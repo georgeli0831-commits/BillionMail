@@ -78,39 +78,40 @@ test('Amanda quick groups respect inactive tabs and refresh the shortcuts withou
 
 test('group picks are local, use the checked sheet pipeline and invalidate earlier reviews on changes', async () => {
 	const page = await composer({ amanda: true })
-	page.sheetChanged(addresses(rows))
-	assert.equal(page.selectedContacts.value.length, 700)
+	const chosen = rows.map(r => r.delivery_address)
+	const calls = []
+	page.sheetPicker.value = {
+		addGroup(selected, id) {
+			calls.push(id)
+			page.sheetChanged(selected.join('\n'))
+		},
+		dropGroup(id) {
+			if (id === 11) page.sheetChanged('')
+		},
+	}
 	page.review.value = saved(rows, 1)
-	const chosen = rows.map(row => row.delivery_address)
 	page.pickGroup(chosen, 11)
-	assert.equal(page.source.value, 'group')
+	assert.equal(page.source.value, 'sheet')
 	assert.equal(page.reviewInput.value, addresses(rows))
 	assert.equal(page.readyReview.value, null)
 	page.review.value = saved(rows, 2)
 	page.campaignBusy.value = true
 	page.pickGroup([chosen[1]], 11)
-	page.dropAddress(chosen[0])
-	assert.equal(page.review.value.id, 2)
 	page.campaignBusy.value = false
-	page.dropAddress(chosen[0])
-	assert.equal(page.review.value, null)
-	assert.equal(page.selectedContacts.value.length, 699)
 	page.pickGroup(['invalid'], 11)
 	page.pickGroup([chosen[0], chosen[0].toLowerCase()], 11)
-	assert.equal(page.selectedContacts.value.length, 699)
-	page.pickGroup(chosen.slice(0, 5), 11)
-	page.review.value = saved(rows.slice(0, 5), 3)
+	assert.deepEqual(calls, [11])
+	assert.equal(page.review.value.id, 2)
+	assert.equal(page.selectedContacts.value.length, 700)
 	page.groupsChanged(22)
 	page.groupsChanged(0)
-	assert.equal(page.review.value.id, 3)
+	assert.equal(page.review.value.id, 2)
 	page.groupsChanged(11)
-	assert.equal(page.source.value, 'group')
 	assert.equal(page.reviewInput.value, '')
-	assert.equal(page.groupAddresses.value.length, 0)
 	assert.equal(page.readyReview.value, null)
-	page.source.value = 'manual'
-	page.addresses.value = 'First@EXAMPLE.invalid; user@example.invalid'
-	assert.equal(page.selectedContacts.value.join(','), 'First@example.invalid,user@example.invalid')
+	page.source.value = 'saved'
+	page.pickGroup(chosen, 11)
+	assert.deepEqual(calls, [11])
 	const resend = await composer()
 	resend.pickGroup(chosen, 11)
 	assert.equal(resend.source.value, 'sheet')
@@ -559,26 +560,22 @@ test('Amanda contact hints are restricted to eligible selected rows and never fo
 	const manual = { contact: 'Manual', company: 'Manual Company' }
 	const fromSheet = { contact: 'Sheet', company: 'Sheet Company' }
 	page.sheetPicker.value = { contacts: { [key]: fromSheet, [group[3].email]: fromSheet } }
-	page.manualPicker.value = { contacts: { [key]: manual } }
 	page.sheetChanged(addresses(group))
 	assert.equal(Object.keys(page.contacts.value).length, 0)
 	page.review.value = saved(group, 1)
 	assert.deepEqual(Object.keys(page.contacts.value), [key])
 	assert.equal(page.contacts.value[key].contact, 'Sheet')
-	page.source.value = 'manual'
-	assert.equal(Object.keys(page.contacts.value).length, 0)
-	page.manualChanged(addresses(group.slice(0, 1)))
+	page.sheetChanged('')
+	assert.equal(page.readyReview.value, null)
+	page.sheetPicker.value = { contacts: { [key]: manual } }
+	page.sheetChanged(addresses(group.slice(0, 1)))
 	page.review.value = saved(group.slice(0, 1), 2)
 	assert.equal(page.contacts.value[key].contact, 'Manual')
 	assert.equal(page.reviewInput.value, group[0].delivery_address)
-	page.manualChanged('')
+	page.source.value = 'saved'
 	assert.equal(page.readyReview.value, null)
+	page.review.value = saved(group.slice(0, 1), 3)
 	assert.equal(Object.keys(page.contacts.value).length, 0)
-	for (const source of ['group', 'saved']) {
-		page.source.value = source
-		page.review.value = saved(group.slice(0, 1), 3)
-		assert.equal(Object.keys(page.contacts.value).length, 0)
-	}
 })
 
 test('manual picker additions preserve exclusions and never put names into the address submission', async () => {
@@ -586,7 +583,7 @@ test('manual picker additions preserve exclusions and never put names into the a
 	const changes = []
 	const page = await componentAt(
 		'market/task/components/SheetRecipients.vue',
-		reactive({ amanda: true, manualMode: 'batch', disabled: false }),
+		reactive({ amanda: true, disabled: false }),
 		{
 			'./ManualEntry.vue': {},
 			'./CompanyHistory.vue': {},
@@ -624,6 +621,39 @@ test('manual picker additions preserve exclusions and never put names into the a
 	page.removeManual(page.report.value.rows[1])
 	assert.equal(changes.at(-1), 'c@example.invalid')
 	assert.deepEqual(Object.keys(page.contacts.value), ['c@example.invalid'])
+	page.addGroup(['A@example.invalid', 'd@example.invalid'], 12)
+	assert.equal(changes.at(-1), 'c@example.invalid\nd@example.invalid')
+	page.sheet.value = {
+		sheet: 'Data',
+		columns: ['Email', 'Name'],
+		rows: [
+			['A@example.invalid', 'Another'],
+			['e@example.invalid', 'Ellie'],
+		],
+	}
+	page.columns.value = { header: true, email: 0, contact: 1, company: null }
+	assert.equal(page.allValid.value.length, 4)
+	assert.equal(page.report.value.counts.duplicate, 1)
+	page.toggle(
+		page.report.value.rows.find(r => r.contact === 'Ellie'),
+		true
+	)
+	page.addGroup(['A@example.invalid', 'E@example.invalid', 'f@example.invalid'], 45)
+	assert.equal(page.contacts.value['e@example.invalid'].contact, 'Ellie')
+	assert.equal(page.contacts.value['a@example.invalid'], undefined)
+	assert.equal(page.selected.value.size, 4)
+	page.addGroup(
+		Array.from({ length: 1000 }, (_, i) => i + '@example.invalid'),
+		67
+	)
+	assert.equal(page.selected.value.size, 4)
+	assert.match(page.groupNotice.value, /1000/)
+	page.dropGroup(12)
+	assert.equal(changes.at(-1), 'e@example.invalid\nc@example.invalid\nf@example.invalid')
+	page.removeFile()
+	assert.equal(changes.at(-1), 'c@example.invalid\nf@example.invalid')
+	page.dropGroup(0)
+	assert.equal(changes.at(-1), 'f@example.invalid')
 	user.isLogin = false
 	assert.equal(changes.at(-1), '')
 	assert.equal(Object.keys(page.contacts.value).length, 0)

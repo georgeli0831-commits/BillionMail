@@ -265,7 +265,9 @@ const columns: DataTableColumns<PreviewTableRow> = [
 					? '客户分组'
 					: props.fromManual
 						? '手动录入'
-						: '表格选择'
+						: props.amanda
+							? '邮件地址列表'
+							: '表格选择'
 				: props.savedDirect
 					? props.amanda
 						? '已存名单'
