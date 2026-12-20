@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import runpy
 from threading import Thread
+from time import sleep
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -71,6 +72,9 @@ class Handler(BaseHTTPRequestHandler):
         asset = (self.server.root / path.lstrip('/')).resolve()
         if not asset.is_relative_to(self.server.root) or not asset.is_file():
             return self.reject()
+        if getattr(self.server, 'delay_entry', False) and path.startswith('/static/css/index.'):
+            self.server.entry_styles += 1
+            sleep(0.35)  # let WebKit evaluate deferred scripts before the theme CSS
         body = asset.read_bytes()
         if path == '/index.html':
             # WebKit upgrades loopback subresources to HTTPS. Keep the built
@@ -124,6 +128,8 @@ def exercise(browser, device, root, case):
         server.root = root
         server.case = case
         server.fixture = quick['Fixture'](root)
+        server.entry_styles = 0
+        server.delay_entry = case == 'expired'
         server.calls = Counter()
         server.errors, server.origins = [], []
         context = browser.new_context(**device, service_workers='block')
@@ -162,7 +168,12 @@ def exercise(browser, device, root, case):
                 if case == 'expired':
                     expect(page.get_by_text('登录已过期', exact=True)).to_be_visible()
                     expect(page.locator('.compose-draft, .quick-groups')).to_have_count(0)
-                    page.get_by_role('button', name='重新登录').click()
+                    assert server.entry_styles == 1
+                    sign_in = page.get_by_role('button', name='重新登录')
+                    expect(sign_in).to_be_in_viewport()
+                    # An invisible white-on-white button still passes click checks.
+                    expect(sign_in).to_have_css('background-color', 'rgb(32, 165, 58)')
+                    sign_in.click()
                     page.wait_for_url(server.origin + LOGIN, timeout=5000)
                     assert not page.evaluate("JSON.parse(localStorage.getItem('UserStore'))?.login?.token")
                     expected = Counter(inbox=1, status=1, restore=1)

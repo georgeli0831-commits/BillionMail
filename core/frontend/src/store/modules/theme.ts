@@ -11,6 +11,9 @@ export default defineStore(
 		}
 
 		const getThemeOverrides = (): GlobalThemeOverrides => {
+			// WebKit can mount the app before the entry stylesheet has arrived.
+			// Empty color overrides would hide primary actions on light backgrounds.
+			if (!getCssVar('--color-primary-1')) return {}
 			return {
 				common: {
 					lineHeight: 'normal',
@@ -110,6 +113,18 @@ export default defineStore(
 		}
 
 		const themeOverrides = ref<GlobalThemeOverrides>(getThemeOverrides())
+
+		// Keep the component library's readable defaults while styles load.
+		// Resolve the active theme when the document styles become available.
+		if (!themeOverrides.value.common && document.readyState !== 'complete') {
+			window.addEventListener(
+				'load',
+				() => {
+					themeOverrides.value = getThemeOverrides()
+				},
+				{ once: true }
+			)
+		}
 
 		const setTheme = (val: 'light' | 'dark') => {
 			theme.value = val
