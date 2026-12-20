@@ -1,8 +1,17 @@
 <template>
-	<main class="reply-workspace">
+	<main class="reply-workspace" :class="{ expanded: showTools }">
 		<header class="reply-head">
-			<div>
-				<h1>邮件回复</h1>
+			<div class="mail-heading">
+				<div class="heading-line">
+					<h1>邮件回复</h1>
+					<button
+						class="mobile-more"
+						type="button"
+						:aria-expanded="showTools"
+						@click="showTools = !showTools">
+						{{ showTools ? '收起' : '邮箱与同步' }}
+					</button>
+				</div>
 				<p class="identity">
 					<strong>{{ displayName }}</strong> · <bdi>{{ mailbox }}</bdi>
 				</p>
@@ -32,14 +41,16 @@
 		<p class="sync-state" role="status">
 			<template v-if="inbox">
 				<strong>{{ inbox.unread ? inbox.unread + ' 封未读' : '暂无未读邮件' }}</strong>
-				· {{ inbox.auto_sync ? '自动同步已开启' : '自动同步未开启' }} ·
-				{{ inbox.last_sync ? '上次同步 ' + format(inbox.last_sync) : '尚未同步' }}
+				· {{ inbox.auto_sync ? '自动同步已开启' : '自动同步未开启' }}
+				<span class="sync-time">
+					· {{ inbox.last_sync ? '上次同步 ' + format(inbox.last_sync) : '尚未同步' }}</span
+				>
 				<span v-if="inbox.catching_up"> · 正在补查历史记录</span>
 				<span v-if="inbox.sync_error" class="warning"> · 同步失败，请稍后重试</span>
 			</template>
 			<template v-else>暂时无法获取自动同步状态</template>
 		</p>
-		<p class="note">
+		<p class="note" :class="{ important: inbox?.unmatched_count }">
 			只保存与 Amanda 已发邮件匹配的客户回复。
 			<span v-if="inbox?.unmatched_count"
 				>累计 {{ inbox.unmatched_count }} 封未匹配或自动通知，请到阿里邮箱核对。</span
@@ -84,9 +95,20 @@
 		<p v-if="groupProblem" role="alert">{{ groupProblem }}</p>
 		<n-alert v-if="problem" type="warning" role="alert" class="mb-12px">{{ problem }}</n-alert>
 		<div v-if="list?.threads.length" class="reply-grid">
-			<aside class="panel" aria-label="客户会话">
+			<aside ref="customerList" class="panel" aria-label="客户会话" tabindex="-1">
 				<div class="search">
-					<h2>客户会话 · {{ list.total ?? filtered.length }}</h2>
+					<div class="list-heading">
+						<h2>
+							客户会话 · {{ search.trim() ? filtered.length : (list.total ?? filtered.length) }}
+						</h2>
+						<button
+							v-if="firstUnread"
+							type="button"
+							:disabled="locked"
+							@click="choose(firstUnread.id)">
+							查看未读
+						</button>
+					</div>
 					<div v-if="pageNo || Number(list.total) > 100" class="pager">
 						<n-button size="small" :disabled="locked || !pageNo" @click="changePage(pageNo - 1)"
 							>上一页</n-button
@@ -196,8 +218,35 @@
 					{{ groupId ? '已显示的会话中没有符合筛选条件的客户。' : '未找到匹配的客户或主题。' }}
 				</p>
 			</aside>
-			<section v-if="active" class="panel thread" aria-label="邮件往来">
+			<section
+				v-if="active"
+				ref="threadPanel"
+				class="panel thread"
+				aria-label="邮件往来"
+				tabindex="-1">
 				<div class="thread-head">
+					<div class="thread-tools">
+						<button class="return-list" type="button" :disabled="locked" @click="backToList">
+							‹ 返回列表
+						</button>
+						<button
+							v-if="!active.has_more && active.messages[0]?.direction === 'out'"
+							type="button"
+							@click="locateMessage(true)">
+							看原信
+						</button>
+						<button v-if="active.messages.length > 1" type="button" @click="locateMessage(false)">
+							最新消息
+						</button>
+						<button
+							v-if="!reason && !prepared"
+							class="write"
+							type="button"
+							:disabled="locked"
+							@click="writeReply">
+							{{ supplement ? '写补件' : '写回复' }}
+						</button>
+					</div>
 					<h2>
 						<bdi>{{ active.subject || '无主题' }}</bdi>
 					</h2>
@@ -292,16 +341,23 @@
 					>
 				</div>
 				<ol ref="history" class="history" tabindex="0" aria-label="往来记录">
-					<li v-for="message in active.messages" :key="message.id" :class="message.direction">
+					<li
+						v-for="message in displayedMessages"
+						:key="active.id + '-' + message.id"
+						:class="message.direction">
 						<small>
 							{{ message.direction === 'in' ? '客户来信' : 'Amanda' }}
 							· {{ format(message.at) }}
 							<span v-if="message.direction === 'out'">{{ deliveryState(message.state) }}</span>
 						</small>
-						<pre dir="auto">{{ message.body || '旧版未留存原文或无可显示的纯文本。' }}</pre>
+						<pre dir="auto">{{ message.message || '暂无可显示的正文。' }}</pre>
+						<details v-if="message.quote" class="quoted">
+							<summary>引用的原文</summary>
+							<pre dir="auto">{{ message.quote }}</pre>
+						</details>
 					</li>
 				</ol>
-				<div class="compose">
+				<div ref="composePanel" class="compose" tabindex="-1">
 					<n-alert v-if="reason" type="warning" role="status">{{ reason }}</n-alert>
 					<template v-else-if="!prepared">
 						<h2>{{ supplement ? '基于原信补充资料' : '回复客户' }}</h2>
@@ -310,7 +366,7 @@
 							reply
 							:disabled="locked || !!pendingInsert"
 							:replace="!!draft"
-							@apply="value => (draft = value.body)" />
+							@apply="value => applyText(value.body)" />
 						<select
 							v-if="preferences?.presets.length"
 							class="group-filter"
@@ -323,15 +379,27 @@
 							</option>
 						</select>
 						<div v-if="pendingInsert" class="insert" role="group" aria-label="确认替换草稿">
-							<p>用「{{ pendingInsert.name }}」替换当前草稿？</p>
+							<p>如何使用「{{ pendingInsert.name }}」？</p>
 							<pre>{{ pendingInsert.body }}</pre>
 							<div class="actions">
 								<n-button size="small" @click="pendingInsert = undefined">保留现有内容</n-button>
-								<n-button size="small" :disabled="locked" @click="replaceDraft">确认替换</n-button>
+								<n-button size="small" type="primary" :disabled="locked" @click="replaceDraft(true)"
+									>追加到末尾</n-button
+								>
+								<n-button size="small" :disabled="locked" @click="replaceDraft()"
+									>确认替换</n-button
+								>
 							</div>
 						</div>
 						<div class="actions draft-note">
 							<small>{{ draftHint }}</small>
+							<n-button
+								v-if="canUndo"
+								:disabled="locked || !!pendingInsert"
+								size="small"
+								@click="undoText"
+								>撤销插入</n-button
+							>
 							<n-button
 								v-if="showSuggestion"
 								:disabled="locked"
@@ -340,19 +408,19 @@
 								放弃 AI 草稿
 							</n-button>
 						</div>
-						<n-input
-							v-model:value="draft"
-							type="textarea"
+						<textarea
+							v-model="draft"
+							class="reply-body"
 							aria-label="回复正文"
-							placeholder="输入纯文本回复，系统会自动附上签名和退订信息。"
+							placeholder="写下回复，签名和退订信息会自动附上。"
 							:disabled="locked"
-							:maxlength="32000"
-							:autosize="{ minRows: 4, maxRows: 12 }" />
+							rows="5"
+							maxlength="32000" />
 						<div class="actions">
 							<small>{{
 								bytes > 32000
 									? '正文超过 32,000 字节，请缩短。'
-									: '收件人和主题固定。手动编辑仅在本页保留。'
+									: '切换客户会保留草稿。离开本页后清除。'
 							}}</small>
 							<n-button
 								type="primary"
@@ -430,6 +498,7 @@ import ReplySettings from './ReplySettings.vue'
 import type { Preferences } from './preferences'
 import {
 	latestIncoming,
+	splitQuotedReply,
 	readThreads,
 	replyHold,
 	validPreview,
@@ -515,6 +584,10 @@ const prepared = shallowRef<ReplyPreview>()
 const notice = ref('')
 const problem = ref('')
 const history = ref<HTMLOListElement>()
+const threadPanel = ref<HTMLElement>()
+const customerList = ref<HTMLElement>()
+const composePanel = ref<HTMLElement>()
+const showTools = ref(false)
 const drafts = ref(new Map<string, string>())
 const dismissed = ref(new Map<string, string>())
 const needsRefresh = ref(false)
@@ -532,6 +605,13 @@ const filtered = computed(() => {
 	)
 })
 const active = computed(() => filtered.value.find(t => t.id === selectedId.value))
+const firstUnread = computed(() => filtered.value.find(t => t.unread && latestIncoming(t)))
+const displayedMessages = computed(() =>
+	(active.value?.messages ?? []).map(m => ({
+		...m,
+		...(m.direction === 'in' ? splitQuotedReply(m.body) : { message: m.body, quote: '' }),
+	}))
+)
 const supplement = computed(
 	() =>
 		!!active.value &&
@@ -684,7 +764,7 @@ const showSuggestion = computed(
 const draftHint = computed(() => {
 	const row = active.value
 	if (!row) return ''
-	if (!inbox.value?.ai_enabled) return '请撰写回复或插入预设，核对后再发送。'
+	if (!inbox.value?.ai_enabled) return '可以手写或插入预设，预览不会发信。'
 	if (showSuggestion.value) return 'AI 根据邮件往来拟写，请核对内容后再预览。'
 	if (drafts.value.has(row.id)) return '已保留你的编辑。AI 不会覆盖当前内容。'
 	if (dismissed.value.get(row.id) === latestIncoming(row)) return '已放弃本次建议，可自行撰写。'
@@ -725,11 +805,35 @@ function selectPreset(event: Event) {
 	const value = preferences.value?.presets[Number(key)]
 	if (!value) return
 	if (draft.value) pendingInsert.value = value
-	else draft.value = value.body
+	else applyText(value.body)
 }
-function replaceDraft() {
+const undo = shallowRef<{ id: string; before: string; after: string }>()
+const canUndo = computed(
+	() => !!undo.value && undo.value.id === active.value?.id && draft.value === undo.value.after
+)
+function applyText(value: string) {
+	const id = active.value?.id
+	if (locked.value || !id || reason.value || draft.value === value) return
+	const before = draft.value
+	draft.value = value
+	undo.value = { id, before, after: value }
+}
+watch(
+	[draft, () => active.value?.id],
+	() => {
+		undo.value = undefined
+	},
+	{ flush: 'sync' }
+)
+function undoText() {
+	if (!undo.value || !canUndo.value || locked.value || pendingInsert.value) return
+	draft.value = undo.value.before
+	undo.value = undefined
+}
+function replaceDraft(append = false) {
 	if (!pendingInsert.value || locked.value || !active.value || reason.value) return
-	draft.value = pendingInsert.value.body
+	const prefix = append && draft.value.trim() ? draft.value.trimEnd() + '\n\n' : ''
+	applyText(prefix + pendingInsert.value.body)
 	pendingInsert.value = undefined
 }
 const bytes = computed(() => new TextEncoder().encode(body.value).length)
@@ -760,10 +864,41 @@ const format = (seconds: number) => date.format(seconds * 1000)
 function deliveryState(state: string) {
 	return Object.hasOwn(dispositions, state) ? dispositions[state as keyof typeof dispositions] : ''
 }
+function showPanel(el?: HTMLElement) {
+	el?.focus({ preventScroll: true })
+	el?.scrollIntoView({ block: 'start' })
+}
+function backToList() {
+	if (locked.value) return
+	showPanel(customerList.value)
+	customerList.value?.querySelector('.viewing .open-thread')?.scrollIntoView({ block: 'nearest' })
+}
+function positionHistory(first: boolean) {
+	const el = history.value
+	const row = first ? el?.firstElementChild : el?.lastElementChild
+	if (!el || !row) return
+	if (first || row.clientHeight > el.clientHeight)
+		el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+	else el.scrollTop = el.scrollHeight
+}
+function locateMessage(first: boolean) {
+	positionHistory(first)
+	showPanel(history.value)
+}
+function writeReply() {
+	if (locked.value || reason.value) return
+	const input = composePanel.value?.querySelector('textarea')
+	input?.focus({ preventScroll: true })
+	input?.scrollIntoView({ block: 'center' })
+}
 function choose(id: string) {
 	if (locked.value || !filtered.value.some(t => t.id === id)) return
 	selectedId.value = id
 	problem.value = ''
+	if (window.matchMedia?.('(max-width: 960px)').matches)
+		void nextTick(() => {
+			if (active.value?.id === id) showPanel(threadPanel.value)
+		})
 	return markRead()
 }
 async function markRead() {
@@ -789,7 +924,7 @@ watch(
 	() => [active.value?.id, active.value?.messages.at(-1)?.id].join(':'),
 	async () => {
 		await nextTick()
-		if (history.value) history.value.scrollTop = history.value.scrollHeight
+		positionHistory(false)
 	}
 )
 let revision = 0
@@ -958,6 +1093,7 @@ function edit() {
 	if (needsRefresh.value && prepared.value)
 		drafts.value.set(prepared.value.thread_id, prepared.value.body)
 	prepared.value = undefined
+	void nextTick(() => showPanel(composePanel.value))
 }
 async function preview() {
 	const thread = active.value
@@ -977,6 +1113,8 @@ async function preview() {
 		if (!validPreview(value, thread, input.body, Date.now() / 1000))
 			throw new Error('Preview changed')
 		prepared.value = value
+		await nextTick()
+		if (prepared.value === value) showPanel(composePanel.value)
 	} catch (error) {
 		if (version === revision)
 			problem.value = failure(error, '预览失败，请刷新记录后重新核对收件人和正文。')
@@ -1009,7 +1147,7 @@ async function send() {
 		if (!matchesReceipt(receipt, thread.recipient)) throw new Error('Receipt mismatch')
 		if (receipt.state === 'unknown' || receipt.state === 'sending') unresolved.value.add(thread.id)
 		notice.value =
-			dispositions[receipt.state as keyof typeof dispositions] + ' · ' + receipt.reference
+			dispositions[receipt.state as keyof typeof dispositions] + ' · ' + thread.recipient
 	} catch (error) {
 		if (version !== revision) return
 		unresolved.value.add(thread.id)
@@ -1042,6 +1180,7 @@ function clearSession() {
 	members.value = new Set()
 	groupProblem.value = ''
 	drafts.value.clear()
+	undo.value = undefined
 	preferences.value = undefined
 	pendingInsert.value = undefined
 	dismissed.value.clear()
@@ -1058,12 +1197,26 @@ watch(
 	},
 	{ flush: 'sync' }
 )
+// Reply drafts stay in memory only. Warn before leaving instead of persisting
+// customer correspondence in browser storage on a shared device.
+function protectDraft(event: BeforeUnloadEvent) {
+	if (!drafts.value.size && stage.value !== 'sending') return
+	event.preventDefault()
+	event.returnValue = ''
+}
 onMounted(() => {
+	window.addEventListener('beforeunload', protectDraft)
 	if (window.matchMedia('(max-width: 640px)').matches && !layout.isCollapse) layout.setCollapse()
 	void load(false)
 })
-onBeforeRouteLeave(() => stage.value !== 'sending')
-onUnmounted(clearSession)
+onBeforeRouteLeave(() => {
+	if (stage.value === 'sending') return false
+	return !drafts.value.size || window.confirm('还有未发送的回复，离开本页将清除草稿。确定离开吗？')
+})
+onUnmounted(() => {
+	window.removeEventListener?.('beforeunload', protectDraft)
+	clearSession()
+})
 </script>
 
 <style scoped>
@@ -1235,8 +1388,73 @@ small,
 .search {
 	border-bottom: 1px solid var(--color-border-1);
 }
-.search h2 {
-	margin-bottom: 10px;
+.list-heading,
+.heading-line,
+.thread-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+}
+.list-heading {
+	margin-bottom: 8px;
+}
+.mobile-more,
+.return-list {
+	display: none;
+}
+.thread-tools {
+	justify-content: flex-start;
+	margin-bottom: 8px;
+}
+.thread-tools button,
+.list-heading button,
+.mobile-more,
+.quoted summary {
+	background: none;
+	border: 0;
+	color: var(--color-primary-hover-1);
+	cursor: pointer;
+	padding: 4px 6px;
+	font: inherit;
+	font-size: 13px;
+	min-height: 32px;
+}
+.thread-tools button:hover,
+.list-heading button:hover,
+.mobile-more:hover {
+	background: var(--color-primary-2);
+	border-radius: 4px;
+}
+.thread-tools .write {
+	background: var(--color-primary-2);
+	border-radius: 4px;
+	margin-left: auto;
+	padding-inline: 12px;
+	font-weight: 600;
+}
+.thread-tools button:disabled,
+.list-heading button:disabled {
+	color: var(--color-text-3);
+	cursor: default;
+}
+.thread,
+.reply-grid aside,
+.history,
+.compose {
+	scroll-margin-top: 56px;
+}
+.quoted {
+	margin-top: 6px;
+}
+.quoted pre {
+	color: var(--color-text-2);
+	border-left: 2px solid var(--color-border-1);
+	border-radius: 0;
+}
+.quoted summary {
+	width: fit-content;
 }
 .group-filter {
 	width: 100%;
@@ -1406,6 +1624,27 @@ pre {
 	gap: 10px;
 	border-top: 1px solid var(--color-border-1);
 }
+.reply-body {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	min-height: 120px;
+	max-height: max(160px, min(40vh, 380px));
+	padding: 10px 12px;
+	border-radius: 6px;
+	border: 1px solid var(--color-border-2);
+	color: var(--color-text-1);
+	background: var(--color-bg-1);
+	font: inherit;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	resize: vertical;
+	field-sizing: content;
+}
+.reply-body:focus {
+	outline: 2px solid var(--color-primary-1);
+	outline-offset: 1px;
+}
 .signature {
 	padding-top: 10px;
 	color: var(--color-text-2);
@@ -1415,8 +1654,35 @@ pre {
 	.reply-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
+	.reply-workspace {
+		padding: 16px;
+	}
 	.thread-list {
-		max-height: 206px;
+		max-height: 44vh;
+	}
+	.return-list {
+		display: block;
+	}
+	.thread-tools button,
+	.list-heading button,
+	.quoted summary {
+		min-height: 40px;
+	}
+	.thread-tools button {
+		padding-inline: 5px;
+	}
+	.compose :deep(.n-button) {
+		min-height: 40px;
+	}
+	.reply-body,
+	.search :deep(input),
+	.group-filter,
+	.lookup input,
+	.plan input {
+		font-size: 16px;
+	}
+	.group-filter {
+		min-height: 40px;
 	}
 	.thread-list .open-thread {
 		gap: 2px;
@@ -1431,8 +1697,59 @@ pre {
 	.reply-workspace {
 		padding: 12px;
 	}
+	.mail-heading {
+		width: 100%;
+	}
+	.mobile-more {
+		display: block;
+		min-height: 40px;
+	}
+	.reply-workspace:not(.expanded) .reply-head .identity,
+	.reply-workspace:not(.expanded) .reply-head .actions,
+	.reply-workspace:not(.expanded) .sync-time,
+	.reply-workspace:not(.expanded) .note:not(.important) {
+		display: none;
+	}
+	.reply-workspace:not(.expanded) :deep(.mode-line) {
+		margin-top: 0;
+	}
+	.sync-state {
+		margin: 6px 0;
+	}
+	.mail-tabs {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0;
+	}
+	.mail-tabs button {
+		min-height: 38px;
+		font-size: 13px;
+		padding-inline: 2px;
+	}
 	.actions {
 		gap: 8px;
+	}
+	.lookup input {
+		flex: 1 1 140px;
+		width: 100%;
+	}
+	.thread-tools {
+		gap: 0;
+	}
+	.thread-tools button {
+		padding-inline: 4px;
+	}
+	.compose .actions > .n-button {
+		flex: 1 1 auto;
+	}
+	.compose .actions small {
+		flex-basis: 100%;
+	}
+	.history {
+		max-height: 44vh;
+	}
+	.history pre {
+		padding: 10px;
 	}
 	.thread-head,
 	.search,

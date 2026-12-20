@@ -1,52 +1,58 @@
 <template>
-	<modal :title="title" :width="subjectOnly ? 500 : 1200">
-		<bt-form class="pt-8px" :model="form">
-			<n-grid v-if="!subjectOnly" :cols="24" :x-gap="24">
-				<n-form-item-gi :span="18" :label="t('market.template.form.name')" path="temp_name">
+	<modal
+		:title="title"
+		confirm-text="保存模板"
+		:width="subjectOnly ? 'min(500px, 95vw)' : 'min(1100px, 96vw)'">
+		<bt-form class="template-widget" label-placement="top" :model="form">
+			<div v-if="!subjectOnly" class="template-info">
+				<n-form-item :label="t('market.template.form.name')" path="temp_name">
 					<n-input
 						v-model:value="form.temp_name"
 						:placeholder="$t('market.template.add.namePlaceholder')">
 					</n-input>
-				</n-form-item-gi>
-				<n-form-item-gi :span="6" :label="t('market.template.form.type')" path="add_type">
-					<n-select v-model:value="form.add_type" :disabled="isEdit" :options="typeOptions">
+				</n-form-item>
+				<n-form-item :label="t('market.template.form.type')" path="add_type">
+					<n-select
+						v-model:value="form.add_type"
+						:disabled="isEdit || !!form.html_content || saving"
+						:options="typeOptions">
 					</n-select>
-				</n-form-item-gi>
-			</n-grid>
+				</n-form-item>
+			</div>
 			<n-form-item :label="t('market.template.form.subject')" path="subject">
-				<n-input
-					v-model:value="form.subject"
-					:maxlength="220"
-					:placeholder="t('market.template.form.subjectPlaceholder')" />
-			</n-form-item>
-			<n-form-item v-if="!subjectOnly" :label="typeLabel" :show-feedback="false">
-				<div class="flex flex-col flex-1 h-580px">
-					<div class="flex justify-end gap-12px mb-8px">
-						<div>
-							<bt-file-upload
-								mode="button"
-								button-type="primary"
-								:is-upload="false"
-								:accept="['html']"
-								@change="handleFileUpload">
-								{{ $t('market.template.uploadHtml') }}
-							</bt-file-upload>
-						</div>
-						<n-button type="primary" ghost @click="handlePreview">
-							{{ $t('common.actions.preview') }}
-						</n-button>
-					</div>
-					<div class="flex-1">
-						<template v-if="form.add_type === 1">
-							<email-editor v-model:config="form.drag_data" v-model:html="form.html_content">
-							</email-editor>
-						</template>
-						<template v-if="form.add_type === 0">
-							<bt-editor v-model:value="form.html_content" language="html"> </bt-editor>
-						</template>
-					</div>
+				<div class="subject-line">
+					<input
+						ref="subjectInput"
+						v-model="form.subject"
+						aria-label="邮件标题"
+						type="text"
+						maxlength="220"
+						:placeholder="t('market.template.form.subjectPlaceholder')"
+						:disabled="saving" />
+					<n-button @mousedown.prevent @click="insertSubject('contact')">标题加联系人</n-button>
+					<n-button @mousedown.prevent @click="insertSubject('company')">标题加公司</n-button>
 				</div>
 			</n-form-item>
+			<p v-if="subjectOnly">仅在 Amanda 载入模板后按表格替换联系人和公司。</p>
+			<template v-else>
+				<div class="template-tools">
+					<strong>{{ typeLabel }} · 正文</strong>
+					<bt-file-upload
+						v-if="form.add_type === 0"
+						mode="button"
+						:is-upload="false"
+						:accept="['html']"
+						@change="handleFileUpload"
+						>{{ $t('market.template.uploadHtml') }}</bt-file-upload
+					>
+					<n-button v-else @click="handlePreview">预览</n-button>
+				</div>
+				<div v-if="form.add_type === 1" class="h-580px">
+					<email-editor v-model:config="form.drag_data" v-model:html="form.html_content" />
+				</div>
+				<VisualMail v-else v-model:value="form.html_content" :disabled="saving" />
+			</template>
+			<p v-if="notice" role="status">{{ notice }}</p>
 		</bt-form>
 	</modal>
 </template>
@@ -55,6 +61,7 @@
 import { UploadFileInfo } from 'naive-ui'
 import { useModal } from '@/hooks/modal/useModal'
 import { addTemplate, updateTemplate } from '@/api/modules/market/template'
+import VisualMail from './VisualMail.vue'
 import type { Template } from '../interface'
 
 const { t } = useI18n()
@@ -70,6 +77,24 @@ const title = computed(() => {
 })
 
 const id = ref(0)
+const subjectInput = ref<HTMLInputElement>()
+const notice = ref('')
+const saving = ref(false)
+let fileVersion = 0
+
+function insertSubject(field: 'contact' | 'company') {
+	const input = subjectInput.value
+	if (!input || saving.value) return
+	const token = '{{' + field + '}}'
+	if (input.value.length - (input.selectionEnd! - input.selectionStart!) + token.length > 220) {
+		notice.value = '标题太长，请缩短后再插入。'
+		return
+	}
+	input.setRangeText(token, input.selectionStart!, input.selectionEnd!, 'end')
+	input.focus()
+	form.subject = input.value
+	notice.value = ''
+}
 
 const form = reactive({
 	temp_name: '',
@@ -89,8 +114,21 @@ const typeLabel = computed(() => {
 })
 
 const handleFileUpload = (file: UploadFileInfo) => {
+	if (saving.value || !file.file) return
+	if (file.file.size > 2 * 1024 * 1024) {
+		notice.value = '请使用不超过 2 MB 的 HTML 模板。'
+		return
+	}
+	if (form.html_content && !window.confirm('用文件替换当前正文？未保存的修改会丢失。')) return
+	const initial = form.html_content
+	const version = ++fileVersion
 	const reader = new FileReader()
+	reader.onerror = () => {
+		if (version === fileVersion) notice.value = '文件没有读出来，请重新选择。'
+	}
 	reader.onload = e => {
+		if (version !== fileVersion || saving.value || form.html_content !== initial) return
+		notice.value = ''
 		form.html_content = e.target?.result as string
 	}
 	if (file.file) {
@@ -108,6 +146,8 @@ const handlePreview = () => {
 
 const [Modal, modalApi] = useModal({
 	onChangeState: isOpen => {
+		fileVersion++
+		notice.value = ''
 		if (isOpen) {
 			const state = modalApi.getState<{
 				isEdit: boolean
@@ -118,7 +158,7 @@ const [Modal, modalApi] = useModal({
 			const { row } = state
 			isEdit.value = state.isEdit
 			subjectOnly.value = state.subjectOnly === true
-			if (state.type) {
+			if (state.type !== undefined) {
 				form.add_type = state.type
 			}
 			if (row) {
@@ -126,7 +166,7 @@ const [Modal, modalApi] = useModal({
 				form.temp_name = row.temp_name
 				form.subject = row.subject ?? ''
 				form.add_type = row.add_type
-				form.html_content = row.html_content
+				form.html_content = row.html_content || ''
 				form.drag_data = row.drag_data
 			}
 		} else {
@@ -139,17 +179,77 @@ const [Modal, modalApi] = useModal({
 		}
 	},
 	onConfirm: async () => {
-		if (subjectOnly.value) {
-			await updateTemplate({ id: id.value, subject: form.subject })
-		} else if (isEdit.value) {
-			await updateTemplate({ id: id.value, ...toRaw(form) })
-		} else {
-			await addTemplate(toRaw(form))
+		if (saving.value) return false
+		if (!subjectOnly.value && (!form.temp_name.trim() || !form.html_content.trim())) {
+			notice.value = '请填写模板名称和邮件正文。'
+			return false
 		}
-		const state = modalApi.getState<{ refresh: () => void }>()
-		state.refresh()
+		saving.value = true
+		notice.value = ''
+		const version = ++fileVersion
+		try {
+			if (subjectOnly.value) {
+				await updateTemplate({ id: id.value, subject: form.subject })
+			} else if (isEdit.value) {
+				await updateTemplate({ id: id.value, ...form })
+			} else {
+				await addTemplate({ ...form })
+			}
+			const state = modalApi.getState<{ refresh: () => void }>()
+			state.refresh()
+			if (version !== fileVersion) return false
+		} catch {
+			notice.value = '没有确认保存，请保留当前内容并重试。'
+			return false
+		} finally {
+			saving.value = false
+		}
 	},
 })
 </script>
 
-<style lang="scss" scoped></style>
+<style scoped>
+.template-info {
+	display: grid;
+	grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+	gap: 12px;
+}
+.template-widget {
+	min-width: 0;
+	max-height: calc(100dvh - 170px);
+	overflow: auto;
+	padding: 6px 4px;
+}
+.subject-line,
+.template-tools {
+	display: flex;
+	flex-wrap: wrap;
+	width: 100%;
+	gap: 8px;
+	align-items: center;
+}
+.template-tools {
+	justify-content: space-between;
+	margin-bottom: 8px;
+}
+.subject-line input {
+	min-width: 150px;
+	box-sizing: border-box;
+	flex: 1 1 280px;
+	line-height: 32px;
+	color: inherit;
+	background: var(--color-bg-1);
+	padding: 0 10px;
+	border: 1px solid #dce1e6;
+	border-radius: 4px;
+}
+@media (max-width: 640px) {
+	.template-info {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+	}
+	.subject-line input {
+		font-size: 16px;
+	}
+}
+</style>

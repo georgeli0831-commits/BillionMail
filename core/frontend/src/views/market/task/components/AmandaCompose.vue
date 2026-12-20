@@ -1,7 +1,7 @@
 <template>
-	<n-card size="small" title="2 · Amanda 批量发送" class="mt-16px amanda">
+	<n-card size="small" title="2 · 写邮件与审核" class="mt-16px amanda">
 		<n-flex align="center" justify="space-between" class="mb-12px">
-			<span>阿里企业邮箱直接发送 · 每封只有一位收件人 · 不经 Resend</span>
+			<span>Amanda · 阿里邮箱直发，每人单独收到一封</span>
 			<n-button
 				size="small"
 				:disabled="disabled || working"
@@ -56,18 +56,23 @@
 		</div>
 		<template v-if="identity">
 			<dl>
-				<dt>发件人 From</dt>
+				<dt>发件人</dt>
 				<dd>{{ identity.display_name }} &lt;{{ identity.sender }}&gt;</dd>
-				<dt>回信 Reply-To</dt>
-				<dd>{{ identity.reply_to }}</dd>
-				<dt>发件主体</dt>
-				<dd>{{ identity.company || '待确认' }}</dd>
-				<dt>邮寄地址</dt>
-				<dd>{{ identity.postal_address || '待确认' }}</dd>
 				<dt>今日额度</dt>
 				<dd v-if="needsRefresh">发送后需刷新额度和回执</dd>
 				<dd v-else>剩余 {{ identity.remaining }} 封 / 每天 {{ identity.daily_limit }} 封</dd>
 			</dl>
+			<details class="sender-details" :open="!!prepared">
+				<summary>查看回信地址和公司落款</summary>
+				<dl>
+					<dt>回信地址</dt>
+					<dd>{{ identity.reply_to }}</dd>
+					<dt>发件主体</dt>
+					<dd>{{ identity.company || '待确认' }}</dd>
+					<dt>邮寄地址</dt>
+					<dd>{{ identity.postal_address || '待确认' }}</dd>
+				</dl>
+			</details>
 			<template v-if="canSetLimit && !prepared">
 				<n-flex align="center" class="mt-12px">
 					<span>{{
@@ -139,19 +144,27 @@
 			role="status"
 			>{{ message }}</n-alert
 		>
+		<div ref="composeStart" class="compose-start" tabindex="-1" aria-label="开始写邮件"></div>
 		<AmandaWriter
 			v-if="!otherCampaign && !prepared && status?.can_set_limit"
 			:disabled="locked"
 			:replace="!!(body || subject || overridesCount)"
 			@apply="applyAI" />
-		<div v-if="!activeId && !otherCampaign && (body || subject)" class="draft-sample">
+		<AmandaTextEditor
+			v-if="!activeId && !otherCampaign && status?.can_set_limit"
+			v-model:subject="subject"
+			v-model:body="body"
+			:selected="0"
+			:overrides="0"
+			:bytes="bodyBytes"
+			:disabled="locked" />
+		<div v-else-if="!activeId && !otherCampaign && (body || subject)" class="draft-sample">
 			<strong>{{ subject }}</strong>
 			<pre>{{ body }}</pre>
-			<small>保存名单后可以逐封修改和审核。</small>
 		</div>
 		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
 		<p v-else-if="!activeId" class="text-secondary mt-12px">
-			请先核对并保存所选名单，或打开一份已提交的名单。
+			核对并保存名单后，就能看到每位客户实际收到的标题和正文。
 		</p>
 		<template v-else-if="identity">
 			<template v-if="!prepared">
@@ -204,47 +217,37 @@
 						:key="email"
 						:value="email"
 						:disabled="blocked.has(email) || locked || !!countText">
-						{{ email }} <span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
+						{{ email }}
+						<span v-if="contacts?.[email.toLowerCase()]">
+							{{
+								[
+									cleanField(contacts[email.toLowerCase()].contact),
+									cleanField(contacts[email.toLowerCase()].company),
+								]
+									.filter(Boolean)
+									.join(' · ')
+							}} </span
+						><span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
 					</n-checkbox>
 				</n-checkbox-group>
-				<n-flex align="center" class="my-12px">
-					<n-button size="small" :disabled="locked" @click="insertField('contact')"
-						>插入联系人</n-button
-					>
-					<n-button size="small" :disabled="locked" @click="insertField('company')"
-						>插入公司</n-button
-					>
+				<AmandaTextEditor
+					v-model:subject="subject"
+					v-model:body="body"
+					:selected="selected.length"
+					:overrides="overridesCount"
+					:bytes="bodyBytes"
+					:disabled="locked" />
+				<div class="merge-summary">
 					<n-button
+						v-if="!overridesCount && !hasFields(subject + body)"
 						size="small"
-						:disabled="locked || !!overridesCount || hasFields(subject + body)"
-						@click="fieldMode = !fieldMode"
-						>{{ personal ? '使用统一正文' : '逐人编辑' }}</n-button
-					>
-					<small v-if="personal"
-						>缺少姓名或公司时使用通用称呼。已单独修改的邮件保留独立内容。</small
-					>
-				</n-flex>
-				<n-form label-placement="top" :disabled="locked">
-					<n-form-item label="邮件主题">
-						<n-input
-							v-model:value="subject"
-							:maxlength="160"
-							placeholder="填写本批邮件主题"
-							aria-label="Amanda 邮件主题" />
-					</n-form-item>
-					<n-form-item
-						label="纯文本正文"
-						:feedback="bodyBytes > 32000 ? '正文超过 32,000 字节，请缩短后再预览。' : undefined"
-						:validation-status="bodyBytes > 32000 ? 'error' : undefined">
-						<n-input
-							v-model:value="body"
-							type="textarea"
-							:autosize="{ minRows: 5, maxRows: 14 }"
-							:maxlength="32000"
-							placeholder="请勿重复填写系统追加的签名和退订信息"
-							aria-label="Amanda 纯文本正文" />
-					</n-form-item>
-				</n-form>
+						:disabled="locked || !selected.length"
+						@click="fieldMode = !fieldMode">
+						{{ personal ? '使用统一正文' : '逐人编辑' }}
+					</n-button>
+					<p v-if="coverage" role="status">{{ coverage }}</p>
+					<p v-if="overridesCount">已有 {{ overridesCount }} 封单独修改，不会跟随共用文案改变。</p>
+				</div>
 				<section v-if="current" class="personal-copy">
 					<n-flex align="center">
 						<strong>逐封核对 · {{ cursor + 1 }} / {{ copies.length }}</strong>
@@ -273,6 +276,7 @@
 							}}{{ overrides[item.recipient] ? ' · 已单独修改' : '' }}
 						</option>
 					</select>
+					<p v-if="currentDetail" class="contact-detail">{{ currentDetail }}</p>
 					<AmandaWriter
 						:key="current.recipient"
 						individual
@@ -294,14 +298,16 @@
 						:maxlength="32000"
 						@update:value="revise('body', $event)" />
 					<small>这里的修改仅属于当前名单和收件人。换设备后请打开同一份名单草稿，重新审核。</small>
-					<p v-if="copyError" role="alert">{{ copyError }}</p>
 				</section>
+				<p v-if="copyError" role="alert" class="merge-error">{{ copyError }}</p>
+				<p v-if="!selected.length" class="merge-error">先勾选要发给谁，再审核邮件。</p>
 				<n-checkbox
 					v-model:checked="batchReviewed"
 					:disabled="locked || !selected.length || !!countText">
 					我已核对本批 {{ selected.length }} 位收件人和邮件内容。
 				</n-checkbox>
 				<div class="mt-12px">
+					<p v-if="reviewTip" class="mb-8px" role="status">{{ reviewTip }}</p>
 					<n-button
 						type="primary"
 						:disabled="!canPreview"
@@ -312,7 +318,7 @@
 				</div>
 			</template>
 			<n-card v-else size="small" class="mt-16px" title="3 · 核对本次发送内容">
-				<p>
+				<p ref="reviewStart" tabindex="-1" class="review-start">
 					本次共 {{ prepared.recipients.length }} 封 · 名单 #{{
 						(prepared.review_ids ?? [prepared.review_id]).join('、#')
 					}}
@@ -399,6 +405,8 @@
 
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
+import AmandaTextEditor from './AmandaTextEditor.vue'
+import { incompleteFields } from '../merge-copy'
 import {
 	batchEditor,
 	isSummary,
@@ -407,7 +415,7 @@ import {
 	type BatchText,
 } from '../batch-draft'
 import ComposeDraft from './ComposeDraft.vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import {
@@ -415,6 +423,8 @@ import {
 	type ContactInfo,
 	type PersonalCopy,
 	personalizeText,
+	personalizeSubject,
+	cleanField,
 	hasFields,
 	type AmandaLookup,
 	type AmandaStatus,
@@ -511,14 +521,10 @@ function applyIndividual(copy: { subject: string; body: string }) {
 	const person = props.contacts?.[recipient.toLowerCase()]
 	overrides.value[recipient] = {
 		recipient,
-		subject: personalizeText(copy.subject, person, copy.body).trim(),
+		subject: personalizeSubject(copy.subject, person, copy.body).trim(),
 		body: personalizeText(copy.body, person).replace(/\r\n?/g, '\n').trim(),
 	}
 	batchReviewed.value = false
-}
-function insertField(which: 'contact' | 'company') {
-	if (locked.value) return
-	body.value += (body.value && !/\s$/.test(body.value) ? ' ' : '') + '{{' + which + '}}'
 }
 const copies = computed<PersonalCopy[]>(() =>
 	personal.value
@@ -527,7 +533,7 @@ const copies = computed<PersonalCopy[]>(() =>
 				return (
 					overrides.value[recipient] ?? {
 						recipient,
-						subject: personalizeText(subject.value, person, body.value).trim(),
+						subject: personalizeSubject(subject.value, person, body.value).trim(),
 						body: personalizeText(body.value, person).replace(/\r\n?/g, '\n').trim(),
 					}
 				)
@@ -535,6 +541,42 @@ const copies = computed<PersonalCopy[]>(() =>
 		: []
 )
 const current = computed(() => copies.value[cursor.value])
+const reviewStart = ref<HTMLElement>()
+const composeStart = ref<HTMLElement>()
+function goToEditor() {
+	if (locked.value || props.otherCampaign) return
+	composeStart.value?.scrollIntoView({ block: 'start' })
+	composeStart.value?.focus({ preventScroll: true })
+}
+defineExpose({ goToEditor })
+const coverage = computed(() => {
+	if (!selected.value.length || !hasFields(subject.value + body.value)) return ''
+	const addresses = selected.value.filter(email => !overrides.value[email])
+	if (!addresses.length) return ''
+	let missingNames = 0,
+		missingCompanies = 0
+	for (const address of addresses) {
+		const info = props.contacts?.[address.toLowerCase()]
+		if (!cleanField(info?.contact)) missingNames++
+		if (!cleanField(info?.company)) missingCompanies++
+	}
+	const text = subject.value + body.value
+	const parts = []
+	if (/\{\{\s*contact\s*\}\}/i.test(text) && missingNames) parts.push(missingNames + ' 人缺联系人')
+	if (/\{\{\s*company\s*\}\}/i.test(text) && missingCompanies)
+		parts.push(missingCompanies + ' 人缺公司')
+	return parts.length
+		? parts.join('，') + '。已用备用称呼，请逐封查看。'
+		: '已按名单自动填写。下方可以单独改一封。'
+})
+const currentDetail = computed(() => {
+	const address = current.value?.recipient
+	if (!address || overrides.value[address] || !hasFields(subject.value + body.value)) return ''
+	const info = props.contacts?.[address.toLowerCase()]
+	return [cleanField(info?.contact) || '无联系人', cleanField(info?.company) || '无公司'].join(
+		' · '
+	)
+})
 function revise(field: 'subject' | 'body', value: string) {
 	const row = current.value
 	if (!row || locked.value) return
@@ -551,6 +593,8 @@ const finalCopies = computed(() =>
 	}))
 )
 const copyError = computed(() => {
+	if (incompleteFields(personalizeText(subject.value + '\n' + body.value)))
+		return '共用文案里还有没填好的字段，请删掉后重新插入。'
 	if (!personal.value) return ''
 	const bytes = new TextEncoder()
 	const invalid = finalCopies.value.findIndex(
@@ -560,7 +604,7 @@ const copyError = computed(() => {
 			Array.from(item.subject).length > 160 ||
 			/[\r\n]/.test(item.subject) ||
 			bytes.encode(item.body).length > 32000 ||
-			hasFields(item.subject + item.body)
+			incompleteFields(item.subject + item.body)
 	)
 	if (invalid !== -1) return '请检查第 ' + (invalid + 1) + ' 封的主题、正文长度和未填写的变量。'
 	const escaped = JSON.stringify(finalCopies.value).replace(/[<>&\u2028\u2029]/g, '______')
@@ -658,6 +702,14 @@ const ready = computed(
 		selected.value.every(email => eligible.value.includes(email) && !blocked.value.has(email))
 )
 const canPreview = computed(() => !locked.value && ready.value)
+const reviewTip = computed(() => {
+	if (locked.value || !selected.value.length || copyError.value) return ''
+	if (draftProblem.value) return '请先处理上方草稿提示。'
+	if (countText.value) return '点「按顺序选取」确认人数，或清空输入框。'
+	if (!subject.value.trim()) return '请填写邮件标题。'
+	if (!body.value.trim()) return '请填写邮件正文。'
+	return batchReviewed.value ? '' : '核对后勾选上方确认框。预览不会发信。'
+})
 let revision = 0
 let controller: AbortController | undefined
 
@@ -997,6 +1049,7 @@ async function preview() {
 		const value = await request('amanda_preview', snapshot)
 		if (version !== revision || props.disabled || !ready.value || snapshot !== input.value) return
 		prepared.value = readPreview(value, snapshot, eligible.value, status.value!, Date.now() / 1000)
+		void nextTick(() => reviewStart.value?.focus({ preventScroll: false }))
 	} catch (error) {
 		if (version === revision)
 			message.value = describe(error, '预览失败，请刷新回执并核对名单、发件信息和邮件内容。')
@@ -1104,6 +1157,27 @@ async function send() {
 </script>
 
 <style scoped>
+.merge-summary,
+.merge-error {
+	margin: 10px 0;
+	line-height: 1.6;
+}
+.merge-error,
+.contact-detail {
+	color: var(--color-text-2);
+}
+.sender-details {
+	margin-top: 6px;
+}
+.sender-details summary {
+	padding: 6px 0;
+	cursor: pointer;
+	color: var(--color-primary-hover-1);
+}
+.compose-start,
+.review-start {
+	scroll-margin-top: 110px;
+}
 .personal-copy,
 .draft-sample {
 	display: grid;
@@ -1165,6 +1239,19 @@ dd {
 	}
 	dt {
 		font-size: 13px;
+	}
+	.personal-copy {
+		padding: 10px;
+	}
+	.choose-copy,
+	.personal-copy :deep(input),
+	.personal-copy :deep(textarea) {
+		font-size: 16px;
+		min-width: 0;
+	}
+	.addresses :deep(.n-checkbox) {
+		min-height: 30px;
+		max-width: 100%;
 	}
 	dd {
 		margin-bottom: 6px;

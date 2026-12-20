@@ -51,7 +51,7 @@ const status = {
 	auto_sync: true,
 	ai_enabled: true,
 }
-async function fixture({ list, preview, dispatch, group = groupResult, read } = {}) {
+async function fixture({ list, preview, dispatch, group = groupResult, read, confirm } = {}) {
 	const user = vue.reactive({ isLogin: true, login: { token: 'fixture' } })
 	const calls = []
 	const groupCalls = []
@@ -106,7 +106,7 @@ async function fixture({ list, preview, dispatch, group = groupResult, read } = 
 				},
 			},
 		},
-		{ window: { setTimeout, clearTimeout }, TextEncoder, AbortController }
+		{ window: { setTimeout, clearTimeout, confirm }, TextEncoder, AbortController }
 	)
 	await page.load(false)
 	return { calls, groupCalls, page, user, unmount, leave, inbox, inboxCalls }
@@ -707,4 +707,74 @@ test('an unplanned, paused or not-yet-due outbound thread never offers a direct 
 		await page.preview()
 		assert.deepEqual(calls, [['amanda_threads', { sync: false }]])
 	}
+})
+
+test('only trailing quotes collapse, preserving the original, inline answers and plain text', () => {
+	for (const attribution of ['On Sunday Amanda wrote:', 'Amanda 于星期日写道：']) {
+		const quote = attribution + '\n> Question?\n> <a href="https://example.invalid">quoted</a>'
+		const result = model.splitQuotedReply('Yes please.\n\n' + quote)
+		assert.equal(result.message, 'Yes please.')
+		assert.equal(result.quote, quote)
+	}
+	for (const text of ['> Quote\n> only', 'A\n> quote', 'A\n> q\n> q2\nAnswer.', 'Hello']) {
+		assert.equal(model.splitQuotedReply(text).message, text)
+		assert.equal(model.splitQuotedReply(text).quote, '')
+	}
+})
+
+test('preset append and AI replacement can be undone without overwriting newer typing or another customer', async () => {
+	const { page, calls } = await fixture()
+	page.preferences.value = { ...manual, presets: [greeting] }
+	page.draft.value = 'My notes.'
+	page.selectPreset({ target: { value: '0' } })
+	page.replaceDraft(true)
+	assert.equal(page.draft.value, 'My notes.\n\nHello')
+	assert.equal(page.canUndo.value, true)
+	page.undoText()
+	assert.equal(page.draft.value, 'My notes.')
+	page.applyText('Test draft')
+	page.undoText()
+	assert.equal(page.draft.value, 'My notes.')
+	page.applyText('Test draft')
+	page.draft.value = 'Hand edited'
+	page.undoText()
+	assert.equal(page.draft.value, 'Hand edited')
+	page.applyText('Replacement')
+	page.choose(other.id)
+	page.undoText()
+	assert.equal(page.draft.value, '')
+	assert.equal(page.canUndo.value, false)
+	page.choose(thread.id)
+	assert.equal(page.draft.value, 'Replacement')
+	assert.deepEqual(calls, [['amanda_threads', { sync: false }]])
+})
+
+test('switching customers keeps a private draft; navigation warns before losing it and preview is invalidated on edit', async () => {
+	let allowed = false
+	const { page, leave, calls, user } = await fixture({ confirm: () => allowed })
+	assert.equal(leave(), true)
+	page.draft.value = 'My original reply'
+	let stopped = false
+	page.protectDraft({
+		preventDefault() {
+			stopped = true
+		},
+	})
+	assert.equal(stopped, true)
+	page.choose(other.id)
+	assert.equal(page.draft.value, '')
+	assert.equal(leave(), false)
+	page.choose(thread.id)
+	await page.preview()
+	assert.equal(page.prepared.value.body, 'My original reply')
+	page.edit()
+	assert.equal(page.prepared.value, undefined)
+	page.draft.value = 'Manual edit'
+	await page.send()
+	assert.equal(calls.length, 2)
+	allowed = true
+	assert.equal(leave(), true)
+	user.isLogin = false
+	assert.equal(page.drafts.value.size, 0)
+	assert.equal(page.undo.value, undefined)
 })

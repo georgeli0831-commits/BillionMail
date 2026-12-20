@@ -67,6 +67,8 @@ const md = markdownit({
 	},
 })
 
+// Model replies can include remote tracking pixels. Keep the chat text-only.
+md.disable('image')
 codeHtml.value = md.render(removeSignCode(props.content))
 watch(
 	() => props.content,

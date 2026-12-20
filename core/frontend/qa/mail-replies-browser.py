@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ORIGIN = 'http://127.0.0.1:4360'
 BASE = '/api/okwhip/v1/sourcing/batches/mail_amanda_'
@@ -12,11 +12,16 @@ SENDER = 'amanda@okwhiptrade.com'
 
 
 def exercise(browser, root, width, screenshots):
-    context = browser.new_context(viewport={'width': width, 'height': 920}, service_workers='block')
+    height = {375: 812, 768: 1024, 1280: 920}[width]
+    context = browser.new_context(viewport={'width': width, 'height': height},
+                                  service_workers='block', has_touch=width <= 960)
+    context.route_web_socket('**/*', lambda ws: ws.close())
     page = context.new_page()
     page.clock.install()
     page.set_default_timeout(7000)
     calls, violations = [], []
+    compact = width <= 960
+    engine = browser.browser_type.name
     now = int(time.time())
     recipient = 'buyer@example.invalid'
     subject = 'Re: Foodservice catalog'
@@ -26,7 +31,8 @@ def exercise(browser, root, width, screenshots):
                       dict(id='1', at=now-600, direction='out', state='accepted',
                            body='Hello, here is the information you requested.'),
                       dict(id='2', at=now-120, direction='in', state='received',
-                           body='Can I have the product catalog?\n<img src="https://fixture.invalid/tracker">')])
+                           body='Can I have the product catalog?\n\nAmanda wrote:\n'
+                                '> Product request\n> <img src="https://fixture.invalid/tracker">' )])
     other = dict(thread, recipient='warehouse@example.invalid', id='ws-' + 'b' * 32, can_reply=False,
                  block_reason='此联系地址已退订。', subject='Re: Address update',
                  messages=[dict(id='3', at=now-30, direction='in', state='received', body='Unsubscribe')])
@@ -158,6 +164,10 @@ def exercise(browser, root, width, screenshots):
                 return ok(dict(recipient=recipient, reference='ws-' + str(len(sent)) * 32, state='accepted'))
         asset = root / ('index.html' if path == '/mail-replies' else path.lstrip('/'))
         if asset.resolve().is_relative_to(root) and asset.is_file() and req.request.method == 'GET':
+            if path == '/mail-replies' and engine == 'webkit':
+                # Only the in-memory loopback fixture uses HTTP.
+                html = asset.read_text().replace('<meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests" />', '')
+                return req.fulfill(body=html, content_type='text/html; charset=utf-8')
             return req.fulfill(path=asset)
         violations.append(path)
         return req.abort()
@@ -168,11 +178,35 @@ def exercise(browser, root, width, screenshots):
         token:'synthetic-fixture',expire:Date.now()+900000}}))""")
     page.goto(ORIGIN + '/mail-replies')
     page.locator('.thread-list button').first.wait_for()
+    page.wait_for_function("() => !!getComputedStyle(document.documentElement).getPropertyValue('--color-primary-1')")
     assert calls and all(item == ('threads', {'sync': False}) for item in calls)
     menu = page.locator('.nav-section a').evaluate_all('(nodes)=>nodes.map(n=>n.getAttribute("href"))')
     assert menu.index('/mail-replies') == menu.index('/market') + 1, menu
     assert page.locator('.history img, .history a, .history script').count() == 0
-    assert '<img' in page.locator('.history').inner_text()
+    assert '<img' in page.locator('.history').text_content()
+    quote = page.locator('.history details')
+    assert not quote.evaluate('node => node.open')
+    expect(page.locator('.thread-list .open-thread').first).to_be_in_viewport()
+    if screenshots:
+        page.screenshot(path=screenshots / ('reply-start-%d.png' % width), animations='disabled')
+    page.get_by_text('看原信', exact=True).click()
+    expect(page.locator('.history .out').first).to_be_in_viewport()
+    page.get_by_text('最新消息', exact=True).click()
+    quote.locator('summary').click()
+    expect(quote.locator('pre')).to_contain_text('Product request')
+    assert quote.evaluate('node => node.open')
+    quote.locator('summary').click()
+    page.get_by_text('写回复', exact=True).click()
+    reply_body = page.get_by_role('textbox', name='回复正文')
+    expect(reply_body).to_be_focused()
+    assert reply_body.evaluate('el => el.clientHeight >= 115 && el.clientWidth < innerWidth')
+    if compact:
+        expect(reply_body).to_have_css('font-size', '16px')
+        page.locator('.return-list').click()
+        expect(page.locator('.thread-list .open-thread').first).to_be_in_viewport()
+    if width <= 640:
+        page.get_by_text('邮箱与同步', exact=True).click()
+    assert not reads
 
     group_filter = page.get_by_label('按客户分组筛选会话')
     group_button = page.get_by_role('button', name='客户分组', exact=True)
@@ -183,8 +217,28 @@ def exercise(browser, root, width, screenshots):
     assert badge.inner_text() == '2' and badge_color == 'rgb(198, 36, 57)', (badge.inner_text(), badge_color, badge.evaluate('el => el.outerHTML'))
     assert page.locator('.thread-list .unread').count() == 2
     assert not reads and polls
+
+    def dialog_open(box):
+        # WebKit may report a stable child rectangle before the parent
+        # card finishes its opening motion. Wait for the actual card first.
+        box.wait_for()
+        box.evaluate("""el => new Promise(done => requestAnimationFrame(() =>
+            requestAnimationFrame(() => done(true))))""")
+        page.wait_for_function("""() => {
+            const card = document.querySelector('.n-modal-container .n-modal')
+            return card && getComputedStyle(card).opacity === '1' &&
+                !card.closest('[class*="enter-active"],[class*="leave-active"]') &&
+                !document.getAnimations().some(a => a.playState === 'running' &&
+                    a.effect?.target?.closest('.n-modal-container') &&
+                    Number.isFinite(a.effect?.getTiming()?.iterations))
+        }""")
+
+    def dialog_closed():
+        page.locator('.n-modal-container .n-modal').wait_for(state='detached')
+
     settings = page.locator('.settings-editor')
     page.get_by_role('button', name='回复设置', exact=True).click()
+    dialog_open(settings)
     settings.get_by_text('AI 回复未启用', exact=True).wait_for()
     assert settings.get_by_role('radio').count() == 2 and settings.get_by_label('人工审核').is_checked()
     assert settings.get_by_label('AI 要求').count() == 0 and not saved and draft.input_value() == ''
@@ -192,6 +246,7 @@ def exercise(browser, root, width, screenshots):
         page.screenshot(path=screenshots / ('mail-manual-%d.png' % width), animations='disabled')
     settings.get_by_text('取消', exact=True).click()
     settings.wait_for(state='hidden')
+    dialog_closed()
     inbox.update(revision='ai-on', ai_enabled=True)
     before_poll = len(polls)
     with page.expect_response(lambda r: r.url == ORIGIN + BASE + 'inbox'):
@@ -207,12 +262,17 @@ def exercise(browser, root, width, screenshots):
     overflow = '''() => document.documentElement.scrollWidth <= innerWidth &&
           [...document.querySelectorAll('.reply-workspace,.reply-grid,.compose,.thread,.n-layout-scroll-container,.nav-section')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)'''
+    # Wait for the layout to settle after the settings modal closes.
+    page.wait_for_function(overflow)
     assert page.evaluate(overflow), (width, 'draft overflow')
     if screenshots:
         page.screenshot(path=screenshots / ('mail-inbox-%d.png' % width), full_page=True, animations='disabled')
     discard.click()
     assert draft.input_value() == ''
-    page.get_by_text('标为已读（1）', exact=True).click()
+    page.get_by_text('标为已读（1）', exact=True).wait_for()
+    page.get_by_text('查看未读', exact=True).click()
+    if compact:
+        expect(page.locator('.thread-head h2')).to_be_in_viewport()
     page.locator('.thread-head').get_by_text('已读', exact=True).wait_for()
     assert len(reads) == 1 and badge.inner_text() == '1' and draft.input_value() == ''
     draft.fill('Preserve this draft.')
@@ -226,7 +286,9 @@ def exercise(browser, root, width, screenshots):
     modes = ['预设原文自动回复', '自有服务器 AI 自动回复', '人工审核']
     for number, mode in enumerate(modes):
         page.get_by_role('button', name='回复设置', exact=True).click()
-        settings.get_by_label(mode, exact=True).check()
+        dialog_open(settings)
+        settings.get_by_text(mode, exact=True).click()
+        expect(settings.get_by_label(mode, exact=True)).to_be_checked()
         if number == 0:
             settings.get_by_text('添加预设', exact=True).click()
             settings.get_by_label('预设名称').fill('问候')
@@ -244,11 +306,17 @@ def exercise(browser, root, width, screenshots):
         else:
             settings.get_by_text('保存回复设置', exact=True).click()
         settings.wait_for(state='hidden')
+        dialog_closed()
         page.locator('.mode-line strong', has_text=mode).wait_for()
     assert saved == ['preset', 'ai', 'manual'] and not sent
     insert = page.get_by_label('插入预设语句')
     insert.select_option('0')
     page.get_by_text('保留现有内容', exact=True).click()
+    assert draft.input_value() == 'Preserve this draft.'
+    insert.select_option('0')
+    page.get_by_text('追加到末尾', exact=True).click()
+    assert draft.input_value() == 'Preserve this draft.\n\nThanks for your message.'
+    page.get_by_text('撤销插入', exact=True).click()
     assert draft.input_value() == 'Preserve this draft.'
     insert.select_option('0')
     page.get_by_text('确认替换', exact=True).click()
@@ -277,11 +345,13 @@ def exercise(browser, root, width, screenshots):
     def close_groups():
         modal.get_by_text('关闭', exact=True).click()
         modal.wait_for(state='hidden')
+        dialog_closed()
 
     def change_group(trigger, index):
         operation, addresses = expected_changes[index]
         label = '加入' if operation == 'add' else '移出'
         trigger.click()
+        dialog_open(modal)
         if index == 0:
             modal.get_by_label('新分组名称').fill('展会客户')
             modal.get_by_text('添加分组', exact=True).click()
@@ -309,6 +379,7 @@ def exercise(browser, root, width, screenshots):
     change_group(row_buttons.nth(1), 0)
     selected(0)
     group_button.click()
+    dialog_open(modal)
     modal.locator('.groups button').first.click()
     modal.get_by_text('移出所选成员', exact=True).wait_for()
     assert not modal.get_by_text('加入此组', exact=False).count()
@@ -319,6 +390,7 @@ def exercise(browser, root, width, screenshots):
     selected(1)
     assert checks.first.is_checked() and not checks.nth(1).is_checked()
     group_button.click()
+    dialog_open(modal)
     modal.locator('.groups button').first.click()
     modal.get_by_text('加入此组（1）', exact=True).click()
     modal.locator('.confirm-group').get_by_text(recipient, exact=True).wait_for()
@@ -383,6 +455,17 @@ def exercise(browser, root, width, screenshots):
         page.screenshot(path=screenshots / ('manual-ai-reply-%d.png' % width), full_page=True)
     writer.get_by_text('确认替换现有正文', exact=True).click()
     assert draft.input_value() == 'Hi there,\n\nWhat works for your team?' and not sent
+    page.get_by_text('撤销插入', exact=True).click()
+    assert draft.input_value() == 'Preserve this draft.'
+    draft.fill('Preview only, awaiting manual edits.')
+    page.get_by_text('预览回复', exact=True).click()
+    expect(page.get_by_text('确认本次回复', exact=True)).to_be_in_viewport()
+    page.get_by_text('返回修改', exact=True).click()
+    assert draft.input_value() == 'Preview only, awaiting manual edits.' and not sent
+    assert not page.get_by_text('确认发送 1 封回复', exact=True).count()
+    assert not page.evaluate('JSON.stringify(localStorage).includes("Preview only")')
+    if screenshots:
+        page.screenshot(path=screenshots / ('reply-edit-%d.png' % width), animations='disabled')
     for i, text in enumerate(['Here is our catalog.', 'Please let me know which sizes you need.']):
         checks.first.check()
         assert not batch.is_disabled()
@@ -401,7 +484,7 @@ def exercise(browser, root, width, screenshots):
             if screenshots:
                 page.screenshot(path=screenshots / ('mail-replies-%d.png' % width), full_page=True)
         confirm.click()
-        page.get_by_text('阿里邮箱已受理 · ws-', exact=False).wait_for()
+        page.get_by_text('阿里邮箱已受理 · ' + recipient, exact=True).wait_for()
         page.locator('.history').get_by_text(text, exact=True).wait_for()
     assert len(sent) == 2 and sum(kind == 'threads' and args['sync'] for kind, args in calls) == 1
     page.get_by_text('仅发未回', exact=True).click()
@@ -435,9 +518,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('dist', type=Path)
     parser.add_argument('--screenshots', type=Path)
+    parser.add_argument('--engine', choices=('chromium', 'webkit'), default='chromium')
     args = parser.parse_args()
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        chromium = pw.chromium.launch()
-        for viewport in (375, 768, 1280):
-            exercise(chromium, args.dist.resolve(), viewport, args.screenshots)
-        chromium.close()
+        with getattr(pw, args.engine).launch() as browser:
+            for viewport in (375, 768, 1280):
+                exercise(browser, args.dist.resolve(), viewport, args.screenshots)

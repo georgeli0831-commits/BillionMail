@@ -1,4 +1,5 @@
 import test from 'node:test'
+import * as mergeCopy from '../src/views/market/task/merge-copy.ts'
 import assert from 'node:assert/strict'
 import { nextTick, reactive } from 'vue'
 import * as vue from 'vue'
@@ -111,6 +112,8 @@ async function mount({
 			'../amanda': helpers,
 			'../batch-draft': batchDraft,
 			'./ComposeDraft.vue': {},
+            './AmandaTextEditor.vue': {},
+            '../merge-copy': mergeCopy,
             './AmandaWriter.vue': {},
 		},
 		{

@@ -51,7 +51,7 @@ test('700-row CSV, XLS and XLSX, correct sheet, company and address column, 14 d
 		const names = workbookNames(bytes, filename)
 		if (type !== 'csv') assert.deepEqual(names, ['Ignore', 'Customers'])
 		const sheet = parseSheet(bytes, filename, names.length - 1, 'recipients')
-		assert.deepEqual(suggestColumns(sheet), { header: true, email: 1, company: 0 })
+		assert.deepEqual(suggestColumns(sheet), { header: true, email: 1, company: 0, contact: null })
 		const reviewed = []
 		for (let batch = 0; batch < 14; batch++) {
 			const result = report(sheet, [], reviewed)
@@ -184,7 +184,7 @@ test('cached values from Excel formulas never become recipients or leak into oth
 
 test('headerless lists include first address, ambiguous headers demand a column choice', () => {
 	const one = read('First@EXAMPLE.org')
-	assert.deepEqual(suggestColumns(one), { header: false, email: 0, company: null })
+	assert.deepEqual(suggestColumns(one), { header: false, email: 0, company: null, contact: null })
 	assert.deepEqual(selectedAddresses(report(one).rows), ['First@example.org'])
 	assert.throws(() => parseSheet(csv('First@EXAMPLE.org'), 'single.csv', 0))
 	const sheet = read('email,email,company name\na@example.org,b@example.org,Only Here')
@@ -272,4 +272,76 @@ test('sheet component uses the bounded browser worker, has no upload or storage,
 		'busy',
 		'change',
 	])
+})
+
+test('mail merge maps English and Chinese columns and respects ambiguous or manually disabled names', () => {
+	for (const label of [
+		'姓 名',
+		'联系人姓名',
+		'客户姓名',
+		'Full Name',
+		'First_Name',
+		'Contact person',
+		'Contact-Name',
+	]) {
+		const data = read(`Company name,${label},E-mail\nABC Ltd,Leslie,leslie@example.invalid`)
+		const chosen = suggestColumns(data)
+		assert.deepEqual(chosen, { header: true, company: 0, contact: 1, email: 2 })
+		assert.equal(report(data).rows[0].contact, 'Leslie')
+		assert.equal(report(data).rows[0].company, 'ABC Ltd')
+		assert.equal(
+			inspectRecipients(data, { ...chosen, contact: null }, new Set()).rows[0].contact,
+			undefined
+		)
+	}
+	const two = read('Email,Name,Contact Name,Company\na@example.invalid,Alex,Robin,ACME')
+	const pick = suggestColumns(two)
+	assert.equal(pick.contact, null)
+	assert.equal(report(two).rows[0].contact, undefined)
+	assert.equal(inspectRecipients(two, { ...pick, contact: 2 }, new Set()).rows[0].contact, 'Robin')
+	const plain = read('a@example.invalid,Sam,ABC\nb@example.invalid,Kai,DEF')
+	assert.equal(report(plain).rows[0].contact, undefined)
+	assert.equal(
+		inspectRecipients(plain, { header: false, email: 0, company: 2, contact: 1 }, new Set()).rows[0]
+			.contact,
+		'Sam'
+	)
+	assert.match(report(read('邮箱,联系人,公司,来源,备注')).message, /没有数据/)
+})
+
+test('missing personalization filters only show selectable rows and never substitute unsafe cells', () => {
+	const table = read(
+		'邮箱,联系人,公司\na@example.invalid,,A\nb@example.invalid,B,\nc@example.invalid,{{contact}},=X\nd@example.invalid,foo@example.invalid,ABC\nA@example.invalid,,\ninvalid,,'
+	)
+	const { rows } = report(table)
+	const missing = key => filterRecipients(rows, key, '', new Set()).map(r => r.line)
+	assert.deepEqual(missing('missing-contact'), [2, 4, 5])
+	assert.deepEqual(missing('missing-company'), [3, 4])
+	assert.deepEqual(selectedAddresses(rows), [
+		'a@example.invalid',
+		'b@example.invalid',
+		'c@example.invalid',
+		'd@example.invalid',
+	])
+	assert.equal(rows[2].contact, undefined)
+	assert.equal(rows[2].company, '')
+})
+
+test('only relevant Excel formulas suppress personalization values', () => {
+	const bytes = bookBytes(
+		[
+			['Email', 'Contact', 'Company', 'Note'],
+			['one@example.invalid', 'Sam', 'Store', 'total'],
+			['two@example.invalid', 'formula', 'formula', 'note'],
+		],
+		'xlsx',
+		ws => {
+			for (const cell of ['D2', 'B3', 'C3']) ws[cell] = { t: 's', f: 'PRIVATE()', v: 'cached' }
+		}
+	)
+	const { rows } = report(parseSheet(bytes, 'sample.xlsx', 1, 'recipients'))
+	assert.equal(rows[0].contact, 'Sam')
+	assert.equal(rows[0].company, 'Store')
+	assert.equal(rows[1].contact, undefined)
+	assert.equal(rows[1].company, '')
 })

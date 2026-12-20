@@ -6,7 +6,7 @@
 		:close-on-esc="false"
 		:mask-closable="false"
 		segmented
-		class="w-110"
+		style="width: min(500px, 96vw)"
 		title="">
 		<div
 			class="wrapper"
@@ -20,7 +20,7 @@
 					<span class="item-label">{{ $t('market.template.types.' + item.toLowerCase()) }}</span>
 				</div>
 			</div>
-			<div v-if="localFunctional" class="desc">
+			<div v-if="localFunctional && choosedMethod === 'AI'" class="desc">
 				<n-checkbox v-model:checked="localDraft" :disabled="creating"
 					>仅本地草稿 / 无需发信域名</n-checkbox
 				>
@@ -412,6 +412,26 @@ async function getDomainList() {
 		width: 90%;
 		font-size: 14px;
 		color: var(--color-text-3);
+	}
+}
+@media (max-width: 640px) {
+	.wrapper {
+		height: auto;
+		min-height: 160px;
+	}
+	.wrapper .creation-methods {
+		gap: 4px;
+		flex-wrap: wrap;
+		width: 100%;
+	}
+	.wrapper .creation-methods .choose-item {
+		padding: 6px;
+	}
+	.wrapper .creation-methods .choose-item.active {
+		transform: none;
+	}
+	.wrapper .url-source {
+		flex-wrap: wrap;
 	}
 }
 </style>

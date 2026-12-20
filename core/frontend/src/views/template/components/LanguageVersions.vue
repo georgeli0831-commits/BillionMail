@@ -68,7 +68,7 @@
 			<n-alert v-if="unresolved && !job" type="warning"
 				>上次请求状态尚未确认。请查询任务或继续原请求，系统沿用同一任务号，避免重复调用。</n-alert
 			>
-			<bt-preview v-if="html" :height="420" :value="html" />
+			<VisualMail v-if="html" preview :value="html" />
 			<p v-if="selected" class="language-hint">
 				可切换回「原稿」对照。关闭此窗口后，可在模板列表中编辑新草稿；原稿的模块数据不会转换或覆盖。
 			</p>
@@ -90,6 +90,7 @@ import {
 } from '@/api/modules/market/template-languages'
 import { translationValidationMessage } from '../translation-validation'
 
+const VisualMail = defineAsyncComponent(() => import('./VisualMail.vue'))
 const emit = defineEmits<{ refresh: [] }>()
 const show = ref(false)
 const busy = ref(false)

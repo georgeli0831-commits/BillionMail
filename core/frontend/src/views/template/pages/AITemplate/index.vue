@@ -1,8 +1,10 @@
 <template>
 	<div class="wrapper">
+		<TemplateLayout />
 		<div class="page-tit">
 			<span class="tit-content">{{ $t('template.ai.title') }}</span>
-			<n-tag type="warning">仅草稿，发信未开通</n-tag>
+			<n-tag>仅草稿，发信未开通</n-tag>
+			<router-link to="/template">返回模板</router-link>
 		</div>
 
 		<n-alert v-if="error" type="error" role="alert">{{ error }}</n-alert>
@@ -101,7 +103,8 @@
 							class="question-input"
 							:autosize="{ minRows: 4 }"
 							:placeholder="$t('template.ai.welcomeMessage', { domain: displayBrand })"
-							@keydown.enter="e => sendChat(store, e)">
+							:disabled="saving"
+							@keydown.enter="generate">
 						</n-input>
 						<div class="question-tools">
 							<div class="flex justify-start gap-10px">
@@ -121,9 +124,10 @@
 								</div>
 								<div class="flex justify-start items-center">
 									<n-checkbox v-model:checked="useSpinTax" style="flex-shrink: 0">
-										Spintax
+										多种措辞
 									</n-checkbox>
 									<n-input-number
+										v-if="useSpinTax"
 										v-model:value="spinTaxLength"
 										placeholder=""
 										class="w-50px"
@@ -133,80 +137,40 @@
 									</n-input-number>
 								</div>
 							</div>
-							<span class="text-secondary">生成会消耗模型 token 额度；仅保存邮件草稿。</span>
-							<div class="send-btn">
-								<!-- <i
-                                class="i-icon-park-twotone:new-picture text-8 text-[var(--color-primary-1)] hover-text-[var(--color-primary-hover-1)]"></i> -->
-								<i
-									v-if="!isChat"
-									class="i-icon-park-twotone:arrow-circle-up text-8 text-[var(--color-primary-1)] hover-text-[var(--color-primary-hover-1)]"
-									@click="sendChat(store)"></i>
-								<i
-									v-else
-									class="i-svg-spinners:pulse-2 text-8 text-[var(--color-primary-1)] hover-text-[var(--color-primary-hover-1)]"
-									@click="stopChat(store)"></i>
-							</div>
+							<span class="text-secondary"
+								>AI 生成会消耗模型 token 额度。请勿填写客户隐私信息。保存不会发信。</span
+							>
+							<n-button
+								v-if="!isChat"
+								type="primary"
+								:disabled="saving || !questionContent.trim()"
+								@click="generate()"
+								><i class="i-icon-park-twotone:arrow-circle-up mr-4px" aria-hidden="true"></i>AI
+								写草稿</n-button
+							>
+							<n-button v-else @click="stopChat(store)"
+								><i class="i-svg-spinners:pulse-2 mr-4px" aria-hidden="true"></i>停止生成</n-button
+							>
 						</div>
 					</div>
 				</n-card>
 			</div>
-			<div class="view-area">
-				<n-card style="height: 100%">
-					<div style="height: calc(100vh - 165px)">
-						<div class="h-10 flex justify-between items-center gap-2.5 mb-5">
-							<div class="flex justify-start items-center gap-2.5">
-								<n-button-group size="small">
-									<n-button
-										:type="previewStatus == 'view' ? 'primary' : 'default'"
-										@click="previewStatus = 'view'">
-										<template #icon>
-											<i class="i-mingcute:eye-2-fill text-5"></i>
-										</template>
-										{{ $t('template.ai.buttons.view') }}
-									</n-button>
-									<n-button
-										:type="previewStatus == 'edit' ? 'primary' : 'default'"
-										@click="previewStatus = 'edit'">
-										<template #icon>
-											<i class="i-tdesign:code text-5"></i>
-										</template>
-										{{ $t('template.ai.buttons.edit') }}
-									</n-button>
-								</n-button-group>
-								<span v-if="previewStatus == 'edit'">{{
-									$t('template.ai.tips.saveShortcut')
-								}}</span>
-							</div>
-							<span class="text-4 fw-bold">{{ previewTit }}</span>
-							<n-button
-								style="width: 134px"
-								type="primary"
-								:disabled="!previewCode || isChat || saving"
-								:loading="saving"
-								@click="saveMailDraft">
-								<template #icon>
-									<i class="i-mingcute:save-2-line"></i>
-								</template>
-								保存邮件草稿
-							</n-button>
-						</div>
-						<n-scrollbar style="height: calc(100% - 40px)">
-							<iframe
-								v-if="previewStatus == 'view'"
-								sandbox=""
-								referrerpolicy="no-referrer"
-								:srcdoc="previewCode"
-								frameborder="0"
-								class="w-100%"
-								style="height: calc(100vh - 224px)"></iframe>
-							<BtEditor
-								v-else
-								v-model:value="previewCode"
-								style="height: calc(100vh - 217px)"
-								@save="saveCodeChange(store)">
-							</BtEditor>
-						</n-scrollbar>
+			<div ref="editorArea" class="view-area">
+				<n-card>
+					<div class="editor-actions">
+						<strong>{{ previewTit || '邮件正文' }}</strong>
+						<n-button
+							type="primary"
+							:disabled="!previewCode.trim() || isChat || saving || opening"
+							:loading="saving"
+							@click="saveMailDraft"
+							>保存邮件草稿</n-button
+						>
 					</div>
+					<p v-if="opening">正在打开草稿…</p>
+					<p v-else-if="isChat">AI 正在起草，生成完成后可直接修改。</p>
+					<VisualMail v-else :value="previewCode" :disabled="saving" @update:value="manualEdit" />
+					<p v-if="manual" role="status">有手动修改，请记得保存。</p>
 				</n-card>
 			</div>
 		</div>
@@ -229,7 +193,9 @@ import {
 import MarkdownRender from './components/MarkdownRender.vue'
 import { useTemplateStore } from './store'
 import { TemplateStore } from './dto'
-import BtEditor from '@/components/base/bt-editor/index.vue'
+
+const TemplateLayout = defineAsyncComponent(() => import('../../components/TemplateLayout.vue'))
+const VisualMail = defineAsyncComponent(() => import('../../components/VisualMail.vue'))
 const store = useTemplateStore()
 provide<TemplateStore>('modelStore', store)
 const {
@@ -254,7 +220,31 @@ const {
 } = store
 const route = useRoute()
 
-const previewStatus = ref('view')
+const opening = ref(true)
+const manual = ref(false)
+const editorArea = ref<HTMLElement>()
+function manualEdit(value: string) {
+	manual.value = true
+	previewCode.value = value
+	previewTit.value = getContentFromTitleTags(value)
+}
+async function generate(event?: KeyboardEvent) {
+	if (
+		saving.value ||
+		isChat.value ||
+		opening.value ||
+		!questionContent.value.trim() ||
+		event?.isComposing ||
+		event?.shiftKey
+	)
+		return
+	event?.preventDefault()
+	if (manual.value && !window.confirm('重新生成会替换尚未保存的修改，继续吗？')) return
+	const previous = previewCode.value
+	await sendChat(store, event)
+	if (previous !== previewCode.value) manual.value = false
+	if (previewCode.value && !error.value) editorArea.value?.scrollIntoView({ block: 'nearest' })
+}
 const saving = ref(false)
 const modelKey = (item: { supplierName: string; modelId: string }) =>
 	JSON.stringify([item.supplierName, item.modelId])
@@ -291,7 +281,11 @@ function changeModel(value: string) {
 /**
  * @description Get html template code content
  */
-getHtmlTemplateContent(store).catch(() => {})
+getHtmlTemplateContent(store)
+	.catch(() => {})
+	.finally(() => {
+		opening.value = false
+	})
 
 /**
  * @description Initial chatInfo and modelList
@@ -302,7 +296,7 @@ initialTemplateInfo(store)
  * @description Render page code
  */
 function handleCodeRender(data: { code: string; key: string }) {
-	if (data.key == currentChatRecordKey.value) {
+	if (isChat.value && data.key == currentChatRecordKey.value) {
 		previewCode.value = removeSignCode(removeHtmlCodeBlockMarkers(data.code))
 		previewTit.value = getContentFromTitleTags(previewCode.value)
 	}
@@ -313,7 +307,7 @@ function handleCodeRender(data: { code: string; key: string }) {
  */
 function handleRegenerate(key: string) {
 	questionContent.value = key.split('_+_')[0]
-	sendChat(store)
+	void generate()
 }
 
 /**
@@ -329,7 +323,7 @@ function scrollWrapperHeightChange(timer?: any, index = 0) {
 		clearTimeout(timer)
 		timeoutTimer = null
 	}
-	if (scrollWrapperRef.value.offsetHeight) {
+	if (scrollWrapperRef.value?.offsetHeight) {
 		chatScrollRef.value.scrollTo({ left: 0, top: scrollWrapperRef.value.offsetHeight })
 		startIndex++
 		return
@@ -354,7 +348,10 @@ async function saveMailDraft() {
 	if (saving.value || isChat.value) return
 	saving.value = true
 	try {
-		if (await saveCodeChange(store)) Message.success('邮件草稿已保存；发信未开通。')
+		if (await saveCodeChange(store)) {
+			manual.value = false
+			Message.success('草稿已保存，未发送邮件。')
+		}
 	} finally {
 		saving.value = false
 	}
@@ -404,7 +401,7 @@ onMounted(() => {
 			flex-direction: column;
 			width: 36%;
 			max-width: 520px;
-			min-width: 420px;
+			min-width: 390px;
 			gap: 16px;
 
 			.answer {
@@ -500,20 +497,19 @@ onMounted(() => {
 					--n-padding-right: 12px;
 					--n-padding-vertical: 12px;
 					--n-font-size: 14px;
-					min-height: 160px;
+					min-height: 100px;
 					max-height: 240px;
-					padding-bottom: 46px;
+					padding-bottom: 8px;
 				}
 
 				.question-tools {
-					position: absolute;
-					left: 0;
-					bottom: 0;
 					display: flex;
+					flex-wrap: wrap;
+					gap: 10px;
 					align-items: center;
 					justify-content: space-between;
 					width: 100%;
-					padding: 0 12px 12px;
+					padding: 8px 0 0;
 
 					.send-btn {
 						@include base.row-flex-start;
@@ -529,7 +525,8 @@ onMounted(() => {
 
 		.view-area {
 			flex: 1;
-			overflow: hidden;
+			min-width: 0;
+			overflow: auto;
 		}
 
 		.n-card {
@@ -538,6 +535,46 @@ onMounted(() => {
 			--n-padding-right: 16px;
 			--n-padding-bottom: 16px;
 		}
+	}
+}
+.editor-actions,
+.page-tit {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	justify-content: space-between;
+	margin-bottom: 12px;
+	overflow-wrap: anywhere;
+}
+@media (max-width: 1040px) {
+	.wrapper {
+		height: auto;
+		overflow: visible;
+		padding: 12px;
+	}
+	.wrapper .ai-container {
+		width: 100%;
+		overflow: visible;
+		flex-direction: column;
+	}
+	.wrapper .ai-container .chat-area {
+		width: 100%;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.wrapper .ai-container .chat-area .answer {
+		flex: auto;
+		height: clamp(100px, 20dvh, 200px);
+	}
+	.wrapper .ai-container .chat-area .question-card .question-tools > div {
+		flex-wrap: wrap;
+	}
+	.wrapper .ai-container .view-area {
+		overflow: visible;
+	}
+	.wrapper :deep(.n-card__content) {
+		padding: 12px;
 	}
 }
 </style>

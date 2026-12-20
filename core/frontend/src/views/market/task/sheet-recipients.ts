@@ -1,6 +1,6 @@
 import type { ParsedSheet } from '../../outreach/sourcing/parser-core'
 import { LIMITS } from '../../outreach/sourcing/parser-limits.ts'
-import { maxBatchSize } from './amanda.ts'
+import { cleanField, maxBatchSize } from './amanda.ts'
 
 // Mirrors bulkmail.parseManualRecipients. The server still makes the final
 // decision about eligibility, permission, suppression and prior deliveries.
@@ -17,11 +17,18 @@ export const ROW_LABELS = {
 	empty: '空行',
 }
 type Status = keyof typeof ROW_LABELS
-export type RecipientFilter = Status | 'selected' | 'all' | 'unreviewed'
+export type RecipientFilter =
+	| Status
+	| 'selected'
+	| 'all'
+	| 'unreviewed'
+	| 'missing-contact'
+	| 'missing-company'
 export interface ColumnChoice {
 	header: boolean
 	email: number | null
 	company: number | null
+	contact?: number | null
 }
 export interface SheetRecipient {
 	line: number
@@ -65,10 +72,28 @@ export function recipientAddress(raw: string): string {
 	return address.length <= 320 ? address : ''
 }
 
+const emailLabel =
+	/^(?:e?mail(?:address)?|电子邮件(?:地址)?|邮件地址|电子邮箱|(?:联系|客户|公司|收件人)?邮箱(?:地址)?)$/
+const contactLabel =
+	/^(?:联系人(?:姓名|名字)?|收件人(?:姓名)?|客户姓名|姓名|称呼|名字|contact(?:name|person|firstname)?|name|fullname|firstname|givenname|recipientname|customername)$/
+const companyLabel =
+	/^(?:公司(?:名称|名)?|企业(?:名称|名)?|company(?:name)?|organisation|organization|businessname)$/
+const labelKey = (name: string) => name.toLowerCase().replace(/[\s_-]/g, '')
+
+// Do not guess which person's name to use when an export has several name columns.
+function contactColumn(sheet: ParsedSheet, email: number | null, company: number | null) {
+	const found = sheet.columns.flatMap((label, index) =>
+		index !== email && index !== company && contactLabel.test(labelKey(label)) ? [index] : []
+	)
+	return found.length === 1 ? found[0] : null
+}
+
 export function suggestColumns(sheet: ParsedSheet): ColumnChoice {
 	const first = sheet.firstRow ?? sheet.columns
-	const header = !first.some(text => recipientAddress(text)) && sheet.rows.length > 0
-	const labels = sheet.columns.map(name => name.toLowerCase().replace(/[\s_-]/g, ''))
+	const labels = sheet.columns.map(labelKey)
+	const header =
+		!first.some(text => recipientAddress(text)) &&
+		(sheet.rows.length > 0 || labels.some(name => emailLabel.test(name)))
 	const unique = (predicate: (label: string, index: number) => boolean) => {
 		const indices = labels.flatMap((label, index) => (predicate(label, index) ? [index] : []))
 		return indices.length === 1 ? indices[0] : null
@@ -77,21 +102,11 @@ export function suggestColumns(sheet: ParsedSheet): ColumnChoice {
 	const email =
 		labels.length === 1
 			? 0
-			: ((header
-					? unique(name =>
-							/^(?:e?mail(?:address)?|电子邮件(?:地址)?|邮件地址|电子邮箱|(?:联系|客户|公司|收件人)?邮箱(?:地址)?)$/.test(
-								name
-							)
-						)
-					: null) ?? unique((_, index) => sample.some(row => recipientAddress(row[index] || ''))))
-	const company = header
-		? unique(name =>
-				/^(?:公司(?:名称|名)?|企业(?:名称|名)?|company(?:name)?|organization|businessname)$/.test(
-					name
-				)
-			)
-		: null
-	return { header, email, company: company === email ? null : company }
+			: ((header ? unique(name => emailLabel.test(name)) : null) ??
+				unique((_, index) => sample.some(row => recipientAddress(row[index] || ''))))
+	const company = header ? unique(name => companyLabel.test(name)) : null
+	const contact = header ? contactColumn(sheet, email, company) : null
+	return { header, email, company: company === email ? null : company, contact }
 }
 
 export function processedKeys(addresses: readonly string[] = []): Set<string> {
@@ -128,21 +143,21 @@ export function inspectRecipients(
 		formulaRows.add(row)
 		if (column === email) formulas.add(row)
 	}
-	const contact = header
-		? sheet.columns.findIndex(
-				(s, i) =>
-					i !== email &&
-					i !== company &&
-					/^(联系人|客户姓名|姓名|contact|contact name|name)$/i.test(s.trim())
-			)
-		: -1
+	const contact = choice.contact
+	const field = (fields: string[], index: number | null | undefined) => {
+		if (index == null || index === email) return ''
+		const text = fields[index]?.trim() || ''
+		return formula.test(text) ? '' : cleanField(text)
+	}
 	const seen = new Set<string>()
 	for (const [index, fields] of source.entries()) {
 		const physical = header ? index + 1 : index
 		const raw = fields[email] || ''
 		const text = raw.trim()
-		const name = company !== null && company !== email ? fields[company]?.trim() || '' : ''
-		const person = contact >= 0 && !formulaRows.has(physical) ? fields[contact]?.trim() || '' : ''
+		// The local parser returns an empty cell for every Excel formula. A
+		// formula in another column (e.g. a total) must not suppress the greeting.
+		const name = field(fields, company)
+		const person = contact === company ? '' : field(fields, contact)
 		const isFormula = formulas.has(physical) || formula.test(text)
 		const address = isFormula ? '' : recipientAddress(raw)
 		const key = address.toLowerCase()
@@ -164,8 +179,8 @@ export function inspectRecipients(
 			line: physical + 1,
 			address: address || (isFormula ? '' : text.slice(0, 320)),
 			key,
-			...(person && !formula.test(person) ? { contact: person.slice(0, 100) } : {}),
-			company: formula.test(name) ? '' : name.slice(0, 180),
+			...(person ? { contact: person } : {}),
+			company: name,
 			status,
 			reason,
 		})
@@ -189,7 +204,10 @@ export function filterRecipients(
 ) {
 	const query = search.trim().toLowerCase()
 	return rows.filter(row => {
-		if (status === 'selected') {
+		if (status === 'missing-contact' || status === 'missing-company') {
+			if (!canSelect(row) || (status === 'missing-contact' ? row.contact : row.company))
+				return false
+		} else if (status === 'selected') {
 			if (!canSelect(row) || !selected.has(row.key)) return false
 		} else if (status === 'available') {
 			if (!canSelect(row)) return false
