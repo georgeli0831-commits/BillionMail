@@ -9,7 +9,13 @@
 		</n-alert>
 		<n-tabs v-model:value="mode" type="line" :on-before-leave="canLeave">
 			<n-tab-pane name="amanda" tab="Amanda · 批量直发" display-directive="show:lazy">
-				<bulk-composer amanda :inactive="mode !== 'amanda'" @busy="amandaBusy = $event" />
+				<AmandaEntry v-slot="{ initialStatus }" :can-restore="!initialized">
+					<bulk-composer
+						amanda
+						:initial-status="initialStatus"
+						:inactive="mode !== 'amanda'"
+						@busy="amandaBusy = $event" />
+				</AmandaEntry>
 			</n-tab-pane>
 			<n-tab-pane name="single" tab="单发测试" display-directive="show:lazy">
 				<ComposeDraft
@@ -210,6 +216,7 @@ import { recipientAddress } from '../sheet-recipients'
 import type { Template } from '../../template/interface'
 import { selectSender, senderChoices, templateSubject } from '../compose-defaults'
 import BulkComposer from './BulkComposer.vue'
+import AmandaEntry from './AmandaEntry.vue'
 import BatchTestCompose from './BatchTestCompose.vue'
 import ABMailExperiment from './ABMailExperiment.vue'
 
@@ -489,10 +496,10 @@ async function send() {
 }
 
 // Open Amanda without a Resend settings, template or delivery dependency.
-let initialized = false
+const initialized = ref(false)
 function initializeOtherChannels() {
-	if (initialized || mode.value === 'amanda') return
-	initialized = true
+	if (initialized.value || mode.value === 'amanda') return
+	initialized.value = true
 	void load()
 }
 onMounted(initializeOtherChannels)

@@ -432,6 +432,7 @@ import {
 } from '../amanda'
 
 const props = defineProps<{
+	initialStatus?: AmandaStatus
 	reviewId?: number
 	reviewIds?: number[]
 	expectedRecipients: string[]
@@ -726,7 +727,7 @@ function onExit(e: BeforeUnloadEvent) {
 onMounted(() => {
 	document.addEventListener('visibilitychange', onHidden)
 	window.addEventListener('beforeunload', onExit)
-	void loadStatus(true)
+	void loadStatus(true, props.initialStatus)
 })
 onUnmounted(() => {
 	revision++
@@ -852,7 +853,12 @@ async function request(
 	}
 }
 function describe(error: unknown, fallback: string) {
-	if (error instanceof NoAccess) return '需要管理员登录后才能访问 Amanda。'
+	if (error instanceof NoAccess)
+		return error.status === 401
+			? '登录已过期。请先保留未保存的内容，再重新登录。'
+			: error.status === 403
+				? '当前账号暂时无法使用邮箱，请核对登录账号。'
+				: '邮件暂时无法打开，请稍后再试。'
 	if (error instanceof ReviewRefused && error.message) return error.message
 	return fallback
 }
@@ -908,7 +914,7 @@ async function refresh() {
 	if (draftProblem.value && !needsRefresh.value) return
 	await loadStatus()
 }
-async function loadStatus(initial = false) {
+async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 	const version = ++revision
 	stage.value = 'loading'
 	message.value = ''
@@ -916,7 +922,10 @@ async function loadStatus(initial = false) {
 	selected.value = []
 	try {
 		if (lookup.value.review_id && !capacity.value) throw new Error('Invalid review ids')
-		const value = await request('amanda_status', lookup.value)
+		const value =
+			firstStatus && !lookup.value.review_id
+				? firstStatus
+				: await request('amanda_status', lookup.value)
 		if (version !== revision) return
 		const ids = lookup.value.review_ids ?? [lookup.value.review_id]
 		const restore =

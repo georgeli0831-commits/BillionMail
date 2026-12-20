@@ -462,6 +462,7 @@ async function composeFixture(mode, online = false) {
 			'@/views/mail-groups/QuickGroups.vue': {},
 			'@/views/mail-groups/GroupManager.vue': {},
 			'./BulkComposer.vue': {},
+			'./AmandaEntry.vue': {},
 			'./ComposeDraft.vue': {},
 			'./BatchTestCompose.vue': {},
 			'./ABMailExperiment.vue': {},

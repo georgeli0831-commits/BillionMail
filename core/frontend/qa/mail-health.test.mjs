@@ -97,6 +97,7 @@ test('mail health uses authenticated same-origin POST without logging or followi
 		assert.equal(options.headers.Authorization, 'Bearer synthetic')
 		assert.equal(options.credentials, 'same-origin')
 		assert.equal(options.mode, 'same-origin')
+		assert.equal(options.referrerPolicy, 'strict-origin')
 		assert.equal(options.redirect, 'error')
 		assert.equal(options.cache, 'no-store')
 	}
@@ -685,4 +686,65 @@ test('SMTP authentication holds require fresh credentials and explicit reactivat
 	page.boxForm.value.password = 'abcd efgh ijkl mnop'
 	await page.saveBox()
 	assert.deepEqual(calls, ['mailbox'])
+})
+
+test('Amanda retries safe reads once and never replays writes or send attempts', async () => {
+	const source = await readFile(
+		new URL('../src/views/overview/mail-health.ts', import.meta.url),
+		'utf8'
+	)
+	const js = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText
+	let calls = 0
+	let status = 503
+	let code = 0
+	const api = {}
+	runInNewContext(js, {
+		exports: api,
+		TypeError,
+		setTimeout: fn => fn(),
+		fetch: async () => {
+			calls++
+			if (!status) throw new TypeError()
+			return { ok: status === 200, status, json: async () => ({ success: false, code }) }
+		},
+	})
+	async function failed(action, op, times, expectedCode) {
+		calls = 0
+		const signal = new AbortController().signal
+		await assert.rejects(api.requestHealth(action, { action: op }, 'synthetic', signal), err =>
+			expectedCode
+				? err instanceof api.NoAccess && err.status === expectedCode
+				: !(err instanceof api.NoAccess)
+		)
+		assert.equal(calls, times, action)
+	}
+	for (status of [0, 502, 503, 504]) {
+		await failed('amanda_status', undefined, 2)
+		await failed('amanda_groups', 'shortcuts', 2)
+		for (const action of ['amanda_compose_draft', 'amanda_batch_draft']) {
+			await failed(action, 'get', 2)
+			await failed(action, 'save', 1)
+		}
+		for (const action of [
+			'amanda_dispatch',
+			'amanda_reply_dispatch',
+			'outreach_dispatch',
+			'amanda_preview',
+			'amanda_groups',
+			'amanda_limit',
+			'amanda_preferences',
+			'amanda_inbox',
+			'sync',
+		]) {
+			await failed(action, 'update', 1)
+		}
+	}
+	for (code of [401, 403, 404]) {
+		status = code
+		await failed('amanda_status', undefined, 1, code)
+		status = 200
+		await failed('amanda_status', undefined, 1, code)
+	}
 })
