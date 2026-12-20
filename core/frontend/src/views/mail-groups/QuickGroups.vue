@@ -185,7 +185,11 @@ async function load(save?: { pin_ids: number[]; pin_version: number }) {
 	} catch {
 		if (current === task) {
 			if (!save) data.value = undefined
-			error.value = save ? '保存未确认，请重新读取后核对顺序。' : '暂时无法读取常用分组。'
+			error.value = save
+				? '分组顺序尚未确认，请重新查看。'
+				: props.activeId !== undefined
+					? '分组暂时没有打开，仍可查看会话。'
+					: '分组暂时没有打开，仍可导入表格或输入邮箱。'
 		}
 	} finally {
 		window.clearTimeout(timer)
@@ -376,7 +380,7 @@ button:disabled {
 }
 .quick-editor [role='alert'],
 .quick-groups [role='alert'] {
-	color: #be2439;
+	color: var(--color-text-2);
 }
 @media (max-width: 640px) {
 	.quick-list {

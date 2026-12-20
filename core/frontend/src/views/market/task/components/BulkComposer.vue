@@ -9,7 +9,7 @@
 			@edit="id => manager?.openGroup(id)"
 			@manage="manager?.open()" />
 		<p v-if="amanda" class="text-secondary mb-12px">
-			你选择收件人并审核整批邮件。系统排除已退订、禁止联系、已发送或结果不明的邮箱。最后由你确认发送。
+			先选客户，再写邮件。核对名单不会发信，最后由你确认发送。
 		</p>
 		<n-flex v-if="amanda" class="mb-12px" align="center">
 			<group-manager
@@ -19,7 +19,7 @@
 				allow-pick
 				@pick="pickGroup"
 				@changed="groupsChanged" />
-			<span class="text-secondary">把勾选的客户加入分组，或从已有分组选择收件人。</span>
+			<span class="text-secondary">可按分组选人，也可把勾选的客户加入分组。</span>
 		</n-flex>
 		<n-radio-group
 			v-model:value="source"
@@ -164,6 +164,7 @@
 	</n-card>
 	<amanda-compose
 		v-if="amanda"
+		:initial-status="initialStatus"
 		:review-id="readyReview?.id"
 		:review-ids="readyReview?.review_ids"
 		:disabled="!!inactive || previewBusy || sheetBusy || manualPending"
@@ -209,7 +210,11 @@ type CustomerSelection = {
 	companyIds: number[]
 	companies?: BatchCompany[]
 }
-const props = defineProps<{ amanda?: boolean; inactive?: boolean }>()
+const props = defineProps<{
+	amanda?: boolean
+	inactive?: boolean
+	initialStatus?: import('../amanda').AmandaStatus
+}>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const source = ref<'customer' | 'manual' | 'sheet' | 'saved' | 'group'>('sheet')
 const groupAddresses = ref<string[]>([])

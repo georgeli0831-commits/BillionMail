@@ -65,7 +65,11 @@ export interface HealthWrites {
 	resume: { line: Line; mailbox: string; reason: string; pause_version: string }
 }
 
-export class NoAccess extends Error {}
+export class NoAccess extends Error {
+	constructor(public status = 401) {
+		super()
+	}
+}
 export class ReviewRefused extends Error {
 	constructor(
 		message: string,
@@ -106,24 +110,48 @@ export async function requestHealth(
 	const path =
 		'/api/okwhip/v1/sourcing/batches/mail_' +
 		(outreach || action.startsWith('amanda_') ? action : 'health_' + action)
-	const response = await fetch(path, {
-		method: 'POST',
-		mode: 'same-origin',
-		credentials: 'same-origin',
-		redirect: 'error',
-		cache: 'no-store',
-		headers: {
-			'Content-Type': 'application/json',
-			'X-Okwhip-Login': '1',
-			Authorization: 'Bearer ' + token,
-		},
-		signal,
-		body: JSON.stringify(payload),
-	})
-	if ([401, 403, 404].includes(response.status)) throw new NoAccess()
+	// In WebKit, a same-origin POST inheriting the console's no-referrer
+	// policy supplies Origin: null. Keep the exact same-origin transport and
+	// redirect prohibition. Only the site origin may appear, never the page URL.
+	const perform = () =>
+		fetch(path, {
+			method: 'POST',
+			mode: 'same-origin',
+			referrerPolicy: 'strict-origin',
+			credentials: 'same-origin',
+			redirect: 'error',
+			cache: 'no-store',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-Okwhip-Login': '1',
+				Authorization: 'Bearer ' + token,
+			},
+			signal,
+			body: JSON.stringify(payload),
+		})
+	// Only these startup reads are idempotent. In particular never replay
+	// saving, marking, configuring, synchronizing, previewing or sending.
+	const op = (payload as { action?: string })?.action
+	const canRetry =
+		action === 'amanda_status' ||
+		(action === 'amanda_groups' && op === 'shortcuts') ||
+		((action === 'amanda_compose_draft' || action === 'amanda_batch_draft') && op === 'get')
+	let response: Response | undefined
+	try {
+		response = await perform()
+	} catch (error) {
+		if (!canRetry || signal.aborted || !(error instanceof TypeError)) throw error
+	}
+	if (canRetry && (!response || [502, 503, 504].includes(response.status))) {
+		await new Promise(resolve => setTimeout(resolve, 450))
+		signal.throwIfAborted()
+		response = await perform()
+	}
+	if (!response) throw new Error()
+	if ([401, 403, 404].includes(response.status)) throw new NoAccess(response.status)
 	if (!response.ok) throw new Error()
 	const envelope = await response.json()
-	if ([401, 403, 404].includes(envelope?.code)) throw new NoAccess()
+	if ([401, 403, 404].includes(envelope?.code)) throw new NoAccess(envelope.code)
 	if ((outreach || action.startsWith('amanda_')) && envelope?.code === 1006)
 		throw new ReviewRefused(typeof envelope.msg === 'string' ? envelope.msg : '', envelope.data)
 	if (envelope?.code !== 0 || envelope.success !== true) throw new Error()

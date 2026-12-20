@@ -4,7 +4,11 @@
 		<n-button v-if="problem && !conflict" size="tiny" :disabled="!!pending" @click="retry"
 			>重试</n-button
 		>
-		<small>只保存主题、正文和模板设置，收件人需重新选择。</small>
+		<small>{{
+			channel === 'amanda'
+				? '保存名单后，可在其他设备继续编辑。'
+				: '只保存主题、正文和模板设置，收件人需重新选择。'
+		}}</small>
 	</div>
 </template>
 <script setup lang="ts">
@@ -149,7 +153,11 @@ function run(save: boolean) {
 			if (id !== generation) return
 			conflict.value = e instanceof ReviewRefused && e.message.includes('其他页面')
 			problem.value =
-				e instanceof ReviewRefused && e.message ? e.message : '草稿未确认保存，请先保留文字并重试。'
+				e instanceof ReviewRefused && e.message
+					? e.message
+					: save
+						? '草稿尚未保存，请保留本页并重试。'
+						: '草稿暂时没有打开，可稍后重试。'
 		} finally {
 			window.clearTimeout(timeout)
 			if (id === generation) {
@@ -238,6 +246,6 @@ onBeforeUnmount(() => {
 	color: var(--color-text-2);
 }
 .compose-draft .warning {
-	color: #be2439;
+	color: var(--color-text-1);
 }
 </style>
