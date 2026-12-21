@@ -581,6 +581,11 @@ var (
  </body>
 </html>`)
 
+			// The scheduler shares the inbox shutdown context, but operates
+			// independently and only when the sourcing schema is initialized.
+			if sourcing.Enabled() {
+				go outreach.RunAmandaSchedules(inboxCtx, g.DB())
+			}
 			s.Run()
 
 			return nil

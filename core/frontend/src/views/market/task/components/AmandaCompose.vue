@@ -2,6 +2,10 @@
 	<n-card size="small" title="Amanda · 选择收件人与写邮件" class="amanda">
 		<n-flex align="center" justify="space-between" class="mb-12px">
 			<span>Amanda · 阿里邮箱直发，每人单独收到一封</span>
+			<AmandaSchedules
+				v-if="status?.can_set_limit"
+				ref="schedules"
+				:disabled="disabled || working" />
 			<n-button
 				size="small"
 				:disabled="disabled || working"
@@ -60,9 +64,12 @@
 			<dl>
 				<dt>发件人</dt>
 				<dd>{{ identity.display_name }} &lt;{{ identity.sender }}&gt;</dd>
-				<dt>今日额度</dt>
+				<dt>{{ prepared?.send_at ? '定时可选' : '今日额度' }}</dt>
 				<dd v-if="needsRefresh">发送后需刷新额度和回执</dd>
-				<dd v-else>剩余 {{ identity.remaining }} 封 / 每天 {{ identity.daily_limit }} 封</dd>
+				<dd v-else>
+					{{ prepared?.send_at ? '最多' : '剩余' }} {{ identity.remaining }} 封 / 每天
+					{{ identity.daily_limit }} 封
+				</dd>
 			</dl>
 			<details class="sender-details" :open="!!prepared">
 				<summary>查看回信地址和公司落款</summary>
@@ -139,9 +146,20 @@
 				reason
 			}}</n-alert>
 		</template>
+		<div
+			v-if="message && timing.scheduled"
+			ref="scheduleNotice"
+			class="review-start"
+			tabindex="-1"></div>
 		<n-alert
 			v-if="message"
-			:type="message === savedNotice ? 'success' : needsRefresh ? 'info' : 'warning'"
+			:type="
+				message === savedNotice || message.startsWith('定时任务 #')
+					? 'success'
+					: needsRefresh
+						? 'info'
+						: 'warning'
+			"
 			class="mt-12px"
 			role="status"
 			>{{ message }}</n-alert
@@ -178,14 +196,50 @@
 		</div>
 		<p v-if="otherCampaign" class="mt-12px">此名单已提交营销任务，不能改用 Amanda 发送。</p>
 		<p v-else-if="!activeId" class="text-secondary mt-12px">
-			点邮箱旁的「预览」查看草稿。核对并保存名单后，还可以逐封修改。
+			点邮箱旁的「预览」查看草稿。核对并保存名单后，可选「立即发送」或「定时发送」，也能逐封修改。
 		</p>
 		<template v-else-if="identity">
 			<template v-if="!prepared">
+				<fieldset v-if="status?.can_set_limit && !otherCampaign" class="timing" :disabled="locked">
+					<legend>发送时间</legend>
+					<div class="modes">
+						<label><input v-model="timing.scheduled" type="radio" :value="false" />立即发送</label>
+						<label><input v-model="timing.scheduled" type="radio" :value="true" />定时发送</label>
+					</div>
+					<template v-if="timing.scheduled">
+						<div class="schedule-options">
+							<label
+								>按哪个时区选择
+								<select v-model="timing.zone" aria-label="发送时区">
+									<option v-for="[id, label] in zones" :key="id" :value="id">{{ label }}</option>
+								</select>
+							</label>
+							<label
+								>发送日期<input v-model="timing.day" type="date" aria-label="发送日期"
+							/></label>
+							<label
+								>发送时刻<input v-model="timing.time" type="time" aria-label="发送时刻"
+							/></label>
+						</div>
+						<div role="status">
+							<p v-if="scheduleWarning">{{ scheduleWarning }}</p>
+							<div v-else-if="slotTime.at" class="time-lines">
+								<strong v-for="line in times(slotTime.at, timing.zone)" :key="line">{{
+									line
+								}}</strong>
+							</div>
+						</div>
+						<small
+							>到点后按名单逐封发送。请提前至少 1 分钟确认，可选未来 30 天。额度每天北京时间 08:00
+							更新，定时不预占额度。超过预定时间 15 分钟仍未开始，该批将停止。</small
+						>
+					</template>
+				</fieldset>
 				<p class="mt-16px">
 					<strong>本次已选 {{ selected.length }} 人</strong>
 					<span v-if="!needsRefresh">
-						· 可选 {{ available.length }} 人 · 今日剩余 {{ status?.remaining }} 封
+						· 可选 {{ available.length }} 人 · {{ futureDay ? '当日上限' : '今日剩余' }}
+						{{ allowance }} 封
 					</span>
 				</p>
 				<n-flex class="mt-12px" align="center">
@@ -366,7 +420,13 @@
 						(prepared.review_ids ?? [prepared.review_id]).join('、#')
 					}}
 				</p>
-				<p v-if="stage !== 'sending'" class="text-secondary">
+				<section v-if="prepared.send_at" class="time-lines" aria-label="核对定时时间">
+					<strong>定时发送 · {{ prepared.recipients.length }} 封</strong>
+					<div v-for="line in times(prepared.send_at, timing.zone)" :key="line">{{ line }}</div>
+					<small>请在预览后 10 分钟内、距发送至少 1 分钟时确认。到时会再次核对额度和收件人。</small>
+					<p v-if="scheduleWarning">{{ scheduleWarning }}请返回修改。</p>
+				</section>
+				<p v-else-if="stage !== 'sending'" class="text-secondary">
 					首次发送须在预览后 10 分钟内确认，截止
 					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }}。本批从预览起最多连续发送
 					4 小时。
@@ -434,7 +494,8 @@
 				</template>
 				<small v-if="prepared.personalized">每封邮件都会附上以下签名和独立退订链接。</small>
 				<pre class="signature">{{ prepared.footer }}</pre>
-				<n-flex v-if="stage === 'sending'" class="mt-16px" align="center">
+				<p v-if="stage === 'scheduling'" role="status">正在保存定时发送，请稍候…</p>
+				<n-flex v-else-if="stage === 'sending'" class="mt-16px" align="center">
 					<span role="status"
 						>正在提交第 {{ sendingPosition }} 封，共
 						{{ prepared.recipients.length }} 封。请保持本页打开。</span
@@ -450,7 +511,12 @@
 						class="mt-16px">
 						我已核对最终收件名单、发件主体、地址、正文及退订信息。
 					</n-checkbox>
-					<n-alert v-if="confirming" type="warning" class="mt-12px"
+					<n-alert v-if="confirming && prepared.send_at" type="warning" class="mt-12px">
+						确认后，Amanda
+						将在以下时间开始发送。关闭页面仍会执行，等待发送时可从「定时发送记录」取消。
+						<div v-for="line in times(prepared.send_at, timing.zone)" :key="line">{{ line }}</div>
+					</n-alert>
+					<n-alert v-else-if="confirming" type="warning" class="mt-12px"
 						>确认后将立即由
 						{{ prepared.sender }}
 						逐封发送。请保持页面开启，刷新或关闭将停止后续发送，已提交的邮件无法撤回。</n-alert
@@ -464,6 +530,13 @@
 							@click="confirm"
 							>审核通过，进入发送确认</n-button
 						>
+						<n-button
+							v-else-if="prepared.send_at"
+							type="primary"
+							:disabled="disabled || !!reason || !approved || !!scheduleWarning"
+							@click="schedule">
+							确认定时发送 {{ prepared.recipients.length }} 封
+						</n-button>
 						<n-button
 							v-else
 							type="primary"
@@ -568,6 +641,15 @@
 
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
+import AmandaSchedules from './AmandaSchedules.vue'
+import {
+	zones,
+	times,
+	initialTime,
+	resolveTime,
+	validSendAt,
+	readSchedules,
+} from '../amanda-schedule'
 import DesignPreview from '@/views/mail-design/DesignPreview.vue'
 import type { MailDesign } from '@/views/mail-design/design'
 import AmandaTextEditor from './AmandaTextEditor.vue'
@@ -619,7 +701,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ busy: [value: boolean]; selection: [value: string[]] }>()
 const user = useUserStore()
-const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'limit' | 'saving'>('idle')
+const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'scheduling' | 'limit' | 'saving'>(
+	'idle'
+)
 const status = ref<AmandaStatus | null>(null)
 const prepared = ref<AmandaPreview | null>(null)
 const sample = ref<
@@ -949,14 +1033,38 @@ const lookup = computed<AmandaLookup>(() => {
 })
 const capacity = computed(() => batchCapacity(lookup.value))
 const available = computed(() => eligible.value.filter(email => !blocked.value.has(email)))
+const schedules = ref<InstanceType<typeof AmandaSchedules>>()
+const timing = ref(initialTime())
+const scheduleNotice = ref<HTMLElement>()
+watch(message, value => {
+	if (value && timing.value.scheduled)
+		void nextTick(() => scheduleNotice.value?.scrollIntoView({ block: 'center' }))
+})
+const now = ref(Date.now() / 1000)
+const slotTime = computed<{ at?: number; error?: string }>(() =>
+	timing.value.scheduled ? resolveTime(timing.value) : {}
+)
+const scheduleWarning = computed(() => {
+	if (!timing.value.scheduled) return ''
+	if (!slotTime.value.at) return slotTime.value.error || '请重新选择发送时间。'
+	return validSendAt(slotTime.value.at, now.value) ? '' : '请选择 1 分钟后、30 天内的发送时间。'
+})
+const futureDay = computed(
+	() => !!slotTime.value.at && Math.floor(slotTime.value.at / 86400) > Math.floor(now.value / 86400)
+)
+const allowance = computed(
+	() => (futureDay.value ? status.value?.daily_limit : status.value?.remaining) ?? 0
+)
 const withinLimit = computed(() =>
-	available.value.slice(0, Math.min(capacity.value, status.value?.remaining ?? 0))
+	available.value.slice(0, Math.min(capacity.value, allowance.value))
 )
 const targetCount = computed(() => parseBatchCount(countText.value, withinLimit.value.length))
 const countHint = computed(() => {
 	if (targetCount.value !== null) return '点击「按顺序选取」将替换当前选择，或清除输入后手动勾选。'
 	if (parseBatchCount(countText.value, available.value.length) !== null)
-		return '超过今日剩余额度，请减少人数或先调整每日上限。当前选择未变动。'
+		return futureDay.value
+			? '超过当日上限，请减少人数或先调整每日上限。'
+			: '超过今日剩余额度，请减少人数或先调整每日上限。当前选择未变动。'
 	return '请输入 1 到 ' + available.value.length + ' 之间的整数。'
 })
 function selectFirst(count: number) {
@@ -968,15 +1076,20 @@ function selectFirst(count: number) {
 function selectCount() {
 	if (targetCount.value !== null) selectFirst(targetCount.value)
 }
-const reason = computed(() =>
-	identity.value && status.value
-		? hold(identity.value, selected.value.length) || hold(status.value, selected.value.length)
-		: '请先核对发件设置。'
-)
+const reason = computed(() => {
+	if (!identity.value || !status.value) return '请先核对发件设置。'
+	if (timing.value.scheduled) {
+		if (prepared.value) return hold(prepared.value, selected.value.length)
+		if (futureDay.value)
+			return selected.value.length > allowance.value ? '超过定时发送当日上限，请减少勾选数量。' : ''
+	}
+	return hold(identity.value, selected.value.length) || hold(status.value, selected.value.length)
+})
 const working = computed(() => stage.value !== 'idle' || !!prepared.value || savingDraft.value)
 const locked = computed(() => props.disabled || working.value || needsRefresh.value)
 const input = computed<AmandaInput>(() => ({
 	...lookup.value,
+	...(slotTime.value.at ? { send_at: slotTime.value.at } : {}),
 	recipients: [...selected.value],
 	...(personal.value ? { personalized: finalCopies.value } : {}),
 	subject: subject.value.trim(),
@@ -988,6 +1101,7 @@ const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).leng
 const ready = computed(
 	() =>
 		!draftProblem.value &&
+		!scheduleWarning.value &&
 		!textEditor.value?.chosen &&
 		!!user.isLogin &&
 		!!user.login.token &&
@@ -1012,6 +1126,7 @@ const reviewTip = computed(() => {
 	if (locked.value || !selected.value.length || copyError.value) return ''
 	if (draftProblem.value) return '请先处理上方草稿提示。'
 	if (textEditor.value?.chosen) return '请先套用模板或取消选择，再审核。'
+	if (scheduleWarning.value) return scheduleWarning.value
 	if (countText.value) return '点「按顺序选取」确认人数，或清空输入框。'
 	if (!subject.value.trim()) return '请填写邮件标题。'
 	if (!body.value.trim()) return '请填写邮件正文。'
@@ -1029,7 +1144,7 @@ watch(
 	}
 )
 watch(
-	[selected, subject, body, design, countText, personal, finalCopies],
+	[selected, subject, body, design, countText, personal, finalCopies, timing],
 	() => {
 		savedMessage.value = ''
 		sample.value = undefined
@@ -1121,6 +1236,7 @@ function onExit(e: BeforeUnloadEvent) {
 }
 const route = useRoute()
 onBeforeRouteLeave(async to => {
+	if (stage.value === 'scheduling') return false
 	if (to.path !== '/mail-drafts') return
 	if (stage.value === 'sending' || savingDraft.value) return false
 	if (editor?.dirty) {
@@ -1162,12 +1278,17 @@ async function enterComposer() {
 	await nextTick()
 	if (!locked.value && textEditor.value) goToEditor()
 }
+let clock: number | undefined
 onMounted(() => {
+	clock = window.setInterval(() => {
+		if (timing.value.scheduled) now.value = Date.now() / 1000
+	}, 1000)
 	document.addEventListener('visibilitychange', onHidden)
 	window.addEventListener('beforeunload', onExit)
 	void enterComposer()
 })
 onUnmounted(() => {
+	if (clock !== undefined) window.clearInterval(clock)
 	revision++
 	controller?.abort()
 	editor?.leave()
@@ -1247,6 +1368,7 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	timing.value = initialTime()
 	savedProfiles.value = {}
 	savedMessage.value = ''
 	returnToEditor = false
@@ -1279,6 +1401,7 @@ async function request(
 		| 'amanda_batch_draft'
 		| 'amanda_limit'
 		| 'amanda_preview'
+		| 'amanda_schedule'
 		| 'amanda_dispatch',
 	payload: object
 ) {
@@ -1443,6 +1566,7 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 	}
 }
 async function preview() {
+	now.value = Date.now() / 1000
 	if (!canPreview.value) return
 	const version = ++revision
 	const snapshot = input.value
@@ -1498,8 +1622,49 @@ function validApproval() {
 function confirm() {
 	if (validApproval()) confirming.value = true
 }
+async function schedule() {
+	if (!confirming.value || !prepared.value?.send_at || !timing.value.scheduled || !validApproval())
+		return
+	const version = ++revision
+	const draft = input.value
+	const fingerprint = prepared.value.fingerprint
+	stage.value = 'scheduling'
+	approved.value = false
+	confirming.value = false
+	message.value = ''
+	try {
+		const result = await request('amanda_schedule', {
+			action: 'create',
+			draft,
+			fingerprint,
+			confirmed: true,
+		})
+		if (version !== revision) return
+		const items = readSchedules(result)
+		const item = items.find(row => row.id === result.id)
+		if (!item || item.send_at !== draft.send_at || item.total !== draft.recipients.length)
+			throw new Error()
+		message.value =
+			'定时任务 #' +
+			item.id +
+			' 已保存。修改草稿不会改变已定时的邮件。要调整，请先在「定时发送记录」取消，再重新审核。'
+		stage.value = 'idle'
+		edit()
+		await nextTick()
+		if (version === revision) schedules.value?.show(items)
+	} catch (error) {
+		if (version !== revision) return
+		stage.value = 'idle'
+		edit()
+		message.value = describe(
+			error,
+			'未能确认是否已定时。请先打开「定时发送记录」核对，勿重复提交。'
+		)
+	}
+}
 async function send() {
-	if (!confirming.value || !validApproval()) return
+	if (timing.value.scheduled || prepared.value?.send_at || !confirming.value || !validApproval())
+		return
 	const version = ++revision
 	const snapshot = input.value
 	const { fingerprint, expires_at } = prepared.value!
@@ -1573,6 +1738,76 @@ async function send() {
 </script>
 
 <style scoped>
+.timing {
+	margin: 16px 0;
+	min-width: 0;
+	border: 1px solid var(--color-border-1);
+	border-radius: 8px;
+	padding: 12px;
+}
+.timing legend {
+	font-weight: 600;
+	padding-inline: 6px;
+}
+.modes {
+	display: flex;
+	gap: 6px 20px;
+	flex-wrap: wrap;
+}
+.modes label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 42px;
+	cursor: pointer;
+}
+.modes input {
+	accent-color: var(--color-primary-1);
+}
+.schedule-options {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+	gap: 10px;
+	margin: 12px 0;
+	max-width: 740px;
+}
+.schedule-options label {
+	min-width: 0;
+}
+.schedule-options input,
+.schedule-options select {
+	display: block;
+	width: 100%;
+	min-width: 0;
+	overflow: clip;
+	box-sizing: border-box;
+	margin-top: 5px;
+	background: transparent;
+	color: inherit;
+	font-size: 16px;
+	line-height: 1.4;
+	padding: 7px;
+	border: 1px solid var(--color-border-1);
+	border-radius: 6px;
+	min-height: 42px;
+}
+.time-lines {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 5px;
+	margin-block: 10px;
+	padding: 12px;
+	border-radius: 6px;
+	background: var(--color-bg-2);
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+.timing small,
+.time-lines small {
+	color: var(--color-text-2);
+	line-height: 1.6;
+}
+
 .recipient-sample {
 	max-height: min(58vh, 620px);
 	overflow: auto;

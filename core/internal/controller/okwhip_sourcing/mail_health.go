@@ -84,6 +84,23 @@ func decodeHealth[I any](body []byte, input *I) error {
 			return strictjson.ErrInvalid
 		}
 		return strictjson.DecodeNested(body, input)
+	case *outreach.AmandaScheduleRequest:
+		// Apply the preview limits to the complete confirmation envelope.
+		// Only the nested personalized copies can use the extra space.
+		if len(body) > 1<<20 || strictjson.DecodeNested(body, input) != nil {
+			return strictjson.ErrInvalid
+		}
+		if len(body) > 384<<10 {
+			var envelope struct {
+				Draft struct {
+					Personalized json.RawMessage `json:"personalized"`
+				} `json:"draft"`
+			}
+			if json.Unmarshal(body, &envelope) != nil || len(envelope.Draft.Personalized) < 3 || len(body)-len(envelope.Draft.Personalized) > 384<<10 {
+				return strictjson.ErrInvalid
+			}
+		}
+		return nil
 	case *outreach.AmandaDraft, *amandaConfirmRequest:
 		if len(body) > 1<<20 || strictjson.DecodeNested(body, input) != nil {
 			return strictjson.ErrInvalid
@@ -156,7 +173,7 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 	result, err := operation(ctx, db, actor, input)
 	if err != nil {
 		switch any(input).(type) {
-		case outreach.AmandaBatchDraftInput, outreach.AmandaFollowupInput, outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
+		case outreach.AmandaScheduleRequest, outreach.AmandaBatchDraftInput, outreach.AmandaFollowupInput, outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
 			return fail(1006, outreach.PublicError(err))
 		}
 		if receipt, ok := any(result).(outreach.Receipt); ok {

@@ -50,6 +50,10 @@ func (c *ControllerV1) MailAmandaPreview(ctx context.Context, _ *v1.MailAmandaPr
 	return healthAdmin(ctx, outreach.PreviewAmanda)
 }
 
+func (c *ControllerV1) MailAmandaSchedule(ctx context.Context, _ *v1.MailAmandaScheduleReq) (*v1.Response, error) {
+	return healthAdmin(ctx, outreach.AmandaSchedule)
+}
+
 // Keep fields explicit for strictjson. No sender, credentials, owner,
 // alternate provider, HTML, footer, or delivery status comes from the browser.
 type amandaConfirmRequest struct {

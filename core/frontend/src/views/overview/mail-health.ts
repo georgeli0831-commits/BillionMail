@@ -96,6 +96,7 @@ export async function requestHealth(
 		| 'amanda_inbox'
 		| 'amanda_preferences'
 		| 'amanda_limit'
+		| 'amanda_schedule'
 		| 'amanda_preview'
 		| 'amanda_threads'
 		| 'amanda_reply_preview'

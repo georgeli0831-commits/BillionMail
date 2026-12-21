@@ -81,6 +81,7 @@ test('mail health uses authenticated same-origin POST without logging or followi
 		'amanda_groups',
 		'amanda_limit',
 		'amanda_preview',
+		'amanda_schedule',
 		'amanda_dispatch',
 	]) {
 		await api.requestHealth(action, {}, 'synthetic', signal)
@@ -723,6 +724,8 @@ test('Amanda retries safe reads once and never replays writes or send attempts',
 	for (status of [0, 502, 503, 504]) {
 		await failed('amanda_status', undefined, 2)
 		await failed('amanda_groups', 'shortcuts', 2)
+		await failed('amanda_schedule', 'create', 1)
+		await failed('amanda_schedule', 'cancel', 1)
 		for (const action of ['amanda_compose_draft', 'amanda_batch_draft']) {
 			await failed(action, 'get', 2)
 			await failed(action, 'save', 1)

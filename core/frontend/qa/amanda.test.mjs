@@ -1,4 +1,5 @@
 import test from 'node:test'
+import * as scheduling from '../src/views/market/task/amanda-schedule.ts'
 import * as helpers from '../src/views/market/task/amanda.ts'
 import * as mailGroups from '../src/views/mail-groups/groups.ts'
 import * as mailDesign from '../src/views/mail-design/design.ts'
@@ -51,6 +52,7 @@ async function mount({
 	status = {},
 	preview,
 	dispatch,
+	schedule,
 	limit,
 	otherCampaign = false,
 	clock = Date,
@@ -87,6 +89,7 @@ async function mount({
 		calls.push({ action, input: JSON.parse(JSON.stringify(input)) })
 		if (action === 'amanda_status') return { ...settings, ...status }
 		if (action === 'amanda_limit') return limit(input)
+		if (action === 'amanda_schedule') return schedule(input)
 		if (action === 'amanda_preview') return preview ? preview(input) : prepare(input, status)
 		if (action === 'amanda_dispatch')
 			return dispatch
@@ -117,6 +120,8 @@ async function mount({
 			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
+			'../amanda-schedule': scheduling,
+			'./AmandaSchedules.vue': {},
 			'../batch-draft': batchDraft,
 			'./ComposeDraft.vue': {},
             './AmandaTextEditor.vue': {},
@@ -1189,4 +1194,152 @@ test('a list opened after editing is saved even before making another edit', asy
 	assert.equal(server.get('8').draft.copies[0].body, 'Dear Alice,\n\nHello')
 	assert.deepEqual(server.get('8').draft.recipients, recipients)
 	assert.equal(dispatches().length, 0)
+})
+
+function tomorrow() {
+	return {
+		scheduled: true,
+		zone: 'Asia/Shanghai',
+		day: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+		time: '21:30',
+	}
+}
+
+test('wall-clock minutes map to the selected zone, rejecting missing or ambiguous DST minutes', () => {
+	const at = (zone, day, time) => scheduling.resolveTime({ scheduled: true, zone, day, time })
+	assert.equal(
+		at('Asia/Shanghai', '2027-01-06', '23:30').at,
+		Date.parse('2027-01-06T15:30Z') / 1000
+	)
+	assert.equal(
+		at('America/New_York', '2027-01-06', '10:30').at,
+		Date.parse('2027-01-06T15:30Z') / 1000
+	)
+	assert.equal(
+		at('America/Los_Angeles', '2027-06-05', '10:30').at,
+		Date.parse('2027-06-05T17:30Z') / 1000
+	)
+	assert.equal(
+		at('America/Phoenix', '2027-06-05', '10:30').at,
+		Date.parse('2027-06-05T17:30Z') / 1000
+	)
+	assert.match(at('America/New_York', '2027-03-14', '02:30').error, /跳过/)
+	assert.match(at('America/New_York', '2027-11-07', '01:30').error, /两次/)
+	assert.ok(at('Asia/Shanghai', '2027-02-29', '21:00').error)
+	assert.ok(at('America/Nowhere', '2027-01-01', '21:00').error)
+	const instant = Date.parse('2027-01-06T17:30Z') / 1000
+	const lines = scheduling.times(instant, 'America/Los_Angeles')
+	assert.match(lines[0], /2027-01-06 周三 09:30/)
+	assert.match(lines[1], /2027-01-07 周四 01:30/)
+	assert.equal(scheduling.validSendAt(instant + 59, instant), false)
+	assert.equal(scheduling.validSendAt(instant + 60, instant), true)
+	assert.equal(scheduling.validSendAt(instant + 30 * 86400, instant), true)
+	assert.equal(scheduling.validSendAt(instant + 30 * 86400 + 1, instant), false)
+})
+
+test('a reviewed later UTC day with no remaining quota today only creates one signed schedule', async () => {
+	const { page, calls, draftCalls, dispatches } = await mount({
+		status: { remaining: 0, enabled: false, block_reason: '今日额度不足' },
+		preview: input => prepare(input, { remaining: 5 }),
+		schedule: ({ draft }) => ({
+			id: 1,
+			items: [
+				{
+					id: 1,
+					subject: draft.subject,
+					send_at: draft.send_at,
+					total: 3,
+					accepted: 0,
+					state: 'pending',
+					reason: '',
+				},
+			],
+		}),
+	})
+	page.timing.value = tomorrow()
+	assert.equal(page.allowance.value, 5)
+	await review(page)
+	assert.equal(page.confirming.value, true)
+	await page.send()
+	assert.equal(calls.at(-1).action, 'amanda_preview')
+	await Promise.all([page.schedule(), page.schedule()])
+	const scheduled = calls.filter(r => r.action === 'amanda_schedule')
+	assert.equal(scheduled.length, 1)
+	const row = scheduled[0].input
+	assert.equal(row.action, 'create')
+	assert.equal(row.confirmed, true)
+	assert.deepEqual(row.draft, calls.find(r => r.action === 'amanda_preview').input)
+	assert.equal(row.draft.send_at, scheduling.resolveTime(tomorrow()).at)
+	assert.ok(row.fingerprint)
+	assert.equal(dispatches().length, 0)
+	assert.ok(!draftCalls.some(call => call.action === 'mark'))
+	assert.match(page.message.value, /已保存/)
+})
+
+test('changing the reviewed time, stale previews and an altered response cannot silently dispatch', async () => {
+	const { page, calls } = await mount()
+	page.timing.value = { ...tomorrow(), day: '' }
+	page.batchReviewed.value = true
+	await page.preview()
+	assert.equal(page.prepared.value, null)
+	page.timing.value = tomorrow()
+	await review(page)
+	page.timing.value.time = '22:30'
+	assert.equal(page.prepared.value, null)
+	assert.equal(page.batchReviewed.value, false)
+	await page.schedule()
+	await page.send()
+	assert.equal(calls.at(-1).action, 'amanda_preview')
+	const other = await mount({ preview: d => prepare(d, { send_at: d.send_at + 60 }) })
+	other.page.timing.value = tomorrow()
+	other.page.batchReviewed.value = true
+	await other.page.preview()
+	assert.equal(other.page.prepared.value, null)
+	const failed = await mount({
+		schedule: () => {
+			throw new Error('connection lost')
+		},
+	})
+	failed.page.timing.value = tomorrow()
+	await review(failed.page)
+	await failed.page.schedule()
+	await failed.page.schedule()
+	assert.match(failed.page.message.value, /勿重复/)
+	assert.equal(failed.calls.filter(row => row.action === 'amanda_schedule').length, 1)
+	assert.equal(failed.dispatches().length, 0)
+})
+
+test('the send button cannot handle a scheduled review even if the time expires while reading', async () => {
+	let elapsed = 0
+	const { page, calls } = await mount({ clock: { now: () => Date.now() + elapsed } })
+	page.timing.value = tomorrow()
+	await review(page)
+	elapsed = 601000
+	await page.schedule()
+	await page.send()
+	assert.equal(page.prepared.value, null)
+	assert.equal(calls.at(-1).action, 'amanda_preview')
+	assert.match(page.message.value, /过期/)
+})
+
+test('only a valid schedule list can display a pending cancellation control', () => {
+	const row = {
+		id: 8,
+		subject: 'test',
+		state: 'pending',
+		accepted: 0,
+		total: 1,
+		send_at: 1800000000,
+		reason: '',
+	}
+	assert.deepEqual(scheduling.readSchedules({ items: [row] }), [row])
+	for (const items of [
+		[row, row],
+		[{ ...row, accepted: 2 }],
+		[{ ...row, id: 0 }],
+		[{ ...row, state: 'unknown' }],
+		null,
+	]) {
+		assert.throws(() => scheduling.readSchedules({ items }))
+	}
 })

@@ -21,6 +21,7 @@ import (
 const amandaOwnerEnv = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
 
 type amandaSnapshot struct {
+	quotaOnly    bool
 	limitVersion int64
 	now          time.Time
 	actor        int64
@@ -88,14 +89,15 @@ func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, in AmandaLookup) e
 		st.BlockReason = "Amanda 客户外发未开放，当前只能预览。"
 	case os.Getenv(amandaOwnerEnv) != strconv.FormatInt(a.actor, 10):
 		st.BlockReason = "只有指定的负责人可以确认发送。"
-	case st.Remaining == 0:
-		st.BlockReason = "今日可用额度为零，请核对限额或改日重新审核。"
 	default:
 		if err := mailhealth.CheckOutreach(ctx, tx, st.Sender); err != nil {
 			if !errors.Is(err, mailhealth.ErrHeld) {
 				return err
 			}
 			st.BlockReason = ErrPaused.Error()
+		} else if st.Remaining == 0 {
+			a.quotaOnly = true
+			st.BlockReason = "今日可用额度为零，请核对限额或改日重新审核。"
 		} else {
 			st.Enabled = true
 		}

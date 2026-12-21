@@ -44,6 +44,8 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 		verify = r.URL.Query().Get("hub.verify_token")
 		r.Response.Write("1")
 	})
+	const schedulePath = "/api/okwhip/v1/sourcing/batches/mail_amanda_schedule"
+	server.BindHandler(schedulePath, func(r *ghttp.Request) { r.Response.Write("ok") })
 	server.BindHandler("/normal", func(r *ghttp.Request) { r.Response.Write("normal") })
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
@@ -56,9 +58,14 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 		"/settings/account-security?bind_ticket=private-bind-ticket",
 		"/api/okwhip/auth/cf/login",
 		"/api/okwhip/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=private-verify-token&hub.challenge=1",
+		schedulePath + "?ignored=private-schedule-query",
 		"/normal?keep=visible",
 	} {
 		req, _ := http.NewRequest("GET", origin+path, nil)
+		if strings.HasPrefix(path, schedulePath) {
+			req, _ = http.NewRequest("POST", origin+path, strings.NewReader(`{"draft":{"body":"private-schedule-body"}}`))
+			req.Header.Set("Content-Type", "application/json")
+		}
 		if !strings.HasPrefix(path, "/normal") {
 			req.Header.Set("Referer", "https://accounts.example.invalid/?code=private-referer-code")
 			req.Header.Set("Cf-Access-Jwt-Assertion", "private-access-assertion")
@@ -85,10 +92,10 @@ func TestAuthSecretsNeverReachAccessLog(t *testing.T) {
 			break
 		}
 	}
-	if !strings.Contains(contents, "/api/okwhip/auth/google/callback") || !strings.Contains(contents, "/login") {
+	if !strings.Contains(contents, "/api/okwhip/auth/google/callback") || !strings.Contains(contents, "/login") || !strings.Contains(contents, schedulePath) {
 		t.Fatal("missing access log lines", contents)
 	}
-	for _, private := range []string{"private-oauth-code", "private-oauth-state", "private-sso-ticket", "private-bind-ticket", "private-referer-code", "private-access-assertion", "private-verify-token"} {
+	for _, private := range []string{"private-oauth-code", "private-oauth-state", "private-sso-ticket", "private-bind-ticket", "private-referer-code", "private-access-assertion", "private-verify-token", "private-schedule-query", "private-schedule-body"} {
 		if strings.Contains(contents, private) {
 			t.Fatal("access log leaked", private, contents)
 		}

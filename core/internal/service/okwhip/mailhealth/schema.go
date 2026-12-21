@@ -56,6 +56,14 @@ func SchemaStatements() []string {
  next_sync BIGINT NOT NULL DEFAULT 0, draft_revision BIGINT NOT NULL DEFAULT 0)`,
 		amandaInboxCursorSchema,
 		amandaBatchDraftSchema,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_schedules (
+ id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0), send_at BIGINT NOT NULL CHECK(send_at>0),
+ created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('pending','running','completed','stopped','cancelled')),
+ total INTEGER NOT NULL CHECK(total>0), accepted INTEGER NOT NULL DEFAULT 0 CHECK(accepted BETWEEN 0 AND total),
+ payload TEXT NOT NULL, proof_hash TEXT NOT NULL UNIQUE, reason TEXT NOT NULL DEFAULT '')`,
+		`CREATE INDEX IF NOT EXISTS okwhip_amanda_schedules_owner ON okwhip_amanda_schedules(actor,id DESC)`,
+		`CREATE INDEX IF NOT EXISTS okwhip_amanda_schedules_due ON okwhip_amanda_schedules(send_at,id) WHERE state='pending'`,
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_followups (
  actor BIGINT NOT NULL CHECK(actor>0), thread_ref TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference),
  version BIGINT NOT NULL CHECK(version>0), due BIGINT NOT NULL CHECK(due>0), content TEXT NOT NULL,
