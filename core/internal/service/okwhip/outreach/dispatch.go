@@ -80,7 +80,7 @@ func safe(err error) error {
 		return outreachpolicy.ErrSuppressed
 	}
 	for _, allowed := range []error{
-		errPlan, ErrPreferenceInput, ErrPreferenceChanged, ErrPreferenceUnavailable,
+		ErrScheduleTime, ErrScheduleChanged, ErrScheduleOverlap, errPlan, ErrPreferenceInput, ErrPreferenceChanged, ErrPreferenceUnavailable,
 		ErrComposeDraftInput, ErrComposeDraftChanged, ErrAIUnavailable, ErrAIDraft, ErrAIRunning,
 		ErrGroupInput, ErrGroupName, ErrGroupChanged, ErrGroupCapacity, ErrProfileInput, ErrProfileConflict,
 		ErrSelection, ErrRequest, ErrUnavailable, ErrPermission, ErrPreview, ErrPaused, ErrQuota, ErrTiming, ErrStopped, ErrCompany,

@@ -45,6 +45,7 @@ type AmandaPersonalized struct {
 }
 
 type AmandaDraft struct {
+	SendAt        int64                `json:"send_at,omitempty"`
 	Design        *outreachsmtp.Design `json:"design,omitempty"`
 	ReviewIDs     []int64              `json:"review_ids,omitempty"`
 	ReviewID      int64                `json:"review_id"`
@@ -84,6 +85,7 @@ type AmandaStatus struct {
 }
 
 type AmandaPreview struct {
+	SendAt    int64                `json:"send_at,omitempty"`
 	Design    *outreachsmtp.Design `json:"design,omitempty"`
 	ReviewIDs []int64              `json:"review_ids,omitempty"`
 	AmandaStatus
@@ -130,6 +132,12 @@ func (s amandaService) status(ctx context.Context, db gdb.DB, actor int64, in Am
 func (s amandaService) preview(ctx context.Context, db gdb.DB, actor int64, in AmandaDraft) (AmandaPreview, error) {
 	var p AmandaPreview
 	err := s.transaction(ctx, db, actor, in.lookup(), func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
+		if in.SendAt != 0 {
+			if !validScheduleTime(a.now, in.SendAt) {
+				return ErrScheduleTime
+			}
+			a.projectQuota(in.SendAt)
+		}
 		var e error
 		p, _, _, e = a.reviewDraft(ctx, tx, in, 0, a.now.Add(amandaTTL).Unix())
 		return e
@@ -216,7 +224,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		}
 		grants[i] = grant
 	}
-	p := AmandaPreview{Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
+	p := AmandaPreview{SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
 	if p.Enabled && len(emails)-index > p.Remaining {
 		p.Enabled = false
@@ -238,9 +246,17 @@ func amandaReference(proof string, index int) string {
 	return "ws-" + hex.EncodeToString(id[:16])
 }
 
-// A request admits exactly one envelope. Reopening the same review retrieves
-// receipts; there is no background job or automatic continuation.
+// The immediate endpoint accepts one envelope and cannot consume a scheduled approval.
 func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c AmandaConfirm) (AmandaReceipt, error) {
+	if c.SendAt != 0 {
+		return AmandaReceipt{}, ErrPreview
+	}
+	return s.dispatchOne(ctx, db, actor, c, nil)
+}
+
+// Only a claimed, encrypted schedule can supply a delayed authorization.
+// All policy, history, proof, quota and receipt checks are shared with manual dispatch.
+func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, c AmandaConfirm, job *scheduledJob) (AmandaReceipt, error) {
 	var empty AmandaReceipt
 	if !c.Confirmed || c.Index == nil || *c.Index < 0 || *c.Index >= len(c.Recipients) || len(c.Fingerprint) > 96 {
 		return empty, ErrPreview
@@ -255,7 +271,20 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 		if index > 0 {
 			grace = amandaRun - amandaTTL
 		}
-		expiry, err := checkExpiry(c.Fingerprint, a.now.Add(-grace), amandaTTL+grace)
+		var expiry, deadline int64
+		var err error
+		if job == nil {
+			if c.SendAt != 0 {
+				return ErrPreview
+			}
+			expiry, err = checkExpiry(c.Fingerprint, a.now.Add(-grace), amandaTTL+grace)
+			deadline = expiry + int64(grace/time.Second)
+		} else {
+			if !activeInboxOwner(ctx, db, actor) {
+				return ErrPermission
+			}
+			expiry, deadline, err = job.admit(ctx, tx, actor, c, a.now)
+		}
 		if err != nil {
 			return err
 		}
@@ -290,7 +319,7 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 			return err
 		}
 		now := s.now().UTC()
-		if now.Unix() >= expiry+int64(grace/time.Second) || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
+		if now.Unix() < c.SendAt || now.Unix() >= deadline || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
 			return ErrPreview
 		}
 		email := emails[index]

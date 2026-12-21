@@ -147,6 +147,7 @@ export function copiesMatch(
 	)
 }
 export interface AmandaInput extends AmandaLookup {
+	send_at?: number
 	design?: MailDesign
 	personalized?: PersonalCopy[]
 	recipients: string[]
@@ -167,7 +168,7 @@ export function fitsDesignRequest(input: AmandaInput) {
 	const enc = new TextEncoder()
 	const total = enc.encode(
 		JSON.stringify({
-			...input,
+			...(input.send_at ? { action: 'create', draft: input } : input),
 			fingerprint: '0'.repeat(75),
 			confirmed: true,
 			index: input.recipients.length - 1,
@@ -225,6 +226,11 @@ export function readPreview(
 	const allowed = new Set(eligible)
 	if (
 		input.batch_reviewed !== true ||
+		result.send_at !== input.send_at ||
+		(input.send_at !== undefined &&
+			(!Number.isSafeInteger(input.send_at) ||
+				input.send_at < Math.floor(now) + 60 ||
+				input.send_at > Math.floor(now) + 30 * 86400)) ||
 		!capacity ||
 		input.recipients.length > capacity ||
 		new Set(input.recipients.map(email => email.toLowerCase())).size !== input.recipients.length ||

@@ -43,6 +43,9 @@ type MailAmandaStatusReq struct {
 type MailAmandaPreviewReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_preview" method:"post" tags:"邮件营销" summary:"负责人按名单审核 Amanda 批量直发"`
 }
+type MailAmandaScheduleReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_schedule" method:"post" tags:"邮件营销" summary:"负责人确认定时发送或查看、取消定时邮件"`
+}
 type MailAmandaDispatchReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_dispatch" method:"post" tags:"邮件营销" summary:"负责人确认后用 Amanda 提交本批中的一封"`
 }

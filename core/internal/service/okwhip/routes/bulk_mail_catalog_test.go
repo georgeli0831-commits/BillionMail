@@ -63,3 +63,21 @@ func TestABMailOperationsRequireAdminUI(t *testing.T) {
 		}
 	}
 }
+
+func TestAmandaScheduleRequiresAdminUI(t *testing.T) {
+	const path = "/api/okwhip/v1/sourcing/batches/mail_amanda_schedule"
+	t.Setenv("BILLIONMAIL_OKWHIP_U3_ENABLED", "false")
+	off, err := authz.FromControllers(Controllers()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BILLIONMAIL_OKWHIP_U3_ENABLED", "true")
+	on, err := authz.FromControllers(Controllers()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Contains("POST", path) || !on.Contains("POST", path) || on.Contains("GET", path) ||
+		authz.Exempt("POST", path) || authz.LegacyExempt(path) || authz.IsReadonly("POST", path) {
+		t.Fatal("scheduling escaped the authenticated admin UI")
+	}
+}
