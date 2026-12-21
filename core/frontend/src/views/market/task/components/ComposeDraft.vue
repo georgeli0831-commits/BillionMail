@@ -261,9 +261,16 @@ onMounted(() => {
 	document.addEventListener('visibilitychange', hide)
 	window.addEventListener('beforeunload', warning)
 })
-onBeforeRouteLeave(async () => {
+onBeforeRouteLeave(async to => {
 	await flush()
 	await flush()
+	if (to.path !== '/mail-drafts') return
+	// Never open an older version in the draft box while a local change is unsaved.
+	if (version >= 0 && snapshot.value !== confirmed) {
+		return window.confirm('这次修改还没保存。放弃修改并打开草稿箱？')
+	}
+	if (version < 0 && (props.body || props.subject || props.design || props.name))
+		return window.confirm('还没能保存当前邮件。放弃修改并打开草稿箱？')
 })
 onBeforeUnmount(() => {
 	disposed = true

@@ -28,7 +28,7 @@ import { restoreWorkspaceSession } from '@/api/modules/okwhip-auth'
 import { NoAccess, requestHealth } from '@/views/overview/mail-health'
 import { readStatus, type AmandaStatus } from '../amanda'
 
-const props = defineProps<{ canRestore: boolean }>()
+const props = defineProps<{ canRestore: boolean; drafts?: boolean }>()
 const user = useUserStore()
 const ready = shallowRef<AmandaStatus>()
 const expired = ref(false)
@@ -96,7 +96,9 @@ async function open() {
 function signIn() {
 	if (!props.canRestore || !expired.value || ready.value || current) return
 	user.resetLoginInfo()
-	window.location.assign('/login?console_to=' + encodeURIComponent('/market?mode=amanda'))
+	window.location.assign(
+		'/login?console_to=' + encodeURIComponent(props.drafts ? '/mail-drafts' : '/market?mode=amanda')
+	)
 }
 function retryOnline() {
 	if (!ready.value && !checking.value && !expired.value && !denied.value) void open()

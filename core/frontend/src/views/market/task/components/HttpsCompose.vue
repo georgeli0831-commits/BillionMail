@@ -1,7 +1,14 @@
 <template>
-	<n-card title="新建邮件">
+	<n-card title="新建邮件" class="compose-workspace">
 		<template #header-extra>
-			<n-flex size="small" align="center">
+			<n-flex class="compose-actions" size="small" align="center">
+				<n-button
+					size="small"
+					type="primary"
+					:disabled="!canLeave()"
+					@click="router.push('/mail-drafts')"
+					>{{ $t('layout.menu.mailDrafts') }}</n-button
+				>
 				<n-button size="small" :disabled="!canLeave()" @click="router.push('/market/task')"
 					>发送记录</n-button
 				>
@@ -517,3 +524,23 @@ function initializeOtherChannels() {
 onMounted(initializeOtherChannels)
 watch(mode, initializeOtherChannels, { flush: 'sync' })
 </script>
+
+<style scoped>
+@media (max-width: 640px) {
+	.compose-workspace > :deep(.n-card-header) {
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	.compose-workspace > :deep(.n-card-header .n-card-header__main) {
+		flex-basis: 100%;
+	}
+	.compose-workspace > :deep(.n-card-header .n-card-header__extra) {
+		margin: 0;
+		max-width: 100%;
+	}
+	.compose-actions :deep(.n-button) {
+		min-height: 36px;
+		padding-inline: 10px;
+	}
+}
+</style>

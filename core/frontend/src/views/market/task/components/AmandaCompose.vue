@@ -306,7 +306,10 @@
 							{{ i + 1 }} · {{ item.recipient }}{{ overrides[item.recipient] ? ' · 独立文案' : '' }}
 						</option>
 					</select>
-					<p v-if="currentDetail" class="contact-detail">{{ currentDetail }}</p>
+					<p class="contact-detail">
+						<bdi>{{ current.recipient }}</bdi
+						><template v-if="currentDetail"><br />{{ currentDetail }}</template>
+					</p>
 					<AmandaWriter
 						:key="current.recipient"
 						individual
@@ -578,6 +581,7 @@ import {
 } from '../batch-draft'
 import ComposeDraft from './ComposeDraft.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import {
@@ -1115,10 +1119,53 @@ function onExit(e: BeforeUnloadEvent) {
 		e.returnValue = ''
 	}
 }
+const route = useRoute()
+onBeforeRouteLeave(async to => {
+	if (to.path !== '/mail-drafts') return
+	if (stage.value === 'sending' || savingDraft.value) return false
+	if (editor?.dirty) {
+		const current = editor
+		const saved = await current.flush()
+		if (current !== editor) return false
+		if (!saved || current.dirty)
+			return window.confirm('名单草稿尚未保存。放弃本页修改并打开草稿箱？')
+	}
+})
+async function enterComposer() {
+	const target =
+		route.name === 'Market' && route.query.mode === 'amanda' && !route.query.design
+			? route.query.draft
+			: undefined
+	const data = await loadStatus(true, props.initialStatus)
+	if (
+		!target ||
+		typeof target !== 'string' ||
+		!data?.can_set_limit ||
+		props.reviewId ||
+		props.otherCampaign ||
+		locked.value
+	)
+		return
+	if (target !== 'common') {
+		// Only resume an exact server-listed draft. A URL cannot supply addresses,
+		// change selection, or create a new draft for an arbitrary review ID.
+		const availableDrafts = await listDrafts()
+		if (!availableDrafts || locked.value) return
+		const match = availableDrafts.find((item: BatchSummary) => item.review_ids.join(',') === target)
+		if (!match) {
+			message.value = '这份草稿不在最近的名单中，请返回草稿箱重新选择。'
+			return
+		}
+		await openDraft(match)
+		if (!restored.value || !reopened.value) return
+	}
+	await nextTick()
+	if (!locked.value && textEditor.value) goToEditor()
+}
 onMounted(() => {
 	document.addEventListener('visibilitychange', onHidden)
 	window.addEventListener('beforeunload', onExit)
-	void loadStatus(true, props.initialStatus)
+	void enterComposer()
 })
 onUnmounted(() => {
 	revision++
@@ -1224,7 +1271,7 @@ function reset() {
 	attempts.value = []
 	selected.value = []
 	status.value = null
-	void loadStatus(true)
+	return loadStatus(true)
 }
 async function request(
 	action:
@@ -1268,6 +1315,7 @@ async function listDrafts() {
 		if (id !== revision) return
 		if (!Array.isArray(rows) || rows.length > 20 || !rows.every(isSummary)) throw new Error()
 		recent.value = rows
+		return rows as BatchSummary[]
 	} catch {
 		if (id === revision) message.value = '读取名单草稿失败，请重试。'
 	} finally {
@@ -1284,7 +1332,7 @@ async function openDraft(summary?: BatchSummary) {
 		if (props.reviewId || props.otherCampaign || working.value || props.disabled) return
 	}
 	reopened.value = summary
-	reset()
+	return reset()
 }
 function createEditor(row: Parameters<typeof batchEditor>[0]) {
 	const token = user.login.token
@@ -1601,6 +1649,7 @@ async function send() {
 .personal-copy,
 .draft-sample {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 10px;
 	background: var(--color-bg-2, #f6f9fb);
 	border: 1px solid var(--color-border-1);
@@ -1610,7 +1659,19 @@ async function send() {
 	margin-bottom: 12px;
 	overflow-wrap: anywhere;
 }
+.personal-copy {
+	display: flex;
+	flex-direction: column;
+}
+.personal-copy > * {
+	min-width: 0;
+	max-width: 100%;
+}
 .choose-copy {
+	overflow: clip;
+	text-overflow: ellipsis;
+	box-sizing: border-box;
+	max-width: 100%;
 	border: 1px solid var(--color-border-1);
 	border-radius: 6px;
 	padding: 8px;
@@ -1619,7 +1680,7 @@ async function send() {
 	color: inherit;
 	background: transparent;
 }
-.personal-copy p {
+.personal-copy p:not(.contact-detail) {
 	color: #bb2433;
 }
 .personal-review {

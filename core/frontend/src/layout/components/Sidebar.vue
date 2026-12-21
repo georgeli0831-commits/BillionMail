@@ -130,6 +130,7 @@ const unreadBadge = () => {
 	)
 }
 const renderLabel = (name: string, title: string, key: string) => {
+	if (key === 'mail-drafts' && isCollapse.value) return <span>{title}</span>
 	return (
 		<RouterLink class="flex items-center" to={{ name }}>
 			<span>{title}</span>
@@ -141,6 +142,12 @@ const renderLabel = (name: string, title: string, key: string) => {
 const iconMap: Record<string, VNodeChild> = {
 	overview: <i class="i-mdi-web"></i>,
 	market: <i class="i-mdi-email-fast-outline"></i>,
+	'mail-drafts': (
+		<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6" />
+			<path d="m17 3 4 4-10 10-5 1 1-5L17 3Zm-2 2 4 4" />
+		</svg>
+	),
 	'mail-replies': <i class="i-mdi-message-reply-outline"></i>,
 	'mail-design': <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M10 9v12m3-8h5m-5 4h3"/></svg>,
 	api: <i class="i-mdi-chart-line"></i>,
@@ -158,6 +165,12 @@ const iconMap: Record<string, VNodeChild> = {
 }
 
 const renderIcon = (key: string) => {
+	if (key === 'mail-drafts' && isCollapse.value)
+		return (
+			<RouterLink to="/mail-drafts" class="draft-nav-link" aria-label={t('layout.menu.mailDrafts')}>
+				{iconMap[key]}
+			</RouterLink>
+		)
 	if (key === 'mail-replies' && isCollapse.value)
 		return <span class="mail-icon">{iconMap[key]}{unreadBadge()}</span>
 	return iconMap[key]
@@ -239,6 +252,16 @@ onUnmounted(() => stopInbox?.())
 .nav-section {
 	flex: 1;
 	overflow: auto;
+}
+
+.nav-section :deep(.draft-nav-link) {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	color: inherit;
 }
 
 .nav-section :deep(.mail-unread) {
