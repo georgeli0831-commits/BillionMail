@@ -6,7 +6,7 @@ import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 import { keyUpdate } from '../src/views/settings/ai-model/providers.ts'
 import { providerLabel, searchProviders } from '../src/views/settings/search/providers.ts'
 
-test('sidebar keeps WhatsApp first and places Mail Replies directly after Email Marketing', async () => {
+test('sidebar keeps WhatsApp first and groups marketing, replies and drafts together', async () => {
 	const file = ts.createSourceFile(
 		'router.ts',
 		await fs.readFile(new URL('../src/router/router.ts', import.meta.url), 'utf8'),
@@ -28,6 +28,7 @@ test('sidebar keeps WhatsApp first and places Mail Replies directly after Email 
 		'Overview',
 		'Email Marketing',
 		'Mail Replies',
+		'Mail Drafts',
 		'Mail Design',
 		'template',
 		'Send API',

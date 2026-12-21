@@ -81,6 +81,7 @@
 		"menu": {
 			"overview": "概要",
 			"market": "マーケティング",
+			"mailDrafts": "下書き",
 			"mailReplies": "メール返信",
 			"mailDesign": "メール設定",
 			"task": "タスク",

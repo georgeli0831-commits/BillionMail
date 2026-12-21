@@ -106,6 +106,7 @@ async function mount({
 		'market/task/components/AmandaCompose.vue',
 		props,
 		{
+			'vue-router': { useRoute: () => ({query: {}}), onBeforeRouteLeave() {} },
 			vue: {
 				...vue,
 				onMounted() {},
