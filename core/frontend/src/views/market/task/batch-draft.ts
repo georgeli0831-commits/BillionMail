@@ -1,6 +1,6 @@
 import { readProfiles, type GroupProfile } from '../../mail-groups/groups.ts'
 import { validDesign, type MailDesign } from '../../mail-design/design.ts'
-import { batchCapacity, type PersonalCopy } from './amanda'
+import { batchCapacity, validSentTimes, type PersonalCopy } from './amanda'
 
 export interface BatchText {
 	design?: MailDesign
@@ -17,6 +17,8 @@ export interface BatchSummary {
 type BatchReply = BatchSummary & {
 	version: number
 	eligible: string[]
+	last_sent_at?: number[]
+	pending?: string[]
 	profiles?: GroupProfile[]
 	attempted?: string[]
 	draft?: BatchText
@@ -53,10 +55,12 @@ export function readBatch(row: BatchReply, ids: number[], expected?: string[]) {
 	if (
 		!Array.isArray(eligible) ||
 		!eligible.length ||
+		!validSentTimes(row.last_sent_at, eligible.length) ||
 		eligible.length > ids.length * 50 ||
 		eligible.some(address => typeof address !== 'string' || !address.includes('@')) ||
 		new Set(eligible.map(address => address.toLowerCase())).size !== eligible.length ||
 		(expected && JSON.stringify(expected) !== JSON.stringify(eligible)) ||
+		(row.pending !== undefined && !exact(row.pending)) ||
 		(row.attempted !== undefined && !exact(row.attempted))
 	)
 		throw new Error()

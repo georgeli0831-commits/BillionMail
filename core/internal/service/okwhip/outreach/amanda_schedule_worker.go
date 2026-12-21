@@ -101,7 +101,7 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 				reason = "发送权限已变化，请核对回执。"
 			}
 			if err == ErrSelection || err == ErrStopped {
-				reason = "有退订、禁联或已发送记录，请重新核对名单。"
+				reason = "有退订、禁联或待确认的记录，请重新核对名单。"
 			}
 			if err == ErrPaused || err == ErrQuota {
 				reason = "可用额度不足或邮箱暂停，请核对回执。"

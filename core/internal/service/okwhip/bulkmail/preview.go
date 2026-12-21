@@ -94,6 +94,11 @@ func assessPreviewCandidates(ctx context.Context, db gdb.DB, result PreviewResul
 			Email: candidate.email, Blocked: blockReason != "" || blocked[candidate.email] != nil,
 			PositiveSend: known.PositiveSend, PendingOrUnknown: known.PendingOrUnknown, HasEmailOptIn: consent.Granted(),
 		})
+		// A manual list can repeat a confirmed delivery, but a separate
+		// unresolved attempt must remain visible and non-selectable.
+		if len(candidate.companyIDs) == 0 && assessment.Status == StatusAlreadySent && known.PendingOrUnknown {
+			assessment.Status, assessment.Reason = StatusReview, "pending_or_unknown_send"
+		}
 		if assessment.Status == StatusBlocked && blocked[candidate.email] == nil {
 			assessment.Reason = blockReason
 		}

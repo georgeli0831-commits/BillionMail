@@ -355,14 +355,15 @@ func TestAmandaPostgres(t *testing.T) {
 	count("recipient_info", 0)
 	count("okwhip_bulk_campaigns", 0)
 
-	// Importing another table must not make prior accepted or uncertain
-	// submissions eligible again. The unattempted recipient stays selectable.
+	// Another table distinguishes reviewable accepted history from uncertain
+	// submissions. It must not forget the previous recipient's timestamp.
 	fresh, err := bulkmail.PreviewManual(ctx, db, strings.Join(requested[:4], "\n"))
 	if err != nil || len(fresh.Rows) != 4 {
 		t.Fatalf("repeat table preview: %v", err)
 	}
 	if fresh.Rows[0].Reason != "positive_send_evidence" || fresh.Rows[1].Reason != "positive_send_evidence" ||
-		fresh.Rows[2].Reason != "pending_or_unknown_send" || fresh.Rows[3].Status != bulkmail.StatusEligible {
+		fresh.Rows[2].Reason != "pending_or_unknown_send" || fresh.Rows[3].Status != bulkmail.StatusEligible ||
+		!bulkmail.AmandaReviewRecipient(fresh.Rows[0]) || bulkmail.AmandaReviewRecipient(fresh.Rows[2]) {
 		t.Fatal("new table did not retain the per-address history of this selection")
 	}
 	// Consume the actual first envelope's private link locally. Repeating it

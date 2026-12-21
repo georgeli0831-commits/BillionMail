@@ -26,7 +26,7 @@ const (
 )
 
 var (
-	ErrSelection      = errors.New("名单状态已变化，请核对退订、禁联、已发送或待确认的记录，再重新审核")
+	ErrSelection      = errors.New("名单状态已变化，请核对退订、禁联或待确认的记录，再重新审核")
 	ErrRequest        = errors.New("请先核对本批收件人和邮件内容")
 	amandaPlaceholder = regexp.MustCompile(`(?i)\{\{\s*(?:contact|company)\s*\}\}`)
 )
@@ -64,9 +64,14 @@ type AmandaConfirm struct {
 }
 
 type AmandaReceipt struct {
+	SentAt    int64  `json:"sent_at,omitempty"`
 	Recipient string `json:"recipient"`
 	Reference string `json:"reference"`
 	State     string `json:"state"`
+}
+
+func (r AmandaReceipt) accepted() bool {
+	return r.State == "accepted" && r.SentAt > 0 && r.Reference != ""
 }
 
 type AmandaStatus struct {
@@ -85,9 +90,10 @@ type AmandaStatus struct {
 }
 
 type AmandaPreview struct {
-	SendAt    int64                `json:"send_at,omitempty"`
-	Design    *outreachsmtp.Design `json:"design,omitempty"`
-	ReviewIDs []int64              `json:"review_ids,omitempty"`
+	LastSentAt []int64              `json:"last_sent_at"`
+	SendAt     int64                `json:"send_at,omitempty"`
+	Design     *outreachsmtp.Design `json:"design,omitempty"`
+	ReviewIDs  []int64              `json:"review_ids,omitempty"`
 	AmandaStatus
 	ReviewID     int64                `json:"review_id"`
 	Fingerprint  string               `json:"fingerprint"`
@@ -139,7 +145,7 @@ func (s amandaService) preview(ctx context.Context, db gdb.DB, actor int64, in A
 			a.projectQuota(in.SendAt)
 		}
 		var e error
-		p, _, _, e = a.reviewDraft(ctx, tx, in, 0, a.now.Add(amandaTTL).Unix())
+		p, _, _, e = a.reviewDraft(ctx, tx, in, nil, a.now.Add(amandaTTL).Unix())
 		return e
 	})
 	if err != nil {
@@ -194,22 +200,25 @@ func validateDraft(in AmandaDraft) error {
 // The proof commits to the ordered recipients, private consent records,
 // credentials and the identity and content shown to the owner. An enabled
 // proof stays valid as its own submissions consume the day's remaining quota.
-func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDraft, index int, expiry int64) (AmandaPreview, []string, []bulkmail.Consent, error) {
+func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDraft, prefix []string, expiry int64) (AmandaPreview, []string, []bulkmail.Consent, error) {
 	var empty AmandaPreview
 	if err := validateDraft(in); err != nil {
 		return empty, nil, nil, err
 	}
-	emails, err := bulkmail.CheckDirectRecipientsTx(ctx, tx, a.review, in.Recipients, index)
+	index := len(prefix)
+	emails, history, err := bulkmail.CheckDirectHistoryTx(ctx, tx, a.review, in.Recipients, prefix)
 	if err != nil {
 		return empty, nil, nil, ErrSelection
 	}
 	seen := make(map[string]bool)
 	for _, r := range a.status.Receipts {
-		seen[r.Recipient] = true
+		if !r.accepted() {
+			seen[r.Recipient] = true
+		}
 	}
 	for _, address := range in.Recipients[index:] {
 		if seen[address] {
-			return empty, nil, nil, ErrStopped
+			return empty, nil, nil, ErrSelection
 		}
 	}
 	current, err := amandaConsentSnapshot(ctx, tx, emails)
@@ -230,7 +239,19 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		p.Enabled = false
 		p.BlockReason = "今日额度不足，请减少勾选数量。"
 	}
-	raw, err := json.Marshal([]any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.limitVersion, a.box.credential, a.box.limits, grants})
+	fields := []any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.limitVersion, a.box.credential, a.box.limits, grants}
+	// Keep previously scheduled first contacts valid. For repeats commit to
+	// the counts as well as timestamps, including two sends in one second.
+	p.LastSentAt = make([]int64, len(history))
+	repeat := false
+	for i, h := range history {
+		p.LastSentAt[i] = h.LastSentAt
+		repeat = repeat || h.PositiveSend
+	}
+	if repeat {
+		fields = append(fields, history)
+	}
+	raw, err := json.Marshal(fields)
 	if err != nil {
 		return empty, nil, nil, ErrPreview
 	}
@@ -258,7 +279,7 @@ func (s amandaService) dispatch(ctx context.Context, db gdb.DB, actor int64, c A
 // All policy, history, proof, quota and receipt checks are shared with manual dispatch.
 func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, c AmandaConfirm, job *scheduledJob) (AmandaReceipt, error) {
 	var empty AmandaReceipt
-	if !c.Confirmed || c.Index == nil || *c.Index < 0 || *c.Index >= len(c.Recipients) || len(c.Fingerprint) > 96 {
+	if !c.Confirmed || len(c.Recipients) > bulkmail.MaxAmandaRecipients || c.Index == nil || *c.Index < 0 || *c.Index >= len(c.Recipients) || len(c.Fingerprint) > 96 {
 		return empty, ErrPreview
 	}
 	index := *c.Index
@@ -291,23 +312,25 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		if !a.status.Enabled {
 			return ErrPaused
 		}
-		p, emails, _, err := a.reviewDraft(ctx, tx, c.AmandaDraft, index, expiry)
+		accepted := make(map[string]string)
+		for _, prev := range a.status.Receipts {
+			if prev.accepted() {
+				accepted[prev.Reference] = prev.Recipient
+			}
+		}
+		prefix := make([]string, index)
+		for i := range prefix {
+			prefix[i] = amandaReference(c.Fingerprint, i)
+			if accepted[prefix[i]] == "" || accepted[prefix[i]] != c.Recipients[i] {
+				return ErrPreview
+			}
+		}
+		p, emails, _, err := a.reviewDraft(ctx, tx, c.AmandaDraft, prefix, expiry)
 		if err != nil {
 			return err
 		}
 		if !p.Enabled || !hmac.Equal([]byte(p.Fingerprint), []byte(c.Fingerprint)) {
 			return ErrPreview
-		}
-		accepted := make(map[string]string)
-		for _, prev := range p.Receipts {
-			if prev.State == "accepted" {
-				accepted[prev.Reference] = prev.Recipient
-			}
-		}
-		for i := 0; i < index; i++ {
-			if accepted[amandaReference(c.Fingerprint, i)] != p.Recipients[i] {
-				return ErrPreview
-			}
 		}
 		r = Receipt{Reference: amandaReference(p.Fingerprint, index), Mailbox: p.Sender, Name: a.box.name, Company: p.Company, PostalAddress: p.PostalAddress}
 		sourceID := a.sources[emails[index]]

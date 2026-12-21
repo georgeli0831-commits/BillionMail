@@ -16,6 +16,7 @@ class Schedule(fixture['Drafts']):
         super().__init__(root)
         self.jobs = []
         self.ops = []
+        self.previous = self.now - 3600
         self.preview = None
         self.when = (datetime.now(timezone.utc) + timedelta(days=2)).replace(
             hour=16, minute=30, second=0, microsecond=0)
@@ -24,6 +25,10 @@ class Schedule(fixture['Drafts']):
     def mail(self, action, inp):
         if action == 'batch_draft' and inp['action'] == 'save':
             return self.batch_result(inp)
+        if action == 'batch_draft' and inp['action'] == 'get':
+            data = super().mail(action, inp)
+            data['last_sent_at'] = [self.previous, 0]
+            return data
         if action == 'status':
             data = super().mail(action, inp)
             data.update(enabled=False, block_reason='今日额度不足', remaining=0)
@@ -35,7 +40,9 @@ class Schedule(fixture['Drafts']):
             self.preview = inp
             data = self.mail('status', dict(review_id=0))
             data.update(enabled=True, block_reason='', remaining=50, footer='Unsubscribe',
-                        expires_at=int(self.proof[:10]), fingerprint=self.proof)
+                        expires_at=int(self.proof[:10]), fingerprint=self.proof,
+                        last_sent_at=[self.previous], receipts=[dict(recipient=self.saved[0][0],
+                        state='accepted', sent_at=self.previous, reference='ws-' + 'a' * 32)])
             data.update(inp)
             return data
         if action == 'schedule':
@@ -85,6 +92,8 @@ def exercise(browser, root, width, folder, device):
         page.goto(fixture['DRAFTS'])
         button('继续编辑名单 #1').click()
         expect(page.get_by_label('立即发送', exact=True)).to_be_checked()
+        expect(page.locator('.addresses .sent-mark')).to_contain_text('已发过')
+        expect(page.locator('.addresses .sent-mark')).to_have_count(1)
         page.get_by_label('定时发送', exact=True).check()
         expect(button('预览并审核邮件')).to_be_disabled()
         zone = 'America/New_York'
@@ -100,6 +109,8 @@ def exercise(browser, root, width, folder, device):
         page.get_by_text('我已核对本批', exact=False).click()
         button('预览并审核邮件').click()
         expect(page.locator('.personal-review')).to_contain_text('My note for Alex')
+        expect(page.locator('.personal-review .sent-mark')).to_contain_text('已发过')
+        expect(page.locator('.repeat-note')).to_contain_text('本次将再次发送给 1 位客户')
         expect(page.locator('.time-lines')).to_contain_text(bj.strftime('%H:%M'))
         expect(button('审核通过，进入发送确认')).to_be_disabled()
         page.get_by_text('我已核对最终收件名单', exact=False).click()

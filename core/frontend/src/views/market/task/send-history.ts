@@ -14,6 +14,21 @@ export type CompanyHistoryEntry = {
 	owner_conflict?: boolean
 }
 
+const beijing = new Intl.DateTimeFormat('zh-CN', {
+	timeZone: 'Asia/Shanghai',
+	year: 'numeric',
+	month: '2-digit',
+	day: '2-digit',
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23',
+})
+
+export function sentLabel(seconds: number, pending = false) {
+	if (!seconds) return '结果待核实'
+	return '已发过 · ' + beijing.format(seconds * 1000) + (pending ? ' · 另有待核实' : '')
+}
+
 function companyIndex(rows: (CompanyHistoryEntry & { key: string })[] | null) {
 	// A missing, oversized or invalid company snapshot must not erase valid
 	// delivery evidence, or imply that an address has never been contacted.

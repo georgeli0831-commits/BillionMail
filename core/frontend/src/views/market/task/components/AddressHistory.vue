@@ -18,7 +18,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
-import { matchHistory, type CompanyHistoryEntry } from '../send-history'
+import { matchHistory, sentLabel, type CompanyHistoryEntry } from '../send-history'
 import CompanyHistory from './CompanyHistory.vue'
 import type { GroupInfo } from '@/views/mail-groups/groups'
 import { processedKeys } from '../sheet-recipients'
@@ -58,25 +58,20 @@ async function run(keys: string[]) {
 		companies.value = result.companies
 		matched.value = true
 		let sent = 0
+		let pending = 0
 		for (const [email, entry] of matches) {
-			if (entry.sent_at) sent++
-			hits.value.push({
-				email,
-				label: entry.sent_at
-					? '已发过 · ' +
-						new Date(entry.sent_at * 1000).toLocaleDateString('zh-CN') +
-						(entry.pending ? ' · 另有待核实' : '')
-					: '结果待核实',
-			})
+			if (entry.pending) pending++
+			else sent++
+			hits.value.push({ email, label: sentLabel(entry.sent_at, entry.pending) })
 		}
 		message.value =
 			'按后台回执核对，已发过 ' +
 			sent +
 			'，结果待核实 ' +
-			(matches.size - sent) +
+			pending +
 			'，未查到 ' +
 			(keys.length - matches.size) +
-			'。未查到不代表从未联系。'
+			'。已发过可再次选择。时间按北京时间显示。'
 	} catch {
 		if (request === task) message.value = '回执核对失败，请重试。'
 	} finally {

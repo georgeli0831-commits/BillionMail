@@ -100,3 +100,29 @@ func TestAmandaSelectionRejectsAmbiguousOrIneligibleRecipient(t *testing.T) {
 		}
 	}
 }
+
+func TestAmandaRepeatRequiresKnownAcceptedEvidence(t *testing.T) {
+	row := amandaTestRow("Buyer@trade.invalid", false)
+	row.Status, row.Reason, row.LastSentAt = StatusAlreadySent, "positive_send_evidence", 123
+	for _, source := range []string{"outreach", historyAPIMail, historyCampaignSMTP, historyCampaignHTTPS} {
+		row.HistorySource = source
+		if !AmandaReviewRecipient(row) {
+			t.Fatal("confirmed prior delivery was excluded", source)
+		}
+	}
+	for _, change := range []func(*PreviewRow){
+		func(row *PreviewRow) { row.HistorySource = "" },
+		func(row *PreviewRow) { row.HistorySource = "invalid" },
+		func(row *PreviewRow) { row.LastSentAt = 0 },
+		func(row *PreviewRow) { row.LastSentAt = -1 },
+		func(row *PreviewRow) { row.Reason = "pending_or_unknown_send" },
+		func(row *PreviewRow) { row.Status = StatusBlocked },
+		func(row *PreviewRow) { row.CompanyIDs = []int64{7} },
+	} {
+		r := row
+		change(&r)
+		if AmandaReviewRecipient(r) {
+			t.Fatal("unsafe prior evidence", r)
+		}
+	}
+}

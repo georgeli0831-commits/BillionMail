@@ -23,6 +23,10 @@ class ManualFixture(fixture['Fixture']):
         self.queries = 0
 
     def mail(self, action, inp):
+        if action == 'batch_draft' and inp['action'] == 'get' and inp['review_ids'] == [3]:
+            batch = self.batch_result(inp)
+            batch.update(eligible=[SENT], last_sent_at=[self.now])
+            return batch
         if action == 'status':
             assert inp.get('review_id') in range(0, len(self.saved) + 1)
             assert inp == dict(review_id=inp['review_id']) or inp == dict(
@@ -39,7 +43,7 @@ class ManualFixture(fixture['Fixture']):
 
         return dict(salt=salt, companies=[], rows=[
             dict(key=key(SENT), sent_at=self.now, pending=False),
-            dict(key=key(PENDING), sent_at=0, pending=True)])
+            dict(key=key(PENDING), sent_at=self.now, pending=True)])
 
     def intercept(self, route):
         req = route.request
@@ -51,10 +55,15 @@ class ManualFixture(fixture['Fixture']):
         assert set(body) == {'addresses', 'idempotency_key'}
         assert UUID(body['idempotency_key']).version == 4
         addrs = body['addresses'].split('\n')
-        assert addrs == [[FIRST, OTHER], [FIRST]][len(self.saved)]
+        assert addrs == [[FIRST, OTHER], [FIRST], [SENT, PENDING]][len(self.saved)]
         self.saved.append(addrs)
         rows = [dict(email=a.lower(), delivery_address=a, status='eligible', company_ids=[],
                      reason='opt_in_without_matching_send') for a in addrs]
+        if addrs == [SENT, PENDING]:
+            rows[0].update(status='already_sent', reason='positive_send_evidence',
+                           history_source='outreach', last_sent_at=self.now)
+            rows[1].update(status='review', reason='pending_or_unknown_send',
+                           history_source='outreach', last_sent_at=self.now)
         review = dict(id=len(self.saved), batch_id=0, created_by=1, created_at=self.now,
                       status='pending_review', recipient_count=len(rows),
                       snapshot=dict(batch_id=0, rows=rows))
@@ -194,8 +203,26 @@ def exercise(browser, dist, width, folder):
                 recipients=rows, copies=[], individual=False, subject='', body=''))
             for i, rows in enumerate(server.saved, 1)
         }
+        # A prior acceptance is a reminder. A later unresolved attempt still blocks.
+        many.click()
+        box.fill(SENT + ', ' + PENDING + ', ' + SENT)
+        button('批量添加').click()
+        selection(2, 2)
+        expect(sheet).to_contain_text('已发过仅作提醒')
+        expect(sheet).to_contain_text('结果待核实 1')
+        expect(sheet.locator('.sheet-row', has_text=PENDING)).to_contain_text('另有待核实')
+        button('清空选择').click()
+        button('全选列表（2）').click()
+        selection(2, 2)
+        save.click()
+        expect(page.get_by_text('本次已选 1 人', exact=True)).to_be_visible()
+        expect(page.locator('.addresses .sent-mark')).to_contain_text('已发过')
+        expect(page.locator('.addresses')).to_contain_text(SENT)
+        expect(page.locator('.addresses')).not_to_contain_text(PENDING)
+        expect(page.locator('.save-note')).to_contain_text('名单草稿已加密保存')
+        assert server.batches[(3,)]['draft']['recipients'] == [SENT]
         assert not server.violations, server.violations
-        print(width, 'passed: manual entry, batch paste, duplicate, detection, exclusion, independent source removal, no delivery')
+        print(width, 'passed: manual entry, batch paste, duplicate, detection, repeat marker, pending exclusion, no delivery')
     except Exception:
         if folder:
             page.screenshot(path=folder / f'failure-{width}.png')

@@ -20,6 +20,7 @@ const (
 
 type History struct {
 	PositiveSend     bool
+	AcceptedCount    int64
 	PendingOrUnknown bool
 	LastSentAt       int64
 	Source           string
@@ -28,10 +29,14 @@ type History struct {
 // Positive evidence comes from accepted HTTPS sends, successful API logs or a
 // matching campaign SMTP record accepted by the receiving mail server.
 // Campaign is_sent=1 is used for both success and failure.
-const historyMatchesSQL = `), matches AS (
+const historyMatchesSQL = outreachMatchesSQL + otherMatchesSQL + groupHistorySQL
+
+const outreachMatchesSQL = `), matches AS (
  SELECT t.recipient, 'outreach' AS source,
    CASE WHEN d.state='accepted' AND d.sent_at>0 THEN d.sent_at ELSE 0 END AS accepted_at
- FROM targets t JOIN okwhip_outreach_deliveries d ON d.email=t.recipient AND d.state<>'rejected'
+ FROM targets t JOIN okwhip_outreach_deliveries d ON d.email=t.recipient AND d.state<>'rejected'`
+
+const otherMatchesSQL = `
  UNION ALL
 	SELECT t.recipient, '` + historyCampaignHTTPS + `' AS source,
 		CASE
@@ -57,24 +62,26 @@ const historyMatchesSQL = `), matches AS (
 	WHERE sm.status='sent' AND sm.dsn LIKE '2.%' AND sm.log_time_millis>=1000
 )
 SELECT recipient, source, MAX(accepted_at) AS last_sent_at,
-	BOOL_OR(accepted_at=0) AS pending_or_unknown
+	BOOL_OR(accepted_at=0) AS pending_or_unknown`
+
+const groupHistorySQL = `
 FROM matches WHERE accepted_at IS NOT NULL GROUP BY recipient, source`
 
 // LookupHistory reports evidence from outreach, retained campaign recipients and API logs.
 // Unlinked SMTP records and direct test sends are outside this lookup's scope.
 func LookupHistory(ctx context.Context, db gdb.DB, emails []string) (map[string]History, error) {
-	return queryHistory(ctx, emails, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {
+	return queryHistory(ctx, emails, nil, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {
 		return db.GetAll(queryCtx, query, args...)
 	})
 }
 
 func lookupHistoryQuery(ctx context.Context, tx gdb.TX, emails []string) (map[string]History, error) {
-	return queryHistory(ctx, emails, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {
+	return queryHistory(ctx, emails, nil, func(queryCtx context.Context, query string, args ...any) (gdb.Result, error) {
 		return tx.Ctx(queryCtx).GetAll(query, args...)
 	})
 }
 
-func queryHistory(ctx context.Context, emails []string, getAll func(context.Context, string, ...any) (gdb.Result, error)) (map[string]History, error) {
+func queryHistory(ctx context.Context, emails, prefix []string, getAll func(context.Context, string, ...any) (gdb.Result, error)) (map[string]History, error) {
 	args, aliases, err := historyLookupArgs(emails)
 	if err != nil {
 		return nil, err
@@ -83,7 +90,16 @@ func queryHistory(ctx context.Context, emails []string, getAll func(context.Cont
 	if len(args) == 0 {
 		return history, nil
 	}
-	query := `WITH targets(recipient) AS (VALUES ` + strings.Repeat("(CAST(? AS TEXT)),", len(args)-1) + "(CAST(? AS TEXT))" + historyMatchesSQL
+	query := `WITH targets(recipient) AS (VALUES ` + strings.Repeat("(CAST(? AS TEXT)),", len(args)-1) + "(CAST(? AS TEXT))" + outreachMatchesSQL
+	// Only Amanda's authenticated continuation can supply the already accepted
+	// references from this proof. Other senders and index lookups omit none.
+	if len(prefix) > 0 {
+		query += " AND d.reference NOT IN (" + strings.Repeat("?,", len(prefix)-1) + "?)"
+		for _, ref := range prefix {
+			args = append(args, ref)
+		}
+	}
+	query += otherMatchesSQL + ", COUNT(*) FILTER (WHERE accepted_at>0) AS accepted_count" + groupHistorySQL
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rows, err := getAll(lookupCtx, query, args...)
@@ -94,7 +110,9 @@ func queryHistory(ctx context.Context, emails []string, getAll func(context.Cont
 	for _, row := range rows {
 		email, found := aliases[row["recipient"].String()]
 		if found {
-			history[email] = mergeHistory(history[email], row["source"].String(), row["last_sent_at"].Int64(), row["pending_or_unknown"].Bool())
+			h := mergeHistory(history[email], row["source"].String(), row["last_sent_at"].Int64(), row["pending_or_unknown"].Bool())
+			h.AcceptedCount += row["accepted_count"].Int64()
+			history[email] = h
 		}
 	}
 	return history, nil

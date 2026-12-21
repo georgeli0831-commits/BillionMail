@@ -131,7 +131,7 @@ func (s amandaService) schedule(ctx context.Context, db gdb.DB, actor int64, in 
 				return err
 			}
 			a.projectQuota(d.SendAt)
-			p, _, _, err := a.reviewDraft(ctx, tx, d, 0, expiry)
+			p, _, _, err := a.reviewDraft(ctx, tx, d, nil, expiry)
 			if err != nil {
 				return err
 			}

@@ -46,9 +46,14 @@ func verifyManualCampaign(t *testing.T, ctx context.Context, db gdb.DB) {
 	}
 	addresses := "Source@manual.invalid； source@manual.invalid\ndirect@manual.invalid,blocked@sub.stop.invalid;quiet@example.invalid;uncertain@example.invalid;excluded@manual.invalid;domain@manual.invalid;opted@manual.invalid;archive@example.invalid;RSVP@fixture.invalid;legacy@smtp.invalid"
 	preview, err := PreviewManual(ctx, db, addresses)
-	want := []string{"eligible", "eligible", "suppressed", "missing_email_opt_in", "pending_or_unknown_send", "company_excluded", "suppressed", "contact_opted_out", "archived_duplicate", "email_opt_in_revoked", "positive_send_evidence"}
+	want := []string{"eligible", "eligible", "suppressed", "missing_email_opt_in", "pending_or_unknown_send", "company_excluded", "suppressed", "contact_opted_out", "archived_duplicate", "email_opt_in_revoked", "pending_or_unknown_send"}
 	if err != nil || preview.BatchID != 0 || len(preview.Rows) != len(want) {
 		t.Fatalf("manual preview got %#v, %v", preview, err)
+	}
+	// The legacy recipient has a confirmed SMTP log but unresolved campaign
+	// state. Still show the timestamp, never offer that combination as a repeat.
+	if legacy := preview.Rows[10]; legacy.LastSentAt != 145 || AmandaReviewRecipient(legacy) {
+		t.Fatal("mixed legacy history must remain visible but blocked")
 	}
 	for i, row := range preview.Rows {
 		reason := row.Reason

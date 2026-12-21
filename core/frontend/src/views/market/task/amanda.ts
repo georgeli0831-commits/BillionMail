@@ -45,7 +45,17 @@ export const dispositions = {
 	sending: '正在核对',
 	unknown: '结果待核实',
 }
+export function validSentTimes(times: number[] | undefined, count: number) {
+	return (
+		times === undefined ||
+		(Array.isArray(times) &&
+			times.length === count &&
+			times.every(t => Number.isSafeInteger(t) && t >= 0 && t <= 253402300799))
+	)
+}
+
 export interface AmandaReceipt {
+	sent_at?: number
 	recipient: string
 	state: keyof typeof dispositions
 	reference: string
@@ -156,6 +166,7 @@ export interface AmandaInput extends AmandaLookup {
 	batch_reviewed: boolean
 }
 export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'batch_reviewed'> {
+	last_sent_at?: number[]
 	footer: string
 	fingerprint: string
 	expires_at: number
@@ -184,9 +195,14 @@ export function matchesReceipt(row: AmandaReceipt, recipient: string) {
 		row.recipient === recipient &&
 		typeof row.state === 'string' &&
 		Object.hasOwn(dispositions, row.state) &&
+		(row.sent_at === undefined || validSentTimes([row.sent_at], 1)) &&
 		typeof row.reference === 'string' &&
 		/^ws-[a-f0-9]{32}$/.test(row.reference)
 	)
+}
+
+export function canRepeat(row: AmandaReceipt): row is AmandaReceipt & { sent_at: number } {
+	return row.state === 'accepted' && !!row.sent_at
 }
 
 export function readStatus(value: AmandaStatus, eligible: string[]) {
@@ -249,7 +265,11 @@ export function readPreview(
 		result.recipients.some(
 			(address, i) => address !== input.recipients[i] || !allowed.has(address)
 		) ||
-		result.receipts.some(row => input.recipients.includes(row.recipient)) ||
+		!validSentTimes(result.last_sent_at, input.recipients.length) ||
+		result.receipts.some(row => {
+			const index = input.recipients.indexOf(row.recipient)
+			return index >= 0 && (!canRepeat(row) || (result.last_sent_at?.[index] ?? 0) < row.sent_at)
+		}) ||
 		typeof result.footer !== 'string' ||
 		!result.footer.trim() ||
 		typeof result.fingerprint !== 'string' ||

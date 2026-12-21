@@ -791,3 +791,29 @@ test('saved reviews and group changes fetch only an empty owner snapshot, and dr
 	assert.equal(page.companies.value, undefined)
 	assert.equal(page.message.value, '')
 })
+
+test('previous send evidence remains visible and selectable only in Amanda for every supported source', async () => {
+	const sent = ['outreach','campaign_https','campaign_smtp','api_mail'].map((history_source,i)=>({
+		...reviewRows[i],status:'already_sent',reason:'positive_send_evidence',last_sent_at:1720000000,history_source,
+	}))
+	const pending = {...sent[0],...reviewRows[4],reason:'pending_or_unknown_send'}
+	const suppressed = {...sent[0],...reviewRows[5],status:'blocked',reason:'suppressed'}
+	const items = [...sent,pending,suppressed]
+	const savedReview = reviewedGroup(items,23)
+	const page = await previewPage(amandaProps(items),{submitManualBulkMail: async()=>savedReview})
+	await page.preview()
+	assert.deepEqual([...page.eligibleRecipients.value],sent.map(s=>s.delivery_address))
+	page.filter.value = 'already_sent'
+	assert.equal(page.visibleRows.value.length,4)
+	assert.match(page.visibleColumns.value.find(c=>c.key==='status').render(sent[0]),/已发过.*可再次/)
+	assert.equal(savedReview.snapshot.rows[0].status,'already_sent')
+	const parent = await composer({amanda:true})
+	parent.review.value = savedReview
+	assert.deepEqual([...parent.eligibleRecipients.value],sent.map(s=>s.delivery_address))
+	const resend = await composer()
+	resend.review.value = savedReview
+	assert.equal(resend.eligibleRecipients.value.length,0)
+	for(const bad of [{history_source:'unverified'},{last_sent_at:0},{last_sent_at:1.2},{last_sent_at:Infinity},{reason:'pending_or_unknown_send'},{company_ids:[6]}])
+		assert.equal(amandaSheet.canReviewAmanda({...sent[0],...bad}),false)
+	assert.match(sendHistory.sentLabel(1720000000),/已发过.*2024.*17:46/)
+})
