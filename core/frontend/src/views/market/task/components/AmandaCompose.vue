@@ -57,7 +57,7 @@
 			</n-button>
 			<p v-if="restored && !prepared">
 				已恢复名单 #{{ activeId }} ·
-				{{ capacity / 50 }} 组。已提交或待核实的地址已锁定。请重新核对未提交项，不会自动发送。
+				{{ capacity / 50 }} 组。已发过的邮箱可再次勾选。请核对本次名单，不会自动发送。
 			</p>
 		</div>
 		<template v-if="identity">
@@ -242,6 +242,12 @@
 						{{ allowance }} 封
 					</span>
 				</p>
+				<p v-if="repeatCount" role="status" class="repeat-note">
+					已选中 {{ repeatCount }} 位发过邮件的客户，可再次发送。上次发送时间按北京时间显示。
+				</p>
+				<p v-if="refreshedAttempts" class="text-secondary mt-8px" role="status">
+					已保留未提交的勾选。刚发过的邮箱需要再次勾选，结果待核实的邮箱暂不可选。
+				</p>
 				<n-flex class="mt-12px" align="center">
 					<n-input
 						v-model:value="countText"
@@ -296,6 +302,7 @@
 									.join(' · ')
 							}} </span
 						><span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
+						<span v-else-if="prior.has(email)" class="sent-mark">{{ prior.get(email) }}</span>
 					</n-checkbox>
 				</n-checkbox-group>
 				<select
@@ -420,6 +427,9 @@
 						(prepared.review_ids ?? [prepared.review_id]).join('、#')
 					}}
 				</p>
+				<p v-if="repeatCount" class="repeat-note" role="status">
+					本次将再次发送给 {{ repeatCount }} 位客户。上次发送时间按北京时间显示。
+				</p>
 				<section v-if="prepared.send_at" class="time-lines" aria-label="核对定时时间">
 					<strong>定时发送 · {{ prepared.recipients.length }} 封</strong>
 					<div v-for="line in times(prepared.send_at, timing.zone)" :key="line">{{ line }}</div>
@@ -448,6 +458,9 @@
 					>
 					<span v-if="contactLabel(reviewAddress)" class="contact-detail">{{
 						contactLabel(reviewAddress)
+					}}</span>
+					<span v-if="prior.has(reviewAddress)" class="sent-mark">{{
+						prior.get(reviewAddress)
 					}}</span>
 					<h4>{{ reviewCopy.subject }}</h4>
 					<pre v-if="!prepared.design" dir="auto">{{ reviewCopy.body }}</pre>
@@ -483,13 +496,19 @@
 				<div v-if="prepared.personalized" class="personal-review" aria-label="逐封最终内容">
 					<article v-for="(item, i) in prepared.personalized" :key="item.recipient">
 						<strong>{{ i + 1 }} · {{ item.recipient }}</strong>
+						<span v-if="prior.has(item.recipient)" class="sent-mark">{{
+							prior.get(item.recipient)
+						}}</span>
 						<h4>{{ item.subject }}</h4>
 						<pre>{{ item.body }}</pre>
 					</article>
 				</div>
 				<template v-else>
 					<ul class="addresses my-12px" aria-label="已审核收件人">
-						<li v-for="email in prepared.recipients" :key="email">{{ email }}</li>
+						<li v-for="email in prepared.recipients" :key="email">
+							{{ email }}
+							<span v-if="prior.has(email)" class="sent-mark">{{ prior.get(email) }}</span>
+						</li>
 					</ul>
 				</template>
 				<small v-if="prepared.personalized">每封邮件都会附上以下签名和独立退订链接。</small>
@@ -662,6 +681,7 @@ import {
 	type BatchText,
 } from '../batch-draft'
 import ComposeDraft from './ComposeDraft.vue'
+import { sentLabel } from '../send-history'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useUserStore } from '@/store'
@@ -679,6 +699,7 @@ import {
 	type AmandaReceipt,
 	type AmandaPreview,
 	batchCapacity,
+	canRepeat,
 	fitsDesignRequest,
 	dispositions,
 	hold,
@@ -1014,15 +1035,35 @@ const stopping = ref(false)
 const needsRefresh = ref(false)
 type Attempt = { recipient: string; pending: boolean; result?: AmandaReceipt }
 const attempts = ref<Attempt[]>([])
+const refreshedAttempts = ref(false)
 const sendingPosition = ref(0)
 // A broken HTTP response does not prove the provider never saw the message.
 const unresolved = ref(new Set<string>())
 const blocked = computed(() => {
 	const map = new Map<string, string>()
 	for (const email of unresolved.value) map.set(email, '请核实回执')
-	for (const row of status.value?.receipts ?? []) map.set(row.recipient, dispositions[row.state])
+	for (const row of status.value?.receipts ?? [])
+		if (!canRepeat(row))
+			map.set(row.recipient, row.state === 'accepted' ? '请核实回执' : dispositions[row.state])
 	return map
 })
+// Draft evidence follows eligible order. The final preview follows the
+// owner's selection order, which need not be the same.
+const draftTimes = ref<number[]>([])
+const prior = computed(() => {
+	const times = new Map<string, number>()
+	function record(email: string, at?: number) {
+		if (at && at > (times.get(email) ?? 0)) times.set(email, at)
+	}
+	eligible.value.forEach((email, i) => record(email, draftTimes.value[i]))
+	for (const receipt of status.value?.receipts ?? []) {
+		if (canRepeat(receipt)) record(receipt.recipient, receipt.sent_at)
+	}
+	const preview = prepared.value
+	preview?.recipients.forEach((email, i) => record(email, preview.last_sent_at?.[i]))
+	return new Map(Array.from(times, ([email, at]) => [email, sentLabel(at)]))
+})
+const repeatCount = computed(() => selected.value.filter(email => prior.value.has(email)).length)
 const lookup = computed<AmandaLookup>(() => {
 	if (props.otherCampaign || !activeId.value) return { review_id: 0 }
 	const ids = props.reviewIds ?? reopened.value?.review_ids
@@ -1382,6 +1423,8 @@ function reset() {
 	local.value = undefined
 	recent.value = undefined
 	resumedAddresses.value = []
+	draftTimes.value = []
+	refreshedAttempts.value = false
 	fieldMode.value = false
 	overrides.value = {}
 	cursor.value = 0
@@ -1503,7 +1546,9 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 		if (version !== revision) return
 		const ids = lookup.value.review_ids ?? [lookup.value.review_id]
 		const restore =
-			capacity.value && value.can_set_limit === true && (!editor || needsRefresh.value)
+			capacity.value &&
+			value.can_set_limit === true &&
+			(!editor || needsRefresh.value || unresolved.value.size > 0)
 		if (restore) {
 			const data = await request('amanda_batch_draft', { action: 'get', review_ids: ids })
 			if (version !== revision) return
@@ -1513,7 +1558,10 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 				resumedAddresses.value = row.eligible
 			}
 			status.value = readStatus(value, eligible.value)
-			for (const address of row.attempted ?? []) unresolved.value.add(address)
+			draftTimes.value = row.last_sent_at ?? []
+			// The server compares attempts to their own receipts. An older
+			// acceptance for this address cannot resolve a later lost response.
+			unresolved.value = new Set([...(row.attempted ?? []), ...(row.pending ?? [])])
 			editor?.leave()
 			editor = createEditor(row)
 			draftProblem.value = false
@@ -1540,13 +1588,18 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 						.map(c => [c.recipient, c])
 				)
 				fieldMode.value = d.individual
-				selected.value = d.recipients.filter(email => !blocked.value.has(email))
+				// Refresh after a partial send starts with untouched recipients.
+				// Prior successes stay selectable for a deliberate repeat.
+				const justAttempted = new Set(attempts.value.map(item => item.recipient))
+				refreshedAttempts.value = justAttempted.size > 0
+				selected.value = d.recipients.filter(
+					email => !blocked.value.has(email) && !justAttempted.has(email)
+				)
 			}
 		} else {
 			if (reopened.value && !editor) throw new Error()
 			status.value = readStatus(value, eligible.value)
 		}
-		for (const row of value.receipts) unresolved.value.delete(row.recipient)
 		needsRefresh.value = false
 		attempts.value = []
 		// The owner already picked this list. Preserve their whole choice even
@@ -1935,6 +1988,11 @@ async function send() {
 .personal-review h4 {
 	margin: 10px 0;
 }
+/* The modal compensates for the hidden desktop scrollbar with a right margin.
+   Let that margin fit within the page instead of adding it to 100% in WebKit. */
+:global(html:has(.amanda):has(.schedules)) {
+	width: auto;
+}
 .amanda {
 	overflow-wrap: anywhere;
 }
@@ -1984,6 +2042,25 @@ dd {
 pre {
 	font: inherit;
 	white-space: pre-wrap;
+}
+.sent-mark,
+.repeat-note {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--color-text-1);
+	background: rgba(232, 158, 25, 0.16);
+	border-radius: 5px;
+}
+.sent-mark {
+	display: inline-block;
+	box-sizing: border-box;
+	max-width: 100%;
+	margin-block: 2px;
+	padding: 2px 6px;
+}
+.repeat-note {
+	padding: 8px 10px;
+	margin-top: 8px;
 }
 .signature {
 	padding-top: 12px;

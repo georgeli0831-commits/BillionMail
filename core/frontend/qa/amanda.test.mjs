@@ -1,6 +1,7 @@
 import test from 'node:test'
 import * as scheduling from '../src/views/market/task/amanda-schedule.ts'
 import * as helpers from '../src/views/market/task/amanda.ts'
+import * as history from '../src/views/market/task/send-history.ts'
 import * as mailGroups from '../src/views/mail-groups/groups.ts'
 import * as mailDesign from '../src/views/mail-design/design.ts'
 import * as mergeCopy from '../src/views/market/task/merge-copy.ts'
@@ -120,6 +121,7 @@ async function mount({
 			'@/store': { useUserStore: () => ({ isLogin: true, login: { token: 'fixture' } }) },
 			'@/views/overview/mail-health': { ...health, requestHealth },
 			'../amanda': helpers,
+			'../send-history': history,
 			'../amanda-schedule': scheduling,
 			'./AmandaSchedules.vue': {},
 			'../batch-draft': batchDraft,
@@ -310,7 +312,7 @@ test('a different sender, reply mailbox, entity, exact addresses or content, sta
 		assert.equal(calls.length, 2)
 	}
 })
-test('only new eligible addresses and a valid body can be reviewed', async () => {
+test('only eligible, unique addresses and a valid body can be reviewed', async () => {
 	const { page, props } = await mount()
 	for (const value of [[], [recipients[0], recipients[0]], ['new@example.invalid']]) {
 		page.selected.value = value
@@ -904,7 +906,7 @@ test('switching review IDs clears list text, selected overrides and every approv
 	assert.equal(dispatches().length,0)
 })
 
-test('restored selection excludes server accepted, in-flight and unknown addresses even without local markers',async()=>{
+test('restored selection excludes unresolved and malformed receipts even without local markers',async()=>{
 	const server = new Map()
 	const first = await mount({server})
 	first.unmount()
@@ -1342,4 +1344,99 @@ test('only a valid schedule list can display a pending cancellation control', ()
 	]) {
 		assert.throws(() => scheduling.readSchedules({ items }))
 	}
+})
+
+test('an accepted delivery is a reminder: allow reselect, review and explicitly resend only the selected address', async () => {
+	const [a,b,c] = recipients
+	const stamp = 1_720_000_000
+	const old = { ...receipt(a), sent_at: stamp }
+	const status = { receipts: [old, { ...receipt(a, 'accepted', 2), sent_at: stamp + 3600 }, receipt(b, 'unknown', 3)] }
+	const { page, dispatches } = await mount({
+		status,
+		preview: input => prepare(input, { ...status, last_sent_at: [stamp + 3600] }),
+	})
+	assert.equal(page.blocked.value.has(a),false)
+	assert.equal(page.blocked.value.has(b),true)
+	assert.deepEqual([...page.available.value], [a,c])
+	page.selectFirst(2)
+	assert.deepEqual([...page.selected.value], [a,c])
+	page.selected.value = [a]
+	assert.equal(page.repeatCount.value,1)
+	assert.equal(page.prior.value.get(a),history.sentLabel(stamp + 3600))
+	await review(page)
+	assert.ok(page.confirming.value)
+	assert.equal(dispatches().length,0)
+	await page.send()
+	assert.equal(dispatches().length,1)
+	assert.deepEqual(dispatches()[0].input.recipients,[a])
+	assert.equal('last_sent_at' in dispatches()[0].input, false)
+	await page.send()
+	assert.equal(dispatches().length,1)
+})
+
+test('a newer lost response stays blocked despite a prior positive receipt after reopening the same draft', async () => {
+	const server = new Map()
+	const first = await mount({server})
+	first.unmount()
+	await new Promise(resolve=>setImmediate(resolve))
+	const old = { ...receipt(recipients[0]), sent_at: 1_720_000_000 }
+	const draft = server.get('8')
+	draft.attempted = [recipients[0]]
+	draft.pending = [recipients[1]]
+	draft.last_sent_at = [old.sent_at,old.sent_at,0]
+	const restored = await mount({ server, status:{ receipts:[old] } })
+	assert.equal(restored.page.blocked.value.has(recipients[0]),true)
+	assert.equal(restored.page.blocked.value.has(recipients[1]),true)
+	assert.deepEqual([...restored.page.selected.value], recipients.slice(2))
+	restored.page.selectFirst(1)
+	assert.deepEqual([...restored.page.selected.value], recipients.slice(2))
+	assert.throws(()=>batchDraft.readBatch({...draft,pending:['alien@example.invalid']},[8]))
+})
+
+test('preview reminders follow selected order, validate times and reject unresolved mixed history', async () => {
+	const stamp = 1_720_000_000
+	const { page } = await mount({preview: input => prepare(input, {last_sent_at:[stamp,0]})})
+	page.selected.value = [recipients[2],recipients[0]]
+	await review(page)
+	assert.equal(page.repeatCount.value,1)
+	assert.equal(page.prior.value.get(recipients[2]),history.sentLabel(stamp))
+	assert.equal(page.prior.value.has(recipients[0]),false)
+	for(const last_sent_at of [[0],[-1,0],[1.5,0],[null,0],[253402300800,0],{},null]){
+		assert.throws(()=>helpers.readPreview(
+			{...page.prepared.value,last_sent_at},page.input.value,recipients,settings,Date.now()/1000
+		))
+		assert.throws(()=>batchDraft.readBatch({review_ids:[8],version:0,eligible:recipients.slice(0,2),last_sent_at},[8]))
+	}
+	for(const bad of ['sending','unknown','rejected']){
+		const receipts = [{...receipt(recipients[2]),sent_at:stamp},receipt(recipients[2],bad,2)]
+		assert.throws(()=>helpers.readPreview(
+			{...page.prepared.value,receipts},page.input.value,recipients,settings,Date.now()/1000
+		))
+	}
+})
+
+test('after an interrupted send, a confirmed address can be checked again but is not silently resumed', async () => {
+	const server = new Map()
+	const status = { receipts: [] }
+	const {page,dispatches} = await mount({
+		server,status,dispatch(input) {
+			if (input.index === 1) throw new Error('offline')
+			const accepted = {...receipt(input.recipients[0]),sent_at: 1720000000}
+			status.receipts.push(accepted)
+			server.get('8').attempted = []
+			return accepted
+		},
+	})
+	await review(page)
+	await page.send()
+	await page.refresh()
+	assert.equal(page.refreshedAttempts.value,true)
+	assert.deepEqual([...page.selected.value],[recipients[2]])
+	assert.equal(page.prior.value.has(recipients[0]),true)
+	assert.equal(page.blocked.value.has(recipients[1]),true)
+	page.selectFirst(2)
+	assert.deepEqual([...page.selected.value],[recipients[0],recipients[2]])
+	assert.equal(page.batchReviewed.value,false)
+	await page.send()
+	assert.equal(dispatches().length,2)
 })

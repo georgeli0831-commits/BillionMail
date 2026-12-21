@@ -196,7 +196,9 @@
 					@click="checkHistory"
 					>重新核对</n-button
 				>
-				<small>按后台回执匹配，已发过指邮件服务已受理。未查到不代表从未联系。</small>
+				<small
+					>已发过仅作提醒，可再次勾选。时间为邮件服务受理时间（北京时间）。未查到不代表从未联系。</small
+				>
 			</div>
 			<div ref="listStart" class="sheet-filters">
 				<n-select
@@ -365,7 +367,12 @@ import CompanyHistory from './CompanyHistory.vue'
 import type { GroupInfo, GroupProfile } from '@/views/mail-groups/groups'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
-import { matchHistory, type HistoryEntry, type CompanyHistoryEntry } from '../send-history'
+import {
+	matchHistory,
+	sentLabel,
+	type HistoryEntry,
+	type CompanyHistoryEntry,
+} from '../send-history'
 import { parseLocalFile } from '@/views/outreach/sourcing/parser-client'
 import type { ParsedSheet } from '@/views/outreach/sourcing/parser-core'
 import { parseBatchCount } from '../amanda'
@@ -605,7 +612,11 @@ const filtered = computed(() => {
 	if (historyState.value !== 'ready') return []
 	return filterRecipients(rows, 'available', search.value, selected.value).filter(row => {
 		const item = matches.value.get(row.key)
-		return kind === 'sent' ? !!item?.sent_at : kind === 'unknown' ? !!item && !item.sent_at : !item
+		return kind === 'sent'
+			? !!item?.sent_at && !item.pending
+			: kind === 'unknown'
+				? !!item?.pending
+				: !item
 	})
 })
 const selectedHere = computed(
@@ -658,7 +669,7 @@ const allValid = computed(() =>
 	selectedAddresses(report.value?.rows ?? [], undefined, selectionLimit.value)
 )
 const sentCount = computed(
-	() => Array.from(matches.value.values()).filter(r => r.sent_at > 0).length
+	() => Array.from(matches.value.values()).filter(r => r.sent_at > 0 && !r.pending).length
 )
 const pendingCount = computed(() => matches.value.size - sentCount.value)
 const unmatched = computed(() =>
@@ -669,12 +680,7 @@ const historyLabel = (key: string) => {
 	if (historyState.value !== 'ready') return '未核实'
 	const row = matches.value.get(key)
 	if (!row) return '未查到发送记录'
-	if (!row.sent_at) return '结果待核实'
-	return (
-		'已发过 · ' +
-		new Date(row.sent_at * 1000).toLocaleDateString('zh-CN') +
-		(row.pending ? ' · 另有待核实' : '')
-	)
+	return sentLabel(row.sent_at, row.pending)
 }
 let checking: AbortController | undefined
 async function checkHistory() {

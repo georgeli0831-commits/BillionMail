@@ -66,7 +66,12 @@
 				>。
 			</p>
 			<p class="text-secondary mt-12px mb-8px">
-				预检按邮箱去重，只查后台能核实的记录。其他系统或已经删除的历史需要人工核对。
+				<template v-if="amanda"
+					>同一批每个邮箱只发一封。已发过的可以再次选择，退订、禁止联系和结果待核实的邮箱会被排除。</template
+				>
+				<template v-else
+					>预检按邮箱去重，只查后台能核实的记录。其他系统或已经删除的历史需要人工核对。</template
+				>
 			</p>
 			<n-flex class="mb-12px" align="center">
 				<n-select
@@ -165,7 +170,7 @@ const emit = defineEmits<{ busy: [value: boolean]; review: [value: BulkMailRevie
 const labels = {
 	invalid: '地址无效',
 	blocked: '禁止联系',
-	already_sent: '已有发送记录',
+	already_sent: props.amanda ? '已发过 · 可再次审核' : '已有发送记录',
 	review: '待核实',
 	eligible: props.amanda ? '可由你审核' : '符合预检条件',
 }
@@ -215,7 +220,7 @@ type PreviewTableRow = BulkMailPreviewRow & { key: number }
 const rows = ref<PreviewTableRow[] | null>(null)
 const eligibleRecipients = computed(() =>
 	(rows.value ?? [])
-		.filter(row => statusOf(row) === 'eligible')
+		.filter(row => (props.amanda ? canReviewAmanda(row) : statusOf(row) === 'eligible'))
 		.map(row => row.delivery_address ?? '')
 )
 const filter = ref('all')
@@ -289,7 +294,7 @@ const columns: DataTableColumns<PreviewTableRow> = [
 		},
 	},
 	{
-		title: '最近发送（新加坡时间）',
+		title: props.amanda ? '最近发送（北京时间）' : '最近发送（新加坡时间）',
 		key: 'last_sent_at',
 		minWidth: 180,
 		render: row => {
@@ -332,8 +337,8 @@ function formatDate(seconds?: number) {
 
 function statusOf(row: BulkMailPreviewRow): keyof typeof labels {
 	if (props.amanda) {
-		if (canReviewAmanda(row)) return 'eligible'
-		if (row.status === 'eligible') return 'review'
+		if (canReviewAmanda(row)) return row.status === 'already_sent' ? 'already_sent' : 'eligible'
+		if (row.status === 'eligible' || row.status === 'already_sent') return 'review'
 	}
 	return Object.hasOwn(labels, row.status) ? (row.status as keyof typeof labels) : 'review'
 }

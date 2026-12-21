@@ -1,8 +1,8 @@
 import type { BulkMailPreviewRow, BulkMailReview } from '@/api/modules/bulk-mail-preview'
 import { AMANDA_SHEET_LIMIT, RECIPIENT_LIMIT, recipientAddress } from './sheet-recipients.ts'
 
-// The shared precheck still reports missing opt-in as "review". Amanda alone
-// may take that precise finding to owner review. Never mutate the shared row.
+// Amanda's owner may review a previous successful send. Keep the evidence
+// and shared assessment intact for the other channels and for the reminder.
 export function canReviewAmanda(row: BulkMailPreviewRow) {
 	return (
 		typeof row.delivery_address === 'string' &&
@@ -10,10 +10,19 @@ export function canReviewAmanda(row: BulkMailPreviewRow) {
 		row.delivery_address.toLowerCase() === row.email &&
 		Array.isArray(row.company_ids) &&
 		!row.company_ids.length &&
-		(row.last_sent_at === undefined || row.last_sent_at === 0) &&
-		(row.history_source === undefined || row.history_source === '') &&
-		((row.status === 'eligible' && row.reason === 'opt_in_without_matching_send') ||
-			(row.status === 'review' && row.reason === 'missing_email_opt_in'))
+		(row.status === 'already_sent'
+			? row.reason === 'positive_send_evidence' &&
+				typeof row.last_sent_at === 'number' &&
+				Number.isSafeInteger(row.last_sent_at) &&
+				row.last_sent_at > 0 &&
+				row.last_sent_at <= 253402300799 &&
+				['outreach', 'campaign_https', 'campaign_smtp', 'api_mail'].includes(
+					row.history_source ?? ''
+				)
+			: (row.last_sent_at === undefined || row.last_sent_at === 0) &&
+				(row.history_source === undefined || row.history_source === '') &&
+				((row.status === 'eligible' && row.reason === 'opt_in_without_matching_send') ||
+					(row.status === 'review' && row.reason === 'missing_email_opt_in')))
 	)
 }
 

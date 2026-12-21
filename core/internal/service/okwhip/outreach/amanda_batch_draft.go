@@ -37,7 +37,9 @@ type batchSummary struct {
 }
 
 type AmandaBatchDraftData struct {
-	Profiles []AmandaGroupProfile `json:"profiles,omitempty"`
+	Pending    []string             `json:"pending,omitempty"`
+	LastSentAt []int64              `json:"last_sent_at,omitempty"`
+	Profiles   []AmandaGroupProfile `json:"profiles,omitempty"`
 	batchSummary
 	Version   int64            `json:"version"`
 	Eligible  []string         `json:"eligible,omitempty"`
@@ -49,8 +51,9 @@ type AmandaBatchDraftData struct {
 // The server alone appends attempts. If an acknowledgement is lost between
 // devices, absence from the receipt table cannot be interpreted as "unsent".
 type batchContent struct {
-	Draft     AmandaBatchText `json:"draft"`
-	Attempted []string        `json:"attempted"`
+	PriorReceipt map[string]string `json:"prior_receipt,omitempty"`
+	Draft        AmandaBatchText   `json:"draft"`
+	Attempted    []string          `json:"attempted"`
 }
 
 func batchAAD(actor int64, ids string, version, stamp int64) []byte {
@@ -122,19 +125,42 @@ func (b batchContent) valid(eligible []string) bool {
 	return err == nil && len(raw) <= maxPersonalizedBytes && unique(addresses)
 }
 
-func (b *batchContent) change(in AmandaBatchDraftInput, eligible []string, receipts []AmandaReceipt) error {
+// Never clear a new, possibly interrupted submission just because the
+// address has an older accepted receipt. Receipts arrive ordered by ledger ID.
+func (b *batchContent) reconcile(receipts []AmandaReceipt) (map[string]bool, map[string]string) {
 	blocked := make(map[string]bool)
-	for _, address := range b.Attempted {
+	latest := make(map[string]string)
+	for _, r := range receipts {
+		if !r.accepted() {
+			blocked[r.Recipient] = true
+			continue
+		}
+		latest[r.Recipient] = r.Reference
+	}
+	b.Attempted = slices.DeleteFunc(b.Attempted, func(address string) bool {
+		if !blocked[address] && latest[address] != "" && latest[address] != b.PriorReceipt[address] {
+			delete(b.PriorReceipt, address)
+			return true
+		}
 		blocked[address] = true
-	}
-	for _, receipt := range receipts {
-		blocked[receipt.Recipient] = true
-	}
+		return false
+	})
+	return blocked, latest
+}
+
+func (b *batchContent) change(in AmandaBatchDraftInput, eligible []string, receipts []AmandaReceipt) error {
+	blocked, latest := b.reconcile(receipts)
 	if in.Action == "mark" {
 		if blocked[in.Recipient] || !slices.Contains(b.Draft.Recipients, in.Recipient) {
 			return ErrSelection
 		}
 		b.Attempted = append(b.Attempted, in.Recipient)
+		if ref := latest[in.Recipient]; ref != "" {
+			if b.PriorReceipt == nil {
+				b.PriorReceipt = make(map[string]string)
+			}
+			b.PriorReceipt[in.Recipient] = ref
+		}
 	} else {
 		for _, address := range in.Draft.Recipients {
 			if blocked[address] {
@@ -178,10 +204,11 @@ func AmandaBatchDraft(ctx context.Context, db gdb.DB, actor int64, in AmandaBatc
 		}
 		// transaction has verified every immutable review belongs to this
 		// owner. Match the exact delivery spelling, never an alternate alias.
-		var eligible []string
+		var eligible, keys []string
 		for _, row := range a.review.Snapshot.Rows {
 			if bulkmail.AmandaReviewRecipient(row) && row.DeliveryAddress != "" {
 				eligible = append(eligible, row.DeliveryAddress)
+				keys = append(keys, row.Email)
 			}
 		}
 		if len(eligible) == 0 {
@@ -203,11 +230,22 @@ func AmandaBatchDraft(ctx context.Context, db gdb.DB, actor int64, in AmandaBatc
 		}
 		if in.Action == "get" {
 			out.Eligible = eligible
+			history, err := bulkmail.DraftHistoryTx(ctx, tx, keys)
+			if err != nil {
+				return err
+			}
+			for i, item := range history {
+				out.LastSentAt = append(out.LastSentAt, item.LastSentAt)
+				if item.PendingOrUnknown {
+					out.Pending = append(out.Pending, eligible[i])
+				}
+			}
 			out.Profiles, err = loadGroupProfiles(tx.Ctx(ctx), actor, eligible)
 			if err != nil {
 				return err
 			}
 			if out.Version > 0 {
+				content.reconcile(a.status.Receipts)
 				out.Draft, out.Attempted = &content.Draft, content.Attempted
 			}
 			return nil

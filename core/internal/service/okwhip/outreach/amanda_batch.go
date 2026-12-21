@@ -59,13 +59,13 @@ func (a *amandaSnapshot) loadSelections(ctx context.Context, tx gdb.TX, in Amand
 		args = append(args, strconv.FormatInt(id, 10))
 	}
 	marks := strings.Repeat("?,", len(ids)-1) + "?"
-	rows, err := tx.Ctx(ctx).GetAll(`SELECT reference,state,evidence->>'delivery_address' AS recipient
+	rows, err := tx.Ctx(ctx).GetAll(`SELECT reference,state,sent_at,evidence->>'delivery_address' AS recipient
   FROM okwhip_outreach_deliveries WHERE mailbox=? AND actor=? AND evidence->>'amanda_review_id' IN (`+marks+`) ORDER BY id`, args...)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		a.status.Receipts = append(a.status.Receipts, AmandaReceipt{Recipient: r["recipient"].String(), State: r["state"].String(), Reference: r["reference"].String()})
+		a.status.Receipts = append(a.status.Receipts, AmandaReceipt{SentAt: r["sent_at"].Int64(), Recipient: r["recipient"].String(), State: r["state"].String(), Reference: r["reference"].String()})
 	}
 	return nil
 }
