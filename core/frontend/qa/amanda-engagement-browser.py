@@ -116,7 +116,7 @@ def exercise(browser, width, device, args, template):
         expect(modal.locator('article')).to_have_count(3)
         modal.locator('input').fill('BRIDGE')
         expect(modal).to_contain_text('有打开信号 · 1 人 · 2 封')
-        modal.locator('select').select_option(label='名单 #6')
+        modal.get_by_label('按发送名单筛选').select_option(label='名单 #6')
         expect(modal).to_contain_text('有打开信号 · 1 人 · 1 封')
         expect(modal).to_contain_text('打开信号 3 次')
         button('刷新记录').click()

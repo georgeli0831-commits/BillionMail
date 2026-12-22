@@ -62,16 +62,18 @@ async function run(keys: string[]) {
 		for (const [email, entry] of matches) {
 			if (entry.pending) pending++
 			else sent++
-			hits.value.push({ email, label: sentLabel(entry.sent_at, entry.pending) })
+			hits.value.push({ email, label: sentLabel(entry.sent_at, entry.pending, entry) })
 		}
 		message.value =
 			'按后台回执核对，已发过 ' +
 			sent +
+			'，有退信 ' +
+			[...matches.values()].filter(entry => entry.bounce_reason).length +
 			'，结果待核实 ' +
 			pending +
 			'，未查到 ' +
 			(keys.length - matches.size) +
-			'。已发过可再次选择。时间按北京时间显示。'
+			'。受理不保证送达。时间按北京时间显示。'
 	} catch {
 		if (request === task) message.value = '回执核对失败，请重试。'
 	} finally {

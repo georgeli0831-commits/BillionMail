@@ -80,7 +80,8 @@ func TestAmandaDesignPostgres(t *testing.T) {
 		t.Fatalf("batch read %v", err)
 	}
 	var sent []outreachsmtp.Message
-	s := amandaService{now: func() time.Time { return time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC) }, send: func(_ context.Context, m outreachsmtp.Message) error {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	s := amandaService{now: func() time.Time { return now }, send: func(_ context.Context, m outreachsmtp.Message) error {
 		sent = append(sent, m)
 		return nil
 	}}
@@ -108,6 +109,9 @@ func TestAmandaDesignPostgres(t *testing.T) {
 	}
 	count("okwhip_outreach_deliveries", 0)
 	for index, copy := range d.Personalized {
+		if index > 0 {
+			now = now.Add(time.Minute)
+		}
 		c.Index = &index
 		receipt, err := s.dispatch(ctx, db, actor, c)
 		if err != nil || len(sent) != index+1 || sent[index].Body != copy.Body || !reflect.DeepEqual(sent[index].Design, d.Design) {

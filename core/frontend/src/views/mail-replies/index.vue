@@ -202,7 +202,9 @@
 								>{{ row.followup.paused ? '跟进已暂停' : row.followup.date + ' 补件' }} ·
 								{{ row.followup.note }}</small
 							>
-							<small v-if="row.feedback" class="warning">{{ feedbackName(row.feedback) }}</small>
+							<small v-if="row.feedback" class="warning">{{
+								bounceLabel(row) || feedbackName(row.feedback)
+							}}</small>
 						</button>
 						<div class="row-actions">
 							<span v-if="row.unread" class="unread">{{ row.unread }} 未读</span>
@@ -267,7 +269,7 @@
 					<small v-else-if="active.unread === 0 && latestIncoming(active)">已读</small>
 					<p v-if="active.company">{{ active.company }}</p>
 					<p v-if="active.feedback" class="warning">
-						最近反馈 · {{ feedbackName(active.feedback) }}
+						最近反馈 · {{ bounceLabel(active) || feedbackName(active.feedback) }}
 						{{ active.feedback_at ? format(active.feedback_at) : '' }}
 					</p>
 					<div v-if="active.followup || active.can_plan" class="plan">
@@ -508,7 +510,13 @@ import QuickGroups from '@/views/mail-groups/QuickGroups.vue'
 import AmandaWriter from '../market/task/components/AmandaWriter.vue'
 import { readGroups, type GroupInfo } from '@/views/mail-groups/groups'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
-import { displayName, dispositions, mailbox, matchesReceipt } from '../market/task/amanda'
+import {
+	bounceLabel,
+	displayName,
+	dispositions,
+	mailbox,
+	matchesReceipt,
+} from '../market/task/amanda'
 import { inbox, refreshInbox } from './inbox'
 import ReplySettings from './ReplySettings.vue'
 import type { Preferences } from './preferences'

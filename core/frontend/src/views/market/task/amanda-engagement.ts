@@ -1,3 +1,6 @@
+import { validDelivery, type Delivery } from './delivery.ts'
+export { bounceLabels, bounceLabel } from './delivery.ts'
+
 interface TrackedLink {
 	label: string
 	url: string
@@ -5,7 +8,8 @@ interface TrackedLink {
 	last_click: number
 }
 type Variant = 'A' | 'B' | 'C' | 'D'
-export interface Engagement {
+export interface Engagement extends Delivery {
+	replies?: number
 	campaign_id?: string
 	variant?: Variant | ''
 	channel?: 'amanda' | 'directmail' | ''
@@ -73,6 +77,8 @@ export function readEngagement(report: EngagementReport) {
 			typeof row.tracked !== 'boolean' ||
 			typeof row.replied !== 'boolean' ||
 			typeof row.suppressed !== 'boolean' ||
+			!validDelivery(row) ||
+			(row.replies !== undefined && !count(row.replies)) ||
 			!count(row.opens) ||
 			!timestamp(row.last_open) ||
 			!count(row.automated) ||
@@ -116,9 +122,11 @@ export function matches(row: Engagement, filter: Filter) {
 		case 'replied':
 			return row.replied
 		case 'priority':
-			return !row.suppressed && (row.replied || (row.tracked && clicks(row) > 0))
+			return (
+				!row.suppressed && !row.bounce_reason && (row.replied || (row.tracked && clicks(row) > 0))
+			)
 		case 'silent':
-			return row.tracked && row.opens === 0 && !row.replied && !clicks(row)
+			return !row.bounce_reason && row.tracked && row.opens === 0 && !row.replied && !clicks(row)
 		case 'untracked':
 			return !row.tracked
 		case 'automated':
@@ -132,9 +140,12 @@ export function searchRows(rows: Engagement[], query: string, review: number) {
 		row =>
 			(!review || row.review_id === review) &&
 			(!term ||
-				[row.recipient, row.company, row.subject, ...row.links.map(link => link.label)].some(
-					value => value.toLowerCase().includes(term)
-				))
+				[
+					row.recipient,
+					row.company,
+					row.subject,
+					...row.links.flatMap(link => [link.label, link.url]),
+				].some(value => value.toLowerCase().includes(term)))
 	)
 }
 
@@ -159,7 +170,7 @@ export const segments = {
 export type Segment = keyof typeof segments
 
 // One message per mailbox. A repeat campaign must not double-count a customer.
-// Reply timestamps are unavailable, so classify the latest *sent* message.
+// Use the latest *sent* message; a delayed reply belongs to the original send.
 export function latestCustomers(rows: Engagement[]) {
 	const latest = new Map<string, Engagement>()
 	for (const row of rows) {
@@ -171,6 +182,7 @@ export function latestCustomers(rows: Engagement[]) {
 
 export function inSegment(row: Engagement, key: Segment) {
 	if (row.suppressed) return key === 'stopped'
+	if (row.bounce_reason) return false
 	switch (key) {
 		case 'stopped':
 			return false
@@ -231,4 +243,14 @@ export function campaignReports(rows: Engagement[]) {
 			return { id, versions, time }
 		})
 		.sort((a, b) => b.time - a.time)
+}
+
+// Count letters here. Interaction filters deduplicate *people* separately.
+export function deliverySummary(rows: Engagement[]) {
+	const bounced = rows.filter(row => row.bounce_reason)
+	return {
+		accepted: rows.length,
+		bounced: bounced.length,
+		unknown: rows.length - bounced.length,
+	}
 }

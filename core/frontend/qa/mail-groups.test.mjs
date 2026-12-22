@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as vue from 'vue'
+import * as histories from '../src/views/market/task/send-history.ts'
 import * as groups from '../src/views/mail-groups/groups.ts'
 import { componentAt, moduleAt } from './local-ai-fixtures.mjs'
 
@@ -54,6 +55,7 @@ async function setup(handler, overrides = {}) {
 				},
 			},
 			'./groups': groups,
+			'../market/task/send-history': histories,
 		},
 		{ window: { setTimeout, clearTimeout }, AbortController },
 		{

@@ -10,6 +10,7 @@ export interface ThreadMessage {
 export interface MailThread {
 	company?: string
 	can_plan?: boolean
+	bounce_reason?: import('../market/task/delivery').Delivery['bounce_reason']
 	feedback?: string
 	feedback_at?: number
 	followup?: {

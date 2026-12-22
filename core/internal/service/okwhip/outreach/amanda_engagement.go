@@ -49,6 +49,8 @@ type AmandaEngagementData struct {
 	Truncated bool                  `json:"truncated"`
 }
 type AmandaEngagementRow struct {
+	DeliverySignals
+	Replies    int64              `json:"replies"`
 	Channel    string             `json:"channel"`
 	CampaignID string             `json:"campaign_id,omitempty"`
 	Variant    string             `json:"variant,omitempty"`
@@ -96,8 +98,11 @@ func AmandaEngagement(ctx context.Context, db gdb.DB, actor int64, _ AmandaSendI
  root.reference,root.sent_at,root.evidence->>'amanda_review_id' review_id,
  COALESCE(root.evidence->>'delivery_address',root.email) recipient,org.company_name,
  m.actor,m.thread_ref,m.delivery_ref,m.direction,m.event_key,m.stamp,m.content,
- EXISTS(SELECT 1 FROM okwhip_amanda_messages i WHERE i.actor=root.actor AND i.thread_ref=root.reference AND i.direction='in') replied,
- (feedback.kind IS NOT NULL OR EXISTS(SELECT 1 FROM okwhip_suppressions s
+ delivery.reason, delivery.bounced_at, response.replies, response.replied_at,
+ (EXISTS(SELECT 1 FROM okwhip_outreach_deliveries dx JOIN okwhip_mail_feedback fb
+ ON fb.line='outreach' AND fb.reference=dx.reference
+ WHERE dx.actor=root.actor AND dx.mailbox=root.mailbox AND dx.email=root.email AND fb.kind IN ('hard_bounce','complaint','unsubscribe'))
+ OR EXISTS(SELECT 1 FROM okwhip_suppressions s
  WHERE (s.kind='email' AND s.value=root.email) OR (s.kind='domain' AND
  (s.value=root.company_domain OR right(root.company_domain,length(s.value)+1)='.'||s.value)))) suppressed,
  COALESCE((SELECT json_agg(json_build_object('slot',t.slot,'label',t.label,'url',t.target,
@@ -106,14 +111,14 @@ func AmandaEngagement(ctx context.Context, db gdb.DB, actor int64, _ AmandaSendI
  FROM recent root LEFT JOIN links org ON org.email=root.email
  LEFT JOIN okwhip_amanda_messages m ON m.actor=root.actor AND m.thread_ref=root.reference
  AND m.delivery_ref=root.reference AND m.direction='out' AND m.event_key='out:'||root.reference
- `+lastFeedback+` ORDER BY root.sent_at DESC,root.id DESC`, actor, st.Sender, limit+1)
+ `+deliveryJoins+` ORDER BY root.sent_at DESC,root.id DESC`, actor, st.Sender, limit+1)
 	if err != nil {
 		return empty, ErrUnavailable
 	}
 	out := AmandaEngagementData{Enabled: st.TrackingAvailable, Rows: make([]AmandaEngagementRow, 0, len(rows)), Truncated: len(rows) > limit}
 	for _, r := range rows[:min(len(rows), limit)] {
 		item := AmandaEngagementRow{Channel: r["channel"].String(), CampaignID: r["campaign_id"].String(), Variant: r["variant"].String(),
-			Reference: r["reference"].String(), Recipient: r["recipient"].String(), Company: r["company_name"].String(), SentAt: r["sent_at"].Int64(), ReviewID: r["review_id"].Int64(), Replied: r["replied"].Bool(), Suppressed: r["suppressed"].Bool(), Links: []AmandaLinkSignal{}}
+			Reference: r["reference"].String(), Recipient: r["recipient"].String(), Company: r["company_name"].String(), SentAt: r["sent_at"].Int64(), ReviewID: r["review_id"].Int64(), DeliverySignals: readSignals(r), Replies: r["replies"].Int64(), Replied: r["replies"].Int64() > 0, Suppressed: r["suppressed"].Bool(), Links: []AmandaLinkSignal{}}
 		if r["content"].String() != "" {
 			if letter, err := readLetter(r); err == nil {
 				item.Subject = letter.Subject

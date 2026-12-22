@@ -135,6 +135,14 @@ func TestAmandaCampaignPostgres(t *testing.T) {
 		if r, e := s.dispatch(ctx, db, actor, c); e != nil || r.State != "accepted" {
 			t.Fatalf("delivery %d: %v, %v", i, r, e)
 		}
+		if i == 0 {
+			i++
+			if _, e := s.dispatch(ctx, db, actor, c); e != errBatchInterval || len(sent) != 1 {
+				t.Fatalf("DirectMail bypassed the interval: %v", e)
+			}
+			i--
+			now = now.Add(time.Minute)
+		}
 		if len(sent) != i+1 || sent[i].Subject != d.Personalized[i].Subject {
 			t.Fatal("wrong assignment")
 		}

@@ -89,12 +89,10 @@ func (s amandaService) syncInbox(ctx context.Context, db gdb.DB, actor int64, re
 			}
 		}
 		for _, v := range scan.Reports {
-			switch v.Kind {
-			case "hard_bounce", "soft_bounce", "policy_rejection":
-			default:
+			if !v.ValidClassification() {
 				return ErrUnavailable
 			}
-			if err := a.inboxFeedback(ctx, tx, v.Reference, v.Recipient, v.Kind); err != nil {
+			if err := a.storeInboxFeedback(ctx, tx, v); err != nil {
 				return err
 			}
 		}
@@ -125,14 +123,22 @@ func (s amandaService) syncInbox(ctx context.Context, db gdb.DB, actor int64, re
 // Revalidate the exact owner, mailbox, accepted reference and recipient after
 // the IMAP session. Never change acceptance history or store a DSN's contents.
 func (a amandaSnapshot) inboxFeedback(ctx context.Context, tx gdb.TX, ref, email, kind string) error {
+	return a.storeInboxFeedback(ctx, tx, outreachsmtp.AmandaDeliveryReport{Reference: ref, Recipient: email, Kind: kind})
+}
+
+func (a amandaSnapshot) storeInboxFeedback(ctx context.Context, tx gdb.TX, v outreachsmtp.AmandaDeliveryReport) error {
+	ref, email, kind := v.Reference, v.Recipient, v.Kind
 	if !threadRef.MatchString(ref) || !outreachsmtp.ValidAmandaRecipient(email) {
 		return ErrUnavailable
 	}
 	email = strings.ToLower(email)
-	r, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor)
- SELECT 'outreach',reference,?,mailbox,?,actor FROM okwhip_outreach_deliveries
+	// Only AliMail's own notices carry a UID here. Their original wire From
+	// must never be used to attribute a failure to a DirectMail delivery.
+	r, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor,reason)
+ SELECT 'outreach',reference,?,mailbox,?,actor,? FROM okwhip_outreach_deliveries
  WHERE actor=? AND mailbox=? AND reference=? AND email=? AND state='accepted'
- ON CONFLICT(line,reference,kind) DO NOTHING RETURNING id`, kind, a.now.Unix(), a.actor, a.status.Sender, ref, email)
+ AND (? OR coalesce(evidence->>'channel','amanda')<>'directmail')
+ ON CONFLICT(line,reference,kind) DO NOTHING RETURNING id`, kind, a.now.Unix(), v.Reason, a.actor, a.status.Sender, ref, email, v.UID == 0)
 	if err != nil || r.IsEmpty() || (kind != "hard_bounce" && kind != "unsubscribe") {
 		return err
 	}

@@ -7,6 +7,7 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_outreach_mailboxes (
  email TEXT PRIMARY KEY, name TEXT NOT NULL, credential TEXT NOT NULL, limits JSONB NOT NULL,
  active BOOLEAN NOT NULL, activated BIGINT NOT NULL, updated_by BIGINT NOT NULL)`,
+		amandaPaceDDL,
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_limits (
  id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0), stamp BIGINT NOT NULL,
  daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 0 AND 2000))`,
@@ -82,6 +83,10 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS okwhip_mail_feedback (
  id BIGSERIAL PRIMARY KEY,line TEXT NOT NULL, reference TEXT NOT NULL,kind TEXT NOT NULL,
  mailbox TEXT NOT NULL, stamp BIGINT NOT NULL, actor BIGINT NOT NULL, UNIQUE(line,reference,kind))`,
+		`ALTER TABLE okwhip_mail_feedback ADD COLUMN IF NOT EXISTS reason TEXT NOT NULL DEFAULT ''
+ CHECK(reason='' OR (kind='policy_rejection' AND reason IN ('ali_frequency','ali_spam'))
+ OR (kind='hard_bounce' AND reason IN ('invalid_address','invalid_domain'))
+ OR (kind='soft_bounce' AND reason='needs_review'))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_unmatched_resend_events (
  reference TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('complaint','hard_bounce','soft_bounce')),
  received_at BIGINT NOT NULL, reviewed_at BIGINT NOT NULL DEFAULT 0, reviewed_by BIGINT NOT NULL DEFAULT 0,

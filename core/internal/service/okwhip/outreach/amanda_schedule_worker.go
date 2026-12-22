@@ -76,6 +76,20 @@ func (s amandaService) updateSchedule(db gdb.DB, actor int64, j scheduledJob, st
 	return err == nil && !row.IsEmpty()
 }
 
+func (s amandaService) waitScheduled(ctx context.Context, delay time.Duration) error {
+	if s.wait != nil {
+		return s.wait(ctx, delay)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64) {
 	claim, done := context.WithTimeout(ctx, 10*time.Second)
 	j, ok := s.takeScheduled(claim, db, actor)
@@ -88,7 +102,7 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 		stop("已错过发送时间，请重新安排。")
 		return
 	}
-	for i := 0; i < j.Total; i++ {
+	for i := 0; i < j.Total; {
 		if j.copy.Draft.expired(s.now()) {
 			stop("已到发送截止时间，未发送部分不会自动补发。")
 			return
@@ -99,6 +113,25 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 		}
 		confirm := AmandaConfirm{AmandaDraft: j.copy.Draft, Fingerprint: j.copy.Fingerprint, Confirmed: true, Index: &i}
 		receipt, err := s.dispatchOne(ctx, db, actor, confirm, &j)
+		if err == errBatchInterval {
+			// Only a pre-reservation wait can return here. Renew the claim
+			// during long intervals, sleeping outside the DB transaction, then
+			// recheck the full proof, feedback, quota and deadline.
+			until := receipt.NextSendAt
+			if j.StopAt > 0 && until >= j.StopAt {
+				stop("按当前间隔会超过截止时间，未发送部分不会自动补发。")
+				return
+			}
+			delay := min(30*time.Second, time.Unix(until, 0).Sub(s.now()))
+			if delay > 0 && s.waitScheduled(ctx, delay) != nil {
+				stop("服务已停止，请先核对回执。")
+				return
+			}
+			if !s.updateSchedule(db, actor, j, "running", "", 0) {
+				return
+			}
+			continue
+		}
 		if err != nil {
 			reason := "名单、额度或发件设置有变化，请核对后重新安排。"
 			if err == errCampaignWindow {
@@ -128,6 +161,7 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 			return
 		}
 		j.Accepted++
+		i++
 	}
 }
 

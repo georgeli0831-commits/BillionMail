@@ -33,6 +33,18 @@ func ReadAmandaReplies(ctx context.Context, dial func(context.Context, string, s
 	return readAmandaReplies(ctx, dial, credential, cursor, lookup, nil)
 }
 
+// ReadAmandaReports is a separate, read-only pass for auditing historical
+// AliMail notices. It cannot fetch customer bodies or produce customer replies.
+// The caller owns a separate cursor and never advances the inbox cursor.
+func ReadAmandaReports(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), credential string, cursor AmandaCursor, lookup AmandaReceiptLookup) (AmandaScan, error) {
+	if !AmandaEnabled() || lookup == nil {
+		return AmandaScan{}, ErrDisabled
+	}
+	return readMailbox(ctx, dial, AmandaEmail, credential, nil, func(c *imapclient.Client, box *imap.SelectData) (AmandaScan, error) {
+		return scanAmandaPages(c, box, cursor, lookup, true)
+	})
+}
+
 func readAmandaReplies(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), credential string, cursor AmandaCursor, lookup AmandaReceiptLookup, roots *x509.CertPool) (AmandaScan, error) {
 	if !AmandaEnabled() || lookup == nil {
 		return AmandaScan{}, ErrDisabled
@@ -43,6 +55,10 @@ func readAmandaReplies(ctx context.Context, dial func(context.Context, string, s
 }
 
 func scanAmandaSince(c *imapclient.Client, box *imap.SelectData, cursor AmandaCursor, lookup AmandaReceiptLookup) (AmandaScan, error) {
+	return scanAmandaPages(c, box, cursor, lookup, false)
+}
+
+func scanAmandaPages(c *imapclient.Client, box *imap.SelectData, cursor AmandaCursor, lookup AmandaReceiptLookup, reportsOnly bool) (AmandaScan, error) {
 	if box.UIDValidity == 0 {
 		return AmandaScan{}, ErrTransport
 	}
@@ -80,7 +96,7 @@ func scanAmandaSince(c *imapclient.Client, box *imap.SelectData, cursor AmandaCu
 	}
 	for len(pending) > 0 {
 		page := pending[:min(len(pending), maxMessages)]
-		batch, err := scanAmanda(c, page, lookup)
+		batch, err := scanAmanda(c, page, lookup, reportsOnly)
 		if err != nil {
 			return AmandaScan{}, err
 		}

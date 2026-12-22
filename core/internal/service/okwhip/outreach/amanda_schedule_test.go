@@ -44,12 +44,18 @@ func TestAmandaSchedulePostgres(t *testing.T) {
 	var mu sync.Mutex
 	var sent []outreachsmtp.Message
 	var failure error
-	s := amandaService{now: func() time.Time { return now }, send: func(_ context.Context, m outreachsmtp.Message) error {
-		mu.Lock()
-		defer mu.Unlock()
-		sent = append(sent, m)
-		return failure
-	}}
+	s := amandaService{now: func() time.Time { mu.Lock(); defer mu.Unlock(); return now },
+		wait: func(_ context.Context, d time.Duration) error {
+			mu.Lock()
+			defer mu.Unlock()
+			now = now.Add(d)
+			return nil
+		}, send: func(_ context.Context, m outreachsmtp.Message) error {
+			mu.Lock()
+			defer mu.Unlock()
+			sent = append(sent, m)
+			return failure
+		}}
 	limit := 30
 	changeLimit := func(n int) {
 		if _, err := SetAmandaLimit(ctx, db, actor, AmandaLimitChange{DailyLimit: &n, Confirmed: true}); err != nil {

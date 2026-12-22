@@ -1,4 +1,7 @@
-export type HistoryEntry = { sent_at: number; pending: boolean; hard_bounce?: boolean }
+import { bounceLabel, validDelivery, type Delivery } from './delivery.ts'
+export { deliveryMatches, deliveryFilters, type DeliveryFilter } from './delivery.ts'
+
+export type HistoryEntry = Delivery & { sent_at: number; pending: boolean; hard_bounce?: boolean }
 type IndexRow = HistoryEntry & { key: string }
 
 export type CompanyHistoryEntry = {
@@ -24,9 +27,17 @@ const beijing = new Intl.DateTimeFormat('zh-CN', {
 	hourCycle: 'h23',
 })
 
-export function sentLabel(seconds: number, pending = false) {
+export function sentLabel(seconds: number, pending = false, entry?: Delivery) {
 	if (!seconds) return '结果待核实'
-	return '已发过 · ' + beijing.format(seconds * 1000) + (pending ? ' · 另有待核实' : '')
+	return [
+		'已发过',
+		beijing.format(seconds * 1000),
+		entry?.bounce_reason ? '已退信 · ' + bounceLabel(entry) : entry ? '已受理，未见退信' : '',
+		entry?.replied_at ? '已回复' : '',
+		pending ? '另有待核实' : '',
+	]
+		.filter(Boolean)
+		.join(' · ')
 }
 
 function companyIndex(rows: (CompanyHistoryEntry & { key: string })[] | null) {
@@ -90,6 +101,7 @@ export async function matchHistory(result: unknown, keys: string[], signal: Abor
 			row.sent_at < 0 ||
 			row.sent_at > 253402300799 ||
 			typeof row.pending !== 'boolean' ||
+			!validDelivery(row) ||
 			(row.hard_bounce !== undefined && typeof row.hard_bounce !== 'boolean') ||
 			(!row.sent_at && !row.pending) ||
 			index.has(row.key)
@@ -99,6 +111,9 @@ export async function matchHistory(result: unknown, keys: string[], signal: Abor
 			sent_at: row.sent_at,
 			pending: row.pending,
 			...(row.hard_bounce ? { hard_bounce: true } : {}),
+			...(row.bounce_reason ? { bounce_reason: row.bounce_reason } : {}),
+			...(row.bounced_at ? { bounced_at: row.bounced_at } : {}),
+			...(row.replied_at ? { replied_at: row.replied_at } : {}),
 		})
 	}
 	const organizations = companyIndex(data.companies)

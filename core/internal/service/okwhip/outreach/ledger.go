@@ -242,8 +242,8 @@ func finish(db gdb.DB, r Receipt, actor int64, now time.Time, sendErr error) err
 			sentAt = now.Unix()
 		}
 		row, err := tx.Ctx(ctx).GetOne(`UPDATE okwhip_outreach_deliveries
- SET state=?,sent_at=?,next_at=next_at+GREATEST(0,?-scheduled_at)
- WHERE reference=? AND state='sending' AND mailbox=? AND actor=? RETURNING email`, r.State, sentAt, now.Unix(), r.Reference, r.Mailbox, actor)
+ SET state=?,sent_at=?,next_at=next_at+GREATEST(0,(CASE WHEN evidence->>'amanda_review_id' IS NOT NULL THEN ?::BIGINT ELSE ?::BIGINT END)-scheduled_at)
+ WHERE reference=? AND state='sending' AND mailbox=? AND actor=? RETURNING email`, r.State, sentAt, ceilSecond(now), now.Unix(), r.Reference, r.Mailbox, actor)
 		if err != nil || row.IsEmpty() {
 			return ErrUnavailable
 		}

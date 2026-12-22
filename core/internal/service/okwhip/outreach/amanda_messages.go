@@ -129,23 +129,24 @@ type AmandaThreads struct {
 	Synced     int            `json:"synced"`
 }
 type AmandaThread struct {
-	ID          string          `json:"id"`
-	Recipient   string          `json:"recipient"`
-	Subject     string          `json:"subject"`
-	UpdatedAt   int64           `json:"updated_at"`
-	CanReply    bool            `json:"can_reply"`
-	BlockReason string          `json:"block_reason"`
-	Unread      int             `json:"unread"`
-	Draft       string          `json:"draft,omitempty"`
-	DraftState  string          `json:"draft_state,omitempty"`
-	Company     string          `json:"company,omitempty"`
-	Eligible    bool            `json:"can_plan,omitempty"`
-	HasMore     bool            `json:"has_more,omitempty"`
-	Before      string          `json:"before,omitempty"`
-	Followup    *AmandaPlan     `json:"followup,omitempty"`
-	Feedback    string          `json:"feedback,omitempty"`
-	FeedbackAt  int64           `json:"feedback_at,omitempty"`
-	Messages    []AmandaMessage `json:"messages"`
+	BounceReason string          `json:"bounce_reason,omitempty"`
+	ID           string          `json:"id"`
+	Recipient    string          `json:"recipient"`
+	Subject      string          `json:"subject"`
+	UpdatedAt    int64           `json:"updated_at"`
+	CanReply     bool            `json:"can_reply"`
+	BlockReason  string          `json:"block_reason"`
+	Unread       int             `json:"unread"`
+	Draft        string          `json:"draft,omitempty"`
+	DraftState   string          `json:"draft_state,omitempty"`
+	Company      string          `json:"company,omitempty"`
+	Eligible     bool            `json:"can_plan,omitempty"`
+	HasMore      bool            `json:"has_more,omitempty"`
+	Before       string          `json:"before,omitempty"`
+	Followup     *AmandaPlan     `json:"followup,omitempty"`
+	Feedback     string          `json:"feedback,omitempty"`
+	FeedbackAt   int64           `json:"feedback_at,omitempty"`
+	Messages     []AmandaMessage `json:"messages"`
 }
 type AmandaMessage struct {
 	ID        string `json:"id"`
