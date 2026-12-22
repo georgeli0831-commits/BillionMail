@@ -93,6 +93,32 @@ func DraftHistoryTx(ctx context.Context, tx gdb.TX, emails []string) ([]History,
 // only this batch's accepted prefix. The caller must verify every prefix
 // reference against its signed position, exact recipient and accepted receipt.
 func CheckDirectHistoryTx(ctx context.Context, tx gdb.TX, r Review, addresses, prefix []string) ([]string, []History, error) {
+	return checkDirectHistoryTx(ctx, tx, r, addresses, prefix, nil)
+}
+
+type reviewedHold struct {
+	actor, through int64
+	mailbox        string
+	rows           map[string]PreviewRow
+}
+
+// CheckRescheduledHistoryTx is for a fresh scheduled review after an owner
+// release. The caller holds the policy and pacing locks. Neither the release
+// version nor the previous receipt comes from the client.
+func CheckRescheduledHistoryTx(ctx context.Context, tx gdb.TX, r Review, addresses, prefix []string, actor int64, mailbox string, through int64) ([]string, []History, error) {
+	if actor <= 0 || actor != r.CreatedBy || mailbox == "" || through <= 0 {
+		return nil, nil, ErrCampaignChanged
+	}
+	hold := &reviewedHold{actor: actor, mailbox: mailbox, through: through, rows: make(map[string]PreviewRow)}
+	for _, row := range r.Snapshot.Rows {
+		if row.Status == StatusAlreadySent && row.HistorySource == "outreach" {
+			hold.rows[row.Email] = row
+		}
+	}
+	return checkDirectHistoryTx(ctx, tx, r, addresses, prefix, hold)
+}
+
+func checkDirectHistoryTx(ctx context.Context, tx gdb.TX, r Review, addresses, prefix []string, hold *reviewedHold) ([]string, []History, error) {
 	if len(prefix) >= len(addresses) || tx == nil || !suppression.Enabled() {
 		return nil, nil, ErrCampaignChanged
 	}
@@ -119,7 +145,7 @@ func CheckDirectHistoryTx(ctx context.Context, tx gdb.TX, r Review, addresses, p
 			history[i+n] = h
 		}
 		if len(group) > len(prior) {
-			if err := checkAmandaGroup(ctx, tx, group[len(prior):], known); err != nil {
+			if err := checkAmandaGroup(ctx, tx, group[len(prior):], known, hold); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -134,10 +160,10 @@ func CheckAmandaReplyTx(ctx context.Context, tx gdb.TX, email string) error {
 	if err != nil {
 		return ErrCampaignChanged
 	}
-	return checkAmandaGroup(ctx, tx, []string{key}, nil)
+	return checkAmandaGroup(ctx, tx, []string{key}, nil, nil)
 }
 
-func checkAmandaGroup(ctx context.Context, tx gdb.TX, emails []string, reviewed map[string]History) error {
+func checkAmandaGroup(ctx context.Context, tx gdb.TX, emails []string, reviewed map[string]History, hold *reviewedHold) error {
 	replying := reviewed == nil
 	// LookupConsentTx acquires the shared suppression lock before reading.
 	// A missing row is allowed. A withdrawal or unavailable lookup never is.
@@ -174,13 +200,38 @@ func checkAmandaGroup(ctx context.Context, tx gdb.TX, emails []string, reviewed 
 	}
 	// Temporary failures only disqualify the latest accepted attempt. An
 	// earlier soft bounce never creates a lasting suppression or blocks replies.
-	args := make([]any, 0, 2*len(targets)+1)
+	args := make([]any, 0, 3*len(targets)+4)
 	for _, target := range targets {
-		args = append(args, target, reviewed[aliases[target.(string)]].LastSentAt)
+		email := target.(string)
+		h := reviewed[aliases[email]]
+		address := ""
+		if hold != nil && h.Source == "outreach" {
+			if prior, ok := hold.rows[email]; ok && prior.LastSentAt == h.LastSentAt {
+				address = prior.DeliveryAddress
+			}
+		}
+		args = append(args, email, h.LastSentAt, address)
 	}
-	const pair = "(CAST(? AS TEXT),CAST(? AS BIGINT))"
-	values := strings.Repeat(pair+",", len(targets)-1) + pair
-	row, err := tx.Ctx(ctx).GetOne(`WITH targets(email,last_at) AS (VALUES `+values+`)
+	args = append(args, replying)
+	// The first pacing row covering this feedback is the actual release.
+	// Later interval edits copy the watermark and cannot change its owner.
+	exception := ""
+	if hold != nil {
+		exception = ` AND NOT COALESCE((
+     t.reviewed_address<>'' AND d.evidence->>'delivery_address'=t.reviewed_address
+     AND d.evidence->>'amanda_review_id' ~ '^[1-9][0-9]*$'
+     AND d.evidence @> '{"batch_reviewed":true,"confirmed":true,"step":1}'::jsonb
+     AND coalesce(d.evidence->>'channel','amanda')='amanda'
+     AND d.actor=? AND d.mailbox=? AND f.actor=d.actor AND f.mailbox=d.mailbox
+     AND f.kind='policy_rejection' AND f.reason IN ('ali_frequency','ali_spam')
+     AND f.id>0 AND f.id<=? AND d.actor=(
+       SELECT p.actor FROM okwhip_amanda_pacing p WHERE p.resumed_through>=f.id ORDER BY p.id LIMIT 1)
+   ),false)`
+		args = append(args, hold.actor, hold.mailbox, hold.through)
+	}
+	const tuple = "(CAST(? AS TEXT),CAST(? AS BIGINT),CAST(? AS TEXT))"
+	values := strings.Repeat(tuple+",", len(targets)-1) + tuple
+	row, err := tx.Ctx(ctx).GetOne(`WITH targets(email,last_at,reviewed_address) AS (VALUES `+values+`)
  SELECT 1 FROM targets t JOIN okwhip_suppressions s
  ON (s.kind='email' AND s.value=t.email) OR (s.kind='domain' AND
    (s.value=split_part(t.email,'@',2) OR right(split_part(t.email,'@',2),length(s.value)+1)='.'||s.value))
@@ -200,7 +251,7 @@ func checkAmandaGroup(ctx context.Context, tx gdb.TX, emails []string, reviewed 
  WHERE f.kind IN ('complaint','unsubscribe','hard_bounce')
  OR (f.kind IN ('soft_bounce','policy_rejection') AND t.last_at>0 AND d.state='accepted' AND d.sent_at=t.last_at
    AND NOT EXISTS (SELECT 1 FROM okwhip_outreach_deliveries newer WHERE newer.email=d.email
-     AND newer.state='accepted' AND newer.sent_at=d.sent_at AND newer.id>d.id))
+     AND newer.state='accepted' AND newer.sent_at=d.sent_at AND newer.id>d.id)`+exception+`)
  UNION ALL
  SELECT 1 FROM targets t JOIN recipient_info r ON LOWER(BTRIM(r.recipient,E' \t\n\r\f\013'))=t.email
  JOIN okwhip_mail_https_dispatch d ON d.dispatch_key='campaign:'||r.task_id::text||':'||r.id::text
@@ -208,7 +259,7 @@ func checkAmandaGroup(ctx context.Context, tx gdb.TX, emails []string, reviewed 
  WHERE f.kind IN ('complaint','unsubscribe','hard_bounce')
  OR (f.kind IN ('soft_bounce','policy_rejection') AND t.last_at>0 AND d.state='accepted'
     AND d.updated_at=t.last_at)
- LIMIT 1`, append(args, replying)...)
+ LIMIT 1`, args...)
 	if err != nil || !row.IsEmpty() {
 		return ErrCampaignChanged
 	}

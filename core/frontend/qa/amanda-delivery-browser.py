@@ -32,9 +32,15 @@ class Fixture(base['Fixture']):
             self.rows.append(row)
         self.members[1] = [row['recipient'] for row in self.rows]
         self.groups[1]['count'] = len(self.members[1])
+        self.saved = [self.members[1][:26]]
+        self.batches[(1,)] = dict(version=1, updated_at=self.now,
+            draft=dict(subject='Catalog', body='Here is your catalog.', individual=True,
+                       recipients=self.saved[0], copies=[dict(recipient=email, subject=f'Catalog {i}',
+                       body=f'Hello {i}, here is the catalog.') for i,email in enumerate(self.saved[0])]))
 
     def intercept(self, route):
-        if route.request.method == 'GET' and route.request.url in (origin + '/market?mode=amanda', origin + '/mail-replies'):
+        if route.request.method == 'GET' and route.request.url in (
+                origin + '/market?mode=amanda', origin + '/market?mode=amanda&draft=1', origin + '/mail-replies'):
             raw = (self.root / 'index.html').read_bytes().replace(
                 b'<meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests" />', b'')
             return route.fulfill(body=raw, content_type='text/html; charset=utf-8')
@@ -42,9 +48,16 @@ class Fixture(base['Fixture']):
 
     def mail(self, action, inp):
         if action == 'status':
-            return dict(super().mail(action, inp), interval_seconds=self.interval, next_send_at=0,
+            assert inp in [dict(review_id=0), dict(review_id=1, review_ids=[1])]
+            return dict(super().mail(action, dict(review_id=0)), interval_seconds=self.interval, next_send_at=0,
                         pause_version=17 if self.paused else 0, batch_paused=self.paused,
                         pause_reason='阿里邮箱限制了发送频率。' if self.paused else '')
+        if action == 'batch_draft' and inp['action'] == 'get':
+            data = self.batch_result(inp)
+            data['last_sent_at'] = [row['sent_at'] for row in self.rows[:26]]
+            data['profiles'] = [dict(email=email, contact=f'Contact {i}', company=f'Company {i}')
+                                for i,email in enumerate(self.saved[0])]
+            return data
         if action == 'limit':
             assert inp in [dict(interval_seconds=120, confirmed=True),
                            dict(resume=True, pause_version=17, confirmed=True)]
@@ -182,6 +195,38 @@ def exercise(browser, width, height, folder, dist):
         button('退信与退订').click()
         expect(page.locator('.thread-list')).to_contain_text('阿里限制发信频率')
         expect(page.locator('.thread-list')).to_contain_text('邮箱域名不存在')
+        server.paused = True
+        page.goto(origin + '/market?mode=amanda&draft=1')
+        labels = page.locator('.addresses .sent-mark')
+        checked = page.locator('.addresses [role=checkbox][aria-checked=true]')
+        expect(checked).to_have_count(26)
+        expect(labels.filter(has_text='阿里限制发信频率')).to_have_count(21)
+        expect(labels.filter(has_text='阿里反垃圾拦截')).to_have_count(5)
+        expect(page.locator('.addresses')).to_contain_text('Contact 0 · Company 0')
+        expect(page.get_by_label('立即发送', exact=True)).to_be_checked()
+        retries = page.locator('.retry-options')
+        retries.scroll_into_view_if_needed()
+        assert checked.evaluate_all("""rows => rows.every((x,i) => i === 0 ||
+            rows[i-1].getBoundingClientRect().bottom <= x.getBoundingClientRect().top + 1)""")
+        snap('retry', retries)
+        button('只选限频 21 人').click()
+        expect(checked).to_have_count(21)
+        expect(checked.filter(has_text='阿里反垃圾拦截')).to_have_count(0)
+        with page.expect_response(lambda r: r.url == origin + base['BASE'] + 'batch_draft'):
+            button('只选反垃圾拦截 5 人').click()
+        expect(checked).to_have_count(5)
+        expect(checked.filter(has_text='阿里限制发信频率')).to_have_count(0)
+        saved = server.batches[(1,)]['draft']
+        assert saved['recipients'] == server.saved[0][21:] and len(saved['copies']) == 26
+        expect(page.get_by_label('立即发送', exact=True)).to_be_checked()
+        expect(button('预览并审核邮件')).to_be_disabled()
+        assert len(server.changes) == 2 and server.paused
+        server.rows[0].pop('bounce_reason')
+        button('刷新额度和回执').click()
+        expect(button('只选限频 20 人')).to_be_visible()
+        expect(checked).to_have_count(5)
+        checked.first.click()
+        expect(checked).to_have_count(4)
         assert not server.violations, server.violations
         print(f'{width}x{height}: 95/33/62, filters, signals, limits, resume, group, sheet, feedback OK')
     except Exception:

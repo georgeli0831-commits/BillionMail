@@ -241,7 +241,17 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		return empty, nil, nil, ErrPaused
 	}
 	index := len(prefix)
-	emails, history, err := bulkmail.CheckDirectHistoryTx(ctx, tx, a.review, in.Recipients, prefix)
+	var emails []string
+	var history []bulkmail.History
+	var err error
+	// Scheduled creation and the worker recheck the same owner release as
+	// preview. Immediate sends and DirectMail keep the strict history gate.
+	if in.SendAt > 0 && in.Channel == "" && a.status.CanSetLimit && !a.status.BatchPaused &&
+		a.status.Sender == outreachsmtp.AmandaEmail && a.resumedThrough > 0 {
+		emails, history, err = bulkmail.CheckRescheduledHistoryTx(ctx, tx, a.review, in.Recipients, prefix, a.actor, a.status.Sender, a.resumedThrough)
+	} else {
+		emails, history, err = bulkmail.CheckDirectHistoryTx(ctx, tx, a.review, in.Recipients, prefix)
+	}
 	if err != nil {
 		return empty, nil, nil, ErrSelection
 	}
