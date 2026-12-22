@@ -15,6 +15,10 @@
 2. 确认已有 [Amanda 生产配置](../../docs/okwhip/AMANDA-DEPLOY.md)通过验收，负责人、独立阿里邮箱密钥、已审核镜像版本、退订和禁联保护均有效。未结束的旧 A/B 批次和私有自测不能作为订阅通道。配置中不得启用 `OKWHIP_AB_TEST_RECIPIENTS`、`BILLIONMAIL_OKWHIP_AMANDA_TEST_SCOPE` 或通用 SMTP。
 3. 维护前备份数据库、私有配置、原镜像摘要、代理代码及宿主防火墙规则。记录已确认但尚未执行的计划，先处理在途批次。密钥备份与数据库分开保管。
 
+## 收件人检查
+
+生产核心保持无 DNS 和无公网出口。负责人主动检查时，仅由现有网页代理向 [Cloudflare DNS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-wireformat/) 查询去重后的公开域名，查询 MX，必要时查询 A 和 AAAA。每次最多 50 个域名，并发限制为 3。不会把完整邮箱、邮件内容、收件人姓名或访问凭据交给解析器。代理不可用时不允许核心直接联网。上线前用示例域名复核代理可达性。无法确认的邮箱保留原勾选。检测不能证明邮箱存在。
+
 ## 私有配置
 
 在现有生产状态目录放置独立文件 `directmail-smtp-password`，由部署账号持有，权限 `0600`，普通文件，单行 8 至 64 个 ASCII 可打印非空格字符，可带一个末尾换行 LF。通过受控的秘密管理工具写入。禁止复制原 Amanda 客户端密码、后台密码或代理令牌。禁止把密码放在命令行、聊天、日志、代码或环境变量中。
