@@ -32,8 +32,9 @@
 			<div class="pace-dialog">
 				<template v-if="resume">
 					<p>{{ status.pause_reason }}</p>
+					<p>请先确认阿里限频已解除，反垃圾拦截已核实处理。如仍有限制，请保留暂停。</p>
 					<p>
-						解除后，旧的待发定时任务会停止。需要另行审核并确认发送，不会自动补发。服务商和其他安全限制仍然生效。
+						解除后旧定时任务会停止，不会自动补发。请重新勾选、审核和确认定时，退订和禁联仍然生效。
 					</p>
 					<n-checkbox v-model:checked="confirmed" :disabled="disabled"
 						>已检查退信及定时任务，确认解除本次暂停</n-checkbox

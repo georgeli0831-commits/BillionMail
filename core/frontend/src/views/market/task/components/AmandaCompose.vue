@@ -62,8 +62,7 @@
 				放弃本页未保存的修改并重新读取
 			</n-button>
 			<p v-if="restored && !prepared">
-				已恢复名单 #{{ activeId }} ·
-				{{ capacity / 50 }} 组。已发过的邮箱可再次勾选。请核对本次名单，不会自动发送。
+				已恢复名单 #{{ activeId }} · {{ capacity / 50 }} 组。请核对收件人，打开草稿不会发送邮件。
 			</p>
 		</div>
 		<template v-if="identity">
@@ -289,7 +288,7 @@
 					</span>
 				</p>
 				<p v-if="repeatCount" role="status" class="repeat-note">
-					已选中 {{ repeatCount }} 位发过邮件的客户，可再次发送。上次发送时间按北京时间显示。
+					已选中 {{ repeatCount }} 位发过邮件的客户。上次发送时间按北京时间显示。
 				</p>
 				<p v-if="refreshedAttempts" class="text-secondary mt-8px" role="status">
 					已保留未提交的勾选。刚发过的邮箱需要再次勾选，结果待核实的邮箱暂不可选。
@@ -327,6 +326,23 @@
 				<p v-if="countText" class="mt-8px" role="status">
 					{{ countHint }}
 				</p>
+				<p v-if="historyNotice" role="status" class="mt-8px">{{ historyNotice }}</p>
+				<section v-if="retryOptions.length" class="retry-options" aria-label="按上次退信选择">
+					<p>按上次发信结果替换勾选，保留原名单。</p>
+					<n-flex>
+						<n-button
+							v-for="option in retryOptions"
+							:key="option.reason"
+							:disabled="locked || !!countText"
+							@click="selectReason(option.reason)">
+							只选{{ option.label }} {{ option.addresses.length }} 人
+						</n-button>
+					</n-flex>
+					<p>
+						只处理客户要求的邮件。先确认限频解除或向阿里核实反垃圾误判，再由负责人解除暂停，用
+						Amanda 重新定时审核。
+					</p>
+				</section>
 				<n-checkbox-group
 					v-model:value="selected"
 					:disabled="locked || !!countText"
@@ -338,16 +354,8 @@
 						:value="email"
 						:disabled="blocked.has(email) || locked || !!countText">
 						{{ email }}
-						<span v-if="contacts?.[email.toLowerCase()]">
-							{{
-								[
-									cleanField(contacts[email.toLowerCase()].contact),
-									cleanField(contacts[email.toLowerCase()].company),
-								]
-									.filter(Boolean)
-									.join(' · ')
-							}} </span
-						><span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
+						<span v-if="contactLabel(email)"> · {{ contactLabel(email) }}</span>
+						<span v-if="blocked.has(email)"> · {{ blocked.get(email) }}</span>
 						<span v-else-if="prior.has(email)" class="sent-mark">{{ prior.get(email) }}</span>
 					</n-checkbox>
 				</n-checkbox-group>
@@ -822,7 +830,7 @@ import {
 	type BatchText,
 } from '../batch-draft'
 import ComposeDraft from './ComposeDraft.vue'
-import { sentLabel } from '../send-history'
+import { matchHistory, sentLabel, type HistoryEntry } from '../send-history'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useUserStore } from '@/store'
@@ -991,7 +999,7 @@ function personFor(address: string) {
 }
 function contactLabel(address: string) {
 	const person = personFor(address)
-	return [person?.contact, person?.company].filter(Boolean).join(' · ')
+	return [cleanField(person?.contact), cleanField(person?.company)].filter(Boolean).join(' · ')
 }
 let editor: ReturnType<typeof batchEditor> | undefined
 function restoreShared(value: DraftLetter) {
@@ -1226,7 +1234,7 @@ const blocked = computed(() => {
 // Draft evidence follows eligible order. The final preview follows the
 // owner's selection order, which need not be the same.
 const draftTimes = ref<number[]>([])
-const prior = computed(() => {
+const priorTimes = computed(() => {
 	const times = new Map<string, number>()
 	function record(email: string, at?: number) {
 		if (at && at > (times.get(email) ?? 0)) times.set(email, at)
@@ -1237,13 +1245,54 @@ const prior = computed(() => {
 	}
 	const preview = prepared.value
 	preview?.recipients.forEach((email, i) => record(email, preview.last_sent_at?.[i]))
+	return times
+})
+// A new review has no receipts of its own. Link prior outcomes by the saved
+// address and timestamp, never by row number or by a previous list's selection.
+const history = ref(new Map<string, HistoryEntry>())
+const historyNotice = ref('')
+watch(
+	[status, eligible, draftTimes, () => user.login.token],
+	async ([st, addresses, times, token], _, cleanup) => {
+		history.value = new Map()
+		historyNotice.value = ''
+		if (!reopened.value || !st?.can_set_limit || !times.some(Boolean) || !token || !user.isLogin)
+			return
+		const task = new AbortController()
+		cleanup(() => task.abort())
+		const timer = window.setTimeout(() => task.abort(), 15000)
+		historyNotice.value = '正在核对上次退信…'
+		try {
+			const data = await requestHealth('amanda_send_index', {}, token, task.signal)
+			const keys = addresses.map(email => email.toLowerCase())
+			const result = await matchHistory(data, keys, task.signal)
+			if (st !== status.value || token !== user.login.token || addresses !== eligible.value) return
+			history.value = result.sent
+			historyNotice.value = ''
+		} catch {
+			if (st === status.value && token === user.login.token && addresses === eligible.value)
+				historyNotice.value = '暂时查不到退信原因，请点击「刷新额度和回执」重试。'
+		} finally {
+			window.clearTimeout(timer)
+		}
+	}
+)
+function latest(email: string) {
+	const row = history.value.get(email.toLowerCase())
+	return row && row.sent_at === priorTimes.value.get(email) ? row : undefined
+}
+const prior = computed(() => {
+	const times = priorTimes.value
 	const receipts = new Map(
 		(status.value?.receipts ?? [])
 			.filter(row => row.sent_at && row.sent_at === times.get(row.recipient))
 			.map(row => [row.recipient, row])
 	)
 	return new Map(
-		Array.from(times, ([email, at]) => [email, sentLabel(at, false, receipts.get(email))])
+		Array.from(times, ([email, at]) => {
+			const row = latest(email)
+			return [email, sentLabel(at, row?.pending, row?.bounce_reason ? row : receipts.get(email))]
+		})
 	)
 })
 const repeatCount = computed(() => selected.value.filter(email => prior.value.has(email)).length)
@@ -1257,6 +1306,35 @@ const lookup = computed<AmandaLookup>(() => {
 })
 const capacity = computed(() => batchCapacity(lookup.value))
 const available = computed(() => eligible.value.filter(email => !blocked.value.has(email)))
+const retryOptions = computed(() =>
+	[
+		{ reason: 'ali_frequency', label: '限频' },
+		{ reason: 'ali_spam', label: '反垃圾拦截' },
+	]
+		.map(option => ({
+			...option,
+			addresses: available.value.filter(email => {
+				const row = latest(email)
+				return row?.bounce_reason === option.reason && !row.pending && !row.hard_bounce
+			}),
+		}))
+		.filter(option => option.addresses.length)
+)
+function selectReason(reason: string) {
+	if (locked.value || countText.value) return
+	const option = retryOptions.value.find(item => item.reason === reason)
+	if (option) selected.value = [...option.addresses]
+}
+const retryHint = computed(() => {
+	if (
+		!retryOptions.value.some(item => item.addresses.some(email => selected.value.includes(email)))
+	)
+		return ''
+	if (status.value?.batch_paused) return '当前批量发送已暂停。仍可在名单下方逐封预览草稿。'
+	if (direct.value || !timing.value.scheduled)
+		return '已选客户有阿里拦截记录。核实处理后，请选 Amanda 商务邮件和定时发送。'
+	return ''
+})
 const schedules = ref<InstanceType<typeof AmandaSchedules>>()
 const timing = ref(initialTime())
 const scheduleNotice = ref<HTMLElement>()
@@ -1378,10 +1456,11 @@ const ready = computed(
 		new Set(selected.value.map(email => email.toLowerCase())).size === selected.value.length &&
 		selected.value.every(email => eligible.value.includes(email) && !blocked.value.has(email))
 )
-const canPreview = computed(() => !locked.value && ready.value)
+const canPreview = computed(() => !locked.value && ready.value && !retryHint.value)
 const reviewTip = computed(() => {
 	if (locked.value || !selected.value.length || copyError.value) return ''
 	if (draftProblem.value) return '请先处理上方草稿提示。'
+	if (retryHint.value) return retryHint.value
 	if (textEditor.value?.chosen) return '请先套用模板或取消选择，再审核。'
 	if (scheduleWarning.value) return scheduleWarning.value
 	if (countText.value) return '点「按顺序选取」确认人数，或清空输入框。'
@@ -1858,7 +1937,10 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 		const restore =
 			capacity.value &&
 			value.can_set_limit === true &&
-			(!editor || needsRefresh.value || unresolved.value.size > 0)
+			(!editor ||
+				needsRefresh.value ||
+				unresolved.value.size > 0 ||
+				(reopened.value && !editor.dirty))
 		if (restore) {
 			const data = await request('amanda_batch_draft', { action: 'get', review_ids: ids })
 			if (version !== revision) return
@@ -2410,6 +2492,24 @@ dd {
 	gap: 6px;
 	max-height: 240px;
 	overflow: auto;
+}
+.addresses :deep(.n-checkbox) {
+	flex: none;
+	max-width: 100%;
+}
+.retry-options {
+	margin-top: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--color-border-1);
+	border-radius: 6px;
+	line-height: 1.6;
+}
+.retry-options p:first-child {
+	margin-bottom: 8px;
+}
+.retry-options p:last-child {
+	margin-top: 8px;
+	color: var(--color-text-2);
 }
 pre {
 	font: inherit;
