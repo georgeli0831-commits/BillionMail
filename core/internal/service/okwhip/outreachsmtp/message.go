@@ -35,8 +35,9 @@ var (
 // company and address come from the approved server-side settings. The U2
 // issuer must have created the URL for this exact recipient and task.
 type Message struct {
-	Design                 *Design `json:"-"`
-	Reference              string  `json:"-"`
+	Tracking               *AmandaTracking `json:"-"`
+	Design                 *Design         `json:"-"`
+	Reference              string          `json:"-"`
 	Email, Name            string
 	Credential             string `json:"-"`
 	To, Subject, Body      string
@@ -108,6 +109,9 @@ const optOutText = "To stop receiving these emails, reply \"unsubscribe\" or use
 func render(m Message) ([]byte, error) { return renderEnvelope(m, false) }
 
 func renderEnvelope(m Message, amanda bool) ([]byte, error) {
+	if m.Tracking != nil && (!amanda || m.Reference == "" || !m.Tracking.valid(m.Design)) {
+		return nil, ErrMessage
+	}
 	if err := ValidateIdentity(m.Email, m.Name); err != nil {
 		return nil, err
 	}

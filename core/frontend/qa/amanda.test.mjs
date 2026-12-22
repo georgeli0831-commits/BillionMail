@@ -42,6 +42,7 @@ function prepare(input, extra = {}) {
 	return {
 		...settings,
 		...input,
+		...(input.tracking ? { tracked_slots: [3] } : {}),
 		footer: 'Fixture Co · Fixture address · Unsubscribe',
 		expires_at,
 		fingerprint: expires_at + '.' + 'a'.repeat(64),
@@ -124,6 +125,7 @@ async function mount({
 			'../send-history': history,
 			'../amanda-schedule': scheduling,
 			'./AmandaSchedules.vue': {},
+			'./AmandaEngagement.vue': {},
 			'../batch-draft': batchDraft,
 			'./ComposeDraft.vue': {},
             './AmandaTextEditor.vue': {},
@@ -1439,4 +1441,106 @@ test('after an interrupted send, a confirmed address can be checked again but is
 	assert.equal(page.batchReviewed.value,false)
 	await page.send()
 	assert.equal(dispatches().length,2)
+})
+
+test('tracking belongs only to the reviewed design and is not saved for another batch', async () => {
+	const status = { tracking_available: true }
+	const { page, dispatches, draftCalls } = await mount({ status })
+	assert.equal(page.tracking.value, false)
+	assert.equal('tracking' in page.input.value, false)
+	page.tracking.value = true
+	assert.equal('tracking' in page.input.value, false)
+	page.design.value = structuredClone(layout)
+	assert.equal(page.tracking.value, false)
+	page.batchReviewed.value = true
+	page.tracking.value = true
+	assert.equal(page.batchReviewed.value, false)
+	await review(page)
+	assert.equal(page.prepared.value.tracking, true)
+	assert.equal(page.destinations.value[0].tracked, true)
+	assert.equal('tracked_slots' in page.input.value, false)
+	page.tracking.value = false
+	assert.equal(page.prepared.value, null)
+	assert.equal(page.confirming.value, false)
+	await page.send()
+	assert.equal(dispatches().length, 0)
+	page.tracking.value = true
+	page.selected.value = [...recipients].slice(0, 2)
+	assert.equal(page.tracking.value, false)
+	page.tracking.value = true
+	await review(page)
+	await page.send()
+	assert.equal(dispatches().length, 2)
+	assert.ok(dispatches().every(call => call.input.tracking === true))
+	assert.equal(page.tracking.value, false)
+	assert.ok(draftCalls.every(call => !('tracking' in (call.draft ?? {}))))
+})
+
+test('preview cannot silently add, drop, or change tracking or availability', async () => {
+	for (const [asked, tracking, tracking_available] of [
+		[true, false, true],
+		[true, undefined, true],
+		[false, true, true],
+		[true, true, false],
+		[true, true, undefined],
+		[false, 'false', true],
+		[false, null, true],
+	]) {
+		const { page, dispatches } = await mount({
+			status: { tracking_available: true },
+			preview: input => prepare(input, { tracking, tracking_available }),
+		})
+		page.design.value = structuredClone(layout)
+		page.tracking.value = asked
+		page.batchReviewed.value = true
+		await page.preview()
+		assert.equal(page.prepared.value, null)
+		assert.equal(dispatches().length, 0)
+	}
+	const { page } = await mount()
+	page.design.value = structuredClone(layout)
+	page.tracking.value = true
+	assert.equal('tracking' in page.input.value, false)
+})
+
+test('a tracked schedule uses the exact approved draft once and clears the opt-in', async () => {
+	const { page, calls, dispatches } = await mount({
+		status: { tracking_available: true },
+		schedule: ({ draft }) => ({
+			id: 9,
+			items: [{
+				id: 9, subject: draft.subject, send_at: draft.send_at, total: 3,
+				accepted: 0, state: 'pending', reason: '',
+			}],
+		}),
+	})
+	page.design.value = structuredClone(layout)
+	page.timing.value = tomorrow()
+	page.tracking.value = true
+	await review(page)
+	await page.schedule()
+	const scheduled = calls.find(call => call.action === 'amanda_schedule')
+	assert.equal(scheduled.input.draft.tracking, true)
+	assert.deepEqual(scheduled.input.draft, calls.find(call => call.action === 'amanda_preview').input)
+	assert.match(page.message.value, /已保存/)
+	assert.equal(page.tracking.value, false)
+	assert.equal(dispatches().length, 0)
+})
+
+test('the server identifies exact design blocks covered by click tracking', async () => {
+	for (const tracked_slots of [undefined, null, [0], [2], [4], [-1], ['3'], [3, 3], []]) {
+		const { page, dispatches } = await mount({
+			status: { tracking_available: true },
+			preview: input => prepare(input, { tracked_slots, tracking_available: true }),
+		})
+		page.design.value = structuredClone(layout)
+		page.tracking.value = true
+		page.batchReviewed.value = true
+		await page.preview()
+		if (Array.isArray(tracked_slots) && !tracked_slots.length) {
+			assert.ok(page.prepared.value)
+			assert.equal(page.destinations.value[0].tracked, false)
+		} else assert.equal(page.prepared.value, null)
+		assert.equal(dispatches().length, 0)
+	}
 })

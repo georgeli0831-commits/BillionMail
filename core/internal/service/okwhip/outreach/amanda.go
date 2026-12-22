@@ -45,6 +45,7 @@ type AmandaPersonalized struct {
 }
 
 type AmandaDraft struct {
+	Tracking      bool                 `json:"tracking,omitempty"`
 	SendAt        int64                `json:"send_at,omitempty"`
 	Design        *outreachsmtp.Design `json:"design,omitempty"`
 	ReviewIDs     []int64              `json:"review_ids,omitempty"`
@@ -75,25 +76,28 @@ func (r AmandaReceipt) accepted() bool {
 }
 
 type AmandaStatus struct {
-	CanSetLimit   bool            `json:"can_set_limit"`
-	CustomLimit   int             `json:"custom_limit"`
-	Sender        string          `json:"sender"`
-	DisplayName   string          `json:"display_name"`
-	ReplyTo       string          `json:"reply_to"`
-	Company       string          `json:"company"`
-	PostalAddress string          `json:"postal_address"`
-	BlockReason   string          `json:"block_reason"`
-	Enabled       bool            `json:"enabled"`
-	DailyLimit    int             `json:"daily_limit"`
-	Remaining     int             `json:"remaining"`
-	Receipts      []AmandaReceipt `json:"receipts"`
+	TrackingAvailable bool            `json:"tracking_available"`
+	CanSetLimit       bool            `json:"can_set_limit"`
+	CustomLimit       int             `json:"custom_limit"`
+	Sender            string          `json:"sender"`
+	DisplayName       string          `json:"display_name"`
+	ReplyTo           string          `json:"reply_to"`
+	Company           string          `json:"company"`
+	PostalAddress     string          `json:"postal_address"`
+	BlockReason       string          `json:"block_reason"`
+	Enabled           bool            `json:"enabled"`
+	DailyLimit        int             `json:"daily_limit"`
+	Remaining         int             `json:"remaining"`
+	Receipts          []AmandaReceipt `json:"receipts"`
 }
 
 type AmandaPreview struct {
-	LastSentAt []int64              `json:"last_sent_at"`
-	SendAt     int64                `json:"send_at,omitempty"`
-	Design     *outreachsmtp.Design `json:"design,omitempty"`
-	ReviewIDs  []int64              `json:"review_ids,omitempty"`
+	TrackedSlots *[]int               `json:"tracked_slots,omitempty"`
+	Tracking     bool                 `json:"tracking,omitempty"`
+	LastSentAt   []int64              `json:"last_sent_at"`
+	SendAt       int64                `json:"send_at,omitempty"`
+	Design       *outreachsmtp.Design `json:"design,omitempty"`
+	ReviewIDs    []int64              `json:"review_ids,omitempty"`
 	AmandaStatus
 	ReviewID     int64                `json:"review_id"`
 	Fingerprint  string               `json:"fingerprint"`
@@ -164,7 +168,7 @@ func validateDraft(in AmandaDraft) error {
 	if in.ReviewID <= 0 || len(in.Recipients) < 1 || len(in.Recipients) > bulkmail.MaxAmandaRecipients {
 		return ErrSelection
 	}
-	if !in.BatchReviewed {
+	if !in.BatchReviewed || (in.Tracking && in.Design == nil) {
 		return ErrRequest
 	}
 	if !in.Design.Valid() || !validAmandaText(in.Subject, in.Body, in.Personalized != nil) {
@@ -205,6 +209,9 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 	if err := validateDraft(in); err != nil {
 		return empty, nil, nil, err
 	}
+	if in.Tracking && !a.status.TrackingAvailable {
+		return empty, nil, nil, ErrPaused
+	}
 	index := len(prefix)
 	emails, history, err := bulkmail.CheckDirectHistoryTx(ctx, tx, a.review, in.Recipients, prefix)
 	if err != nil {
@@ -233,13 +240,21 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		}
 		grants[i] = grant
 	}
-	p := AmandaPreview{SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
+	p := AmandaPreview{Tracking: in.Tracking, SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
+	if in.Tracking {
+		slots := amandaTrackingSlots(in.Design)
+		p.TrackedSlots = &slots
+		p.Footer = outreachsmtp.AmandaTrackingNotice + "\n" + p.Footer
+	}
 	if p.Enabled && len(emails)-index > p.Remaining {
 		p.Enabled = false
 		p.BlockReason = "今日额度不足，请减少勾选数量。"
 	}
 	fields := []any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.limitVersion, a.box.credential, a.box.limits, grants}
+	if p.TrackedSlots != nil {
+		fields = append(fields, *p.TrackedSlots)
+	}
 	// Keep previously scheduled first contacts valid. For repeats commit to
 	// the counts as well as timestamps, including two sends in one second.
 	p.LastSentAt = make([]int64, len(history))
@@ -356,6 +371,11 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 			subject, body = p.Personalized[index].Subject, p.Personalized[index].Body
 		}
 		msg = outreachsmtp.Message{Design: p.Design, Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: subject, Body: body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
+		if p.Tracking {
+			if err := trackAmanda(ctx, tx, &msg, now); err != nil {
+				return err
+			}
+		}
 		return recordOutbound(ctx, tx, actor, r.Reference, msg, now.Unix())
 	})
 	if err != nil {

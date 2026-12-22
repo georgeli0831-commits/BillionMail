@@ -196,12 +196,47 @@ func htmlLines(s string) string {
 	return strings.ReplaceAll(html.EscapeString(strings.ReplaceAll(s, "\r\n", "\n")), "\n", "<br>")
 }
 
+// Only internal, per-delivery tokens can be used on the wire. Never rewrite
+// the reviewed design in place: other recipients share it, as does plain text.
+type AmandaTracking struct {
+	Open   string         `json:"-"`
+	Clicks map[int]string `json:"-"`
+}
+
+func (AmandaTracking) String() string     { return "AmandaTracking{redacted}" }
+func (a AmandaTracking) GoString() string { return a.String() }
+
+const AmandaTrackingNotice = "We measure email opens and link clicks."
+const trackingPrefix = u2Origin + "/api/okwhip/ab-tracking?m="
+
+func validTrackingToken(token string) bool {
+	if len(token) != 43 {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	return err == nil && len(raw) == 32
+}
+func (a AmandaTracking) valid(d *Design) bool {
+	if d == nil || !validTrackingToken(a.Open) {
+		return false
+	}
+	for i, token := range a.Clicks {
+		if i < 0 || i >= len(d.Blocks) || d.Blocks[i].Href == "" || !validTrackingToken(token) {
+			return false
+		}
+	}
+	return true
+}
+
 func designHTML(m Message, id, footer string) string {
 	var out strings.Builder
 	accent := themeColors[m.Design.Theme]
 	out.WriteString(`<!DOCTYPE html><html><body style="margin:0;background:#ffffff"><table class="okwhip-letter-v1" role="presentation" align="center" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;table-layout:fixed;border-collapse:collapse">`)
 	for i, b := range m.Design.Blocks {
 		out.WriteString(`<tr><td style="padding:10px 24px;font:16px/1.55 Arial,sans-serif;overflow-wrap:anywhere;color:#203339">`)
+		if m.Tracking != nil && m.Tracking.Clicks[i] != "" {
+			b.Href = trackingPrefix + m.Tracking.Clicks[i]
+		}
 		text := html.EscapeString(b.Text)
 		if b.Src != "" {
 			src := b.Src
@@ -233,6 +268,9 @@ func designHTML(m Message, id, footer string) string {
 			fmt.Fprintf(&out, `<a href="%s" style="display:inline-block;background:%s;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none">%s</a>`, html.EscapeString(b.Href), color, text)
 		}
 		out.WriteString(`</td></tr>`)
+	}
+	if m.Tracking != nil {
+		fmt.Fprintf(&out, `<tr><td style="padding:6px 24px;font:12px/1.5 Arial,sans-serif;color:#52665e">`+AmandaTrackingNotice+`<img src="%s" width="1" height="1" alt=""></td></tr>`, trackingPrefix+m.Tracking.Open)
 	}
 	fmt.Fprintf(&out, `<tr><td style="padding:20px 24px;font:13px/1.6 Arial,sans-serif;color:#52665e">%s<a href="%s">Unsubscribe</a></td></tr></table></body></html>`,
 		htmlLines(strings.TrimSuffix(footer, m.UnsubscribeURL)), html.EscapeString(m.UnsubscribeURL))

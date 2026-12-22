@@ -31,13 +31,26 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 	server.SetErrorLogEnabled(true)
 	server.SetServerRoot(staticDir)
 	server.SetFileServerEnabled(true)
+	trusted, err := ParseTrustedProxies("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Use(TrustedProxy(trusted))
 	server.Use(UnsubscribePrivacy)
 	server.BindHookHandler("/*", ghttp.HookAfterServe, RedactUnsubscribeRequest)
-	var received string
-	server.BindHandler("/api/okwhip/unsubscribe", func(r *ghttp.Request) { received = r.URL.Query().Get("token"); r.Response.Write("confirmed") })
-	var trackingReceived string
+	server.BindHandler("/api/okwhip/unsubscribe", func(r *ghttp.Request) {
+		if r.URL.Query().Get("token") != "opaque-private-token" {
+			t.Error("privacy hook altered token before consumption")
+		}
+		r.Response.Write("confirmed")
+	})
+	const testIP = "192.0.2.101"
+	const testUA = "private-user-agent-email@example.invalid"
 	server.BindHandler(abtracking.PublicPath, func(r *ghttp.Request) {
-		trackingReceived = r.URL.Query().Get("token")
+		if r.Header.Get("X-Forwarded-For") != testIP || r.UserAgent() != testUA ||
+			(r.URL.Query().Get("token") != "private-ab-token" && r.URL.Query().Get("m") != "private-amanda-token") {
+			t.Error("tracking inputs masked before request finished")
+		}
 		r.Response.Write("accepted")
 	})
 	server.BindHandler("/normal", func(r *ghttp.Request) { r.Response.Write("normal") })
@@ -46,13 +59,21 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 	}
 	defer server.Shutdown()
 	origin := fmt.Sprintf("http://127.0.0.1:%d", server.GetListenedPort())
-	for _, path := range []string{"/api/okwhip/unsubscribe?token=opaque-private-token&email=private%40example.invalid", "/unsubscribe.html?jwt=legacy-private-token&email=private%40example.invalid", abtracking.PublicPath + "?token=private-ab-token", "/normal?keep=visible"} {
-		req, err := http.NewRequest("GET", origin+path, nil)
+	for _, request := range []struct{ method, path string }{
+		{"GET", "/api/okwhip/unsubscribe?token=opaque-private-token&email=private%40example.invalid"},
+		{"GET", "/unsubscribe.html?jwt=legacy-private-token&email=private%40example.invalid"},
+		{"GET", abtracking.PublicPath + "?token=private-ab-token"},
+		{"GET", abtracking.PublicPath + "?m=private-amanda-token"},
+		{"HEAD", abtracking.PublicPath + "?m=private-amanda-token"},
+		{"GET", "/normal?keep=visible"},
+	} {
+		req, err := http.NewRequest(request.method, origin+request.path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Referer", "https://example.invalid/?token=private-referer-token")
-		req.Header.Set("User-Agent", "private-user-agent-email@example.invalid")
+		req.Header.Set("User-Agent", testUA)
+		req.Header.Set("Cf-Connecting-IP", testIP)
 		response, err := (&http.Client{Timeout: time.Second * 5}).Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -62,12 +83,6 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 		if err != nil || response.StatusCode != 200 {
 			t.Fatal(response.StatusCode, err)
 		}
-	}
-	if received != "opaque-private-token" {
-		t.Fatal("privacy hook altered token before consumption", received)
-	}
-	if trackingReceived != "private-ab-token" {
-		t.Fatal("privacy hook altered the tracking token before consumption")
 	}
 	var contents string
 	deadline := time.Now().Add(time.Second)
@@ -85,20 +100,25 @@ func TestUnsubscribePrivacyFrameworkAccessLog(t *testing.T) {
 		time.Sleep(time.Millisecond * 10)
 	}
 	var unsubLines []string
-	var trackingLine string
+	var trackingLines int
+	var normalIP bool
 	for _, line := range strings.Split(contents, "\n") {
 		if strings.Contains(line, "/api/okwhip/unsubscribe") || strings.Contains(line, "/unsubscribe.html") {
 			unsubLines = append(unsubLines, line)
 		}
 		if strings.Contains(line, abtracking.PublicPath) {
-			trackingLine = line
+			trackingLines++
+			if !strings.Contains(line, "public-ab-tracking") || !strings.Contains(line, "0.0.0.0") ||
+				strings.Contains(line, "private-") || strings.Contains(line, testIP) {
+				t.Fatal("tracking request was not safely logged", line)
+			}
+		}
+		if strings.Contains(line, "/normal?keep=visible") {
+			normalIP = strings.Contains(line, testIP)
 		}
 	}
-	if !strings.Contains(trackingLine, "public-ab-tracking") ||
-		strings.Contains(trackingLine, "private-ab-token") ||
-		strings.Contains(trackingLine, "private-referer-token") ||
-		strings.Contains(trackingLine, "private-user-agent") {
-		t.Fatal("tracking request was not safely logged", trackingLine)
+	if trackingLines != 3 || !normalIP {
+		t.Fatal("tracking logs missing or normal IP handling changed", contents)
 	}
 	if len(unsubLines) != 2 {
 		t.Fatal("missing real unsubscribe access log lines", contents)

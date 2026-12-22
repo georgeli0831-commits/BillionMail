@@ -37,6 +37,13 @@ func SchemaStatements() []string {
  mailbox TEXT NOT NULL REFERENCES okwhip_outreach_mailboxes(email), scheduled_at BIGINT NOT NULL, next_at BIGINT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('sending','accepted','rejected','unknown')), sent_at BIGINT NOT NULL DEFAULT 0,
  evidence JSONB NOT NULL, actor BIGINT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS okwhip_amanda_tracking (
+ token_hash CHAR(64) PRIMARY KEY, reference TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference) ON DELETE CASCADE,
+ slot SMALLINT NOT NULL CHECK(slot BETWEEN -1 AND 15), label TEXT NOT NULL CHECK(char_length(label)<=120),
+ target TEXT NOT NULL CHECK(octet_length(target)<=1024 AND (slot=-1)=(target='')),
+ issued_at BIGINT NOT NULL CHECK(issued_at>0), first_seen_at BIGINT NOT NULL DEFAULT 0,
+ last_seen_at BIGINT NOT NULL DEFAULT 0, hits BIGINT NOT NULL DEFAULT 0, automated BIGINT NOT NULL DEFAULT 0,
+ UNIQUE(reference,slot))`,
 		`CREATE TABLE IF NOT EXISTS okwhip_amanda_messages (
  id BIGSERIAL PRIMARY KEY, actor BIGINT NOT NULL CHECK(actor>0),
  thread_ref TEXT NOT NULL REFERENCES okwhip_outreach_deliveries(reference),

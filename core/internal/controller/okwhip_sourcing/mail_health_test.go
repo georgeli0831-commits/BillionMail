@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+func TestEngagementBoundaries(t *testing.T) {
+	var confirm amandaConfirmRequest
+	if decodeHealth([]byte(`{"tracking":true}`), &confirm) != nil || !confirm.Tracking {
+		t.Fatal("tracking flag")
+	}
+	for _, invalid := range []string{`{"tracking":1}`, `{"tracking":true,"tracking":false}`, `{"tracked_slots":[1]}`, `{"tracking":{"open":"forged"}}`} {
+		if decodeHealth([]byte(invalid), &amandaConfirmRequest{}) == nil || decodeHealth([]byte(invalid), &outreach.AmandaDraft{}) == nil {
+			t.Fatal("invalid tracking envelope")
+		}
+	}
+	if decodeHealth([]byte(`{"domains":["example.invalid"]}`), &outreach.AmandaDomainCheckInput{}) != nil ||
+		decodeHealth([]byte(`{"email":"test@example.invalid"}`), &outreach.AmandaDomainCheckInput{}) == nil {
+		t.Fatal("domain input")
+	}
+	if decodeHealth([]byte(`{}`), &outreach.AmandaSendIndexInput{}) != nil ||
+		decodeHealth([]byte(`{"actor":1}`), &outreach.AmandaSendIndexInput{}) == nil {
+		t.Fatal("report scope")
+	}
+}
+
 func TestAmandaRequestBoundary(t *testing.T) {
 	const valid = `{"review_id":1,"recipients":["user@example.invalid"],"subject":"quote","body":"details","batch_reviewed":true,"confirmed":true,"index":0,"fingerprint":"proof"}`
 	var in amandaConfirmRequest

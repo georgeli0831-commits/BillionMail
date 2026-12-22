@@ -253,9 +253,11 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 				'../sheet-recipients': sheet,
 				'../amanda': amanda,
 				'./ManualEntry.vue': {},
+				'./AmandaDomainCheck.vue': {},
 				'./CompanyHistory.vue': {},
 				'@/store': { useUserStore: () => user },
 				'../send-history': {
+					sentLabel: sendHistory.sentLabel,
 					async matchHistory(...args) {
 						try {
 							return await sendHistory.matchHistory(...args)
@@ -275,7 +277,7 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 						return {
 							salt,
 							rows: [
-								{ key: key(0), sent_at: 1700000000, pending: false },
+								{ key: key(0), sent_at: 1700000000, pending: false, hard_bounce: true },
 								{ key: key(1), sent_at: 0, pending: true },
 							],
 						}
@@ -322,7 +324,10 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 			page.search.value = 'Account125@'
 			assert.equal(page.hiddenCount.value, 125)
 			page.search.value = ''
-			page.toggle(page.report.value.rows[0], false)
+			assert.equal(page.bouncedSelection.value.length, 1)
+			assert.match(page.historyLabel(page.bouncedSelection.value[0].toLowerCase()), /永久退信/)
+			page.excludeSelected(page.bouncedSelection.value)
+			assert.equal(page.bouncedSelection.value.length, 0)
 			assert.equal(changes.at(-1), addresses(reviewRows.slice(1, 126)))
 		}
 		page.clearSelection()
@@ -586,6 +591,7 @@ test('manual picker additions preserve exclusions and never put names into the a
 		reactive({ amanda: true, disabled: false }),
 		{
 			'./ManualEntry.vue': {},
+			'./AmandaDomainCheck.vue': {},
 			'./CompanyHistory.vue': {},
 			'../sheet-recipients': sheet,
 			'../amanda': amanda,

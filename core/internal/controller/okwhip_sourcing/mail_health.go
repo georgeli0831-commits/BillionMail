@@ -123,6 +123,11 @@ func decodeHealth[I any](body []byte, input *I) error {
 			}
 		}
 		return nil
+	case *outreach.AmandaDomainCheckInput:
+		if len(body) > 16<<10 {
+			return strictjson.ErrInvalid
+		}
+		return strictjson.DecodeNested(body, input)
 	case *outreach.AmandaPreferenceInput:
 		limit = 384 << 10
 	}
@@ -173,7 +178,7 @@ func healthAdmin[I, O any](ctx context.Context, operation func(context.Context, 
 	result, err := operation(ctx, db, actor, input)
 	if err != nil {
 		switch any(input).(type) {
-		case outreach.AmandaScheduleRequest, outreach.AmandaBatchDraftInput, outreach.AmandaFollowupInput, outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
+		case outreach.AmandaDomainCheckInput, outreach.AmandaScheduleRequest, outreach.AmandaBatchDraftInput, outreach.AmandaFollowupInput, outreach.AmandaAIDraftInput, outreach.AmandaInboxInput, outreach.AmandaPreferenceInput, outreach.AmandaComposeDraftInput, outreach.AmandaSendIndexInput, outreach.AmandaGroupInput, outreach.AmandaThreadsInput, outreach.AmandaReplyInput, outreach.AmandaReplyConfirm, outreach.AmandaLookup, outreach.AmandaDraft, amandaConfirmRequest, outreach.AmandaSelfTest, outreach.AmandaLimitChange:
 			return fail(1006, outreach.PublicError(err))
 		}
 		if receipt, ok := any(result).(outreach.Receipt); ok {

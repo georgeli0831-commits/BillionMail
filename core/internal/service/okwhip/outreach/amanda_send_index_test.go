@@ -51,6 +51,7 @@ func TestAmandaSendIndexPostgres(t *testing.T) {
     ('b','unknown@example.invalid','example.invalid',?,2,2,'unknown',0,'{}',7),
     ('c','rejected@example.invalid','example.invalid',?,3,3,'rejected',0,'{}',7)`,
 		outreachsmtp.AmandaEmail, outreachsmtp.AmandaEmail, outreachsmtp.AmandaEmail)
+	exec(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor) VALUES('outreach','a','hard_bounce',?,402,7)`, outreachsmtp.AmandaEmail)
 	exec(`INSERT INTO recipient_info VALUES (1,20,'TEST+tag@Example.invalid',1,''),
       (2,20,'uncertain@example.invalid',1,''), (3,21,'legacy@example.invalid',1,'legacy'),
       (4,22,'skipped@example.invalid',3,'')`)
@@ -91,6 +92,10 @@ func TestAmandaSendIndexPostgres(t *testing.T) {
 		}
 		byKey := map[string]evidence{}
 		for _, row := range data.Rows {
+			key := sha256.Sum256([]byte(data.Salt + ":amanda@example.invalid"))
+			if row.HardBounce != (row.Key == hex.EncodeToString(key[:])) {
+				t.Fatal("hard bounce assigned to wrong recipient")
+			}
 			byKey[row.Key] = evidence{row.SentAt, row.Pending}
 		}
 		for email, expected := range want {

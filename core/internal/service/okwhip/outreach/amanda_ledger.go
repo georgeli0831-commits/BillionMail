@@ -72,6 +72,7 @@ func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, in AmandaLookup) e
 		st.DailyLimit = st.CustomLimit
 	}
 	st.CanSetLimit = outreachsmtp.AmandaEnabled() && os.Getenv(amandaOwnerEnv) == strconv.FormatInt(a.actor, 10)
+	st.TrackingAvailable = st.CanSetLimit
 	st.Remaining = max(0, st.DailyLimit-usage["used"].Int())
 	ab, err := tx.Ctx(ctx).GetOne("SELECT id FROM okwhip_bulk_ab_runs WHERE closed_at=0 LIMIT 1")
 	if err != nil {

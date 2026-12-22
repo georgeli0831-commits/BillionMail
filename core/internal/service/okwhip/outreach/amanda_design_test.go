@@ -123,4 +123,9 @@ func TestAmandaDesignPostgres(t *testing.T) {
 		}
 	}
 	count("okwhip_outreach_deliveries", 2)
+	count("okwhip_amanda_tracking", 0)
+	report, err := AmandaEngagement(ctx, db, actor, AmandaSendIndexInput{})
+	if err != nil || len(report.Rows) != 2 || report.Rows[0].Tracked || report.Rows[1].Tracked {
+		t.Fatal("untracked history", err)
+	}
 }

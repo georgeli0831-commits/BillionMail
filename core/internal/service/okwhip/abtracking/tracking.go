@@ -1,5 +1,5 @@
-// Package abtracking records distinct campaign engagement for the rich
-// variant of a single inbox-placement test. It has no general URL redirect.
+// Package abtracking handles separate inbox A/B and Amanda engagement signals.
+// Neither flow accepts a redirect destination from the public request.
 package abtracking
 
 import (
@@ -91,7 +91,10 @@ func tokenHash(token string) string {
 }
 
 func requestToken(query string) string {
-	const prefix = "token="
+	return rawToken(query, "token=")
+}
+
+func rawToken(query, prefix string) string {
 	if len(query) != len(prefix)+tokenLength || !strings.HasPrefix(query, prefix) {
 		return ""
 	}

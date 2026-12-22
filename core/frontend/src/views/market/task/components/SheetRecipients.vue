@@ -276,6 +276,17 @@
 			<n-alert v-if="amanda && filtering && hiddenCount" type="warning" role="status">
 				已选 {{ selected.size }} 人，其中 {{ hiddenCount }} 人不在当前筛选结果中。
 			</n-alert>
+			<n-flex v-if="amanda && bouncedSelection.length" align="center" role="status">
+				<span>选中地址里有 {{ bouncedSelection.length }} 个曾被永久退信，建议先核对。</span>
+				<n-button :disabled="locked" @click="excludeSelected(bouncedSelection)">
+					取消勾选这些地址
+				</n-button>
+			</n-flex>
+			<AmandaDomainCheck
+				v-if="amanda && checkedAddresses.length"
+				:addresses="checkedAddresses"
+				:disabled="locked"
+				@exclude="excludeSelected" />
 			<CompanyHistory
 				v-if="amanda && selected.size && historyState === 'ready'"
 				:selected="selected"
@@ -363,6 +374,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ManualEntry from './ManualEntry.vue'
+import AmandaDomainCheck from './AmandaDomainCheck.vue'
 import CompanyHistory from './CompanyHistory.vue'
 import type { GroupInfo, GroupProfile } from '@/views/mail-groups/groups'
 import { useUserStore } from '@/store'
@@ -624,6 +636,9 @@ const selectedHere = computed(
 )
 const hiddenCount = computed(() => selected.value.size - selectedHere.value)
 const selectionLimit = computed(() => (props.amanda ? AMANDA_SHEET_LIMIT : RECIPIENT_LIMIT))
+const checkedAddresses = computed(() =>
+	selectedAddresses(report.value?.rows ?? [], selected.value, selectionLimit.value)
+)
 const first = computed(() => selectedAddresses(filtered.value, undefined, selectionLimit.value))
 const pickCount = ref('')
 const validCount = computed(() => parseBatchCount(pickCount.value, first.value.length))
@@ -668,6 +683,9 @@ const matches = shallowRef(new Map<string, HistoryEntry>())
 const allValid = computed(() =>
 	selectedAddresses(report.value?.rows ?? [], undefined, selectionLimit.value)
 )
+const bouncedSelection = computed(() =>
+	checkedAddresses.value.filter(address => matches.value.get(address.toLowerCase())?.hard_bounce)
+)
 const sentCount = computed(
 	() => Array.from(matches.value.values()).filter(r => r.sent_at > 0 && !r.pending).length
 )
@@ -680,7 +698,7 @@ const historyLabel = (key: string) => {
 	if (historyState.value !== 'ready') return '未核实'
 	const row = matches.value.get(key)
 	if (!row) return '未查到发送记录'
-	return sentLabel(row.sent_at, row.pending)
+	return (row.hard_bounce ? '曾被永久退信 · ' : '') + sentLabel(row.sent_at, row.pending)
 }
 let checking: AbortController | undefined
 async function checkHistory() {
@@ -887,6 +905,12 @@ function chooseHeader(header: boolean) {
 
 function update(keys: Set<string>) {
 	if (!locked.value) publish(keys)
+}
+function excludeSelected(addresses: string[]) {
+	if (!props.amanda || locked.value) return
+	const keys = new Set(selected.value)
+	for (const address of addresses) keys.delete(address.toLowerCase())
+	update(keys)
 }
 function publish(keys: Set<string>) {
 	const addresses = selectedAddresses(report.value?.rows ?? [], keys, selectionLimit.value)

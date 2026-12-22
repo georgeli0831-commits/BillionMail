@@ -30,6 +30,14 @@ type MailAmandaReplyDispatchReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_reply_dispatch" method:"post" tags:"邮件回复" summary:"负责人确认回复一封"`
 }
 
+type MailAmandaDomainCheckReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_domain_check" method:"post" tags:"邮件营销" summary:"负责人检查所选邮箱的域名收信能力"`
+}
+
+type MailAmandaEngagementReq struct {
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_engagement" method:"post" tags:"邮件营销" summary:"负责人查看 Amanda 邮件打开、点击与回复"`
+}
+
 type MailAmandaSelfTestReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_self_test" method:"post" tags:"邮件营销" summary:"负责人按本次获准的五址自测范围逐封验证"`
 }
