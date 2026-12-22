@@ -19,6 +19,9 @@ AMANDA_REVISION = "BILLIONMAIL_OKWHIP_AMANDA_REVISION"
 AMANDA_OWNER = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
 AMANDA_TEST = "BILLIONMAIL_OKWHIP_AMANDA_TEST_SCOPE"
 AMANDA_HOST = "console.okwhipwholesale.com"
+DIRECTMAIL = "BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED"
+DM_PASSWORD_FILE = "BILLIONMAIL_OKWHIP_DIRECTMAIL_PASSWORD_FILE"
+DM_SECRET = "directmail-smtp-password"
 CORE_BINARY = Path("/opt/billionmail/core/billionmail")
 AB_SCOPE = "OKWHIP_AB_TEST_RECIPIENTS"
 
@@ -45,9 +48,26 @@ def outreach_key(directory, ai_token, ai_master):
     return raw.decode("ascii")
 
 
+def directmail_secret(directory):
+    # No inline password, secrets in logs or shared broker credentials.
+    path = directory / DM_SECRET
+    if path.lstat().st_size > 65:
+        raise ValueError("invalid DirectMail password file")
+    password = private(path, pattern=rb"[!-~]{8,64}\n?", mode=0o600).rstrip(b"\n")
+    for other in ("ai-broker-token", "ai-master-key", "outreach-key", "outreach-broker-token"):
+        if password == (directory / other).read_bytes().rstrip(b"\n"):
+            raise ValueError("independent DirectMail password required")
+    return str(path)
+
+
 def amanda_mode(values):
     """Check the same mail scope on the host and before releasing core secrets."""
     enabled = values.get(AMANDA, "false")
+    dm = values.get(DIRECTMAIL, "false")
+    if (dm not in ("true", "false") or (dm == "true") != bool(values.get("DIRECTMAIL_SMTP_IPV4")) or
+            (dm == "true" and (enabled != "true" or values.get(AMANDA_TEST))) or
+            DM_PASSWORD_FILE in values or "BILLIONMAIL_OKWHIP_DIRECTMAIL_PASSWORD" in values):
+        raise ValueError("DirectMail requires a dedicated password file and production Amanda profile")
     if enabled == "false":
         if AMANDA_OWNER in values or AMANDA_REVISION in values or AMANDA_TEST in values:
             raise ValueError("remove Amanda owner and revision when disabling submission")
@@ -88,6 +108,9 @@ def require_amanda_binary():
         for marker in (AMANDA.encode("ascii"), AMANDA_OWNER.encode("ascii"), b"mail_amanda_dispatch"):
             if image.find(marker) < 0:
                 raise ValueError("core lacks Amanda submission support")
+        if os.getenv(DIRECTMAIL) == "true" and any(image.find(marker) < 0 for marker in (
+                DIRECTMAIL.encode("ascii"), DM_PASSWORD_FILE.encode("ascii"), b"smtpdm.aliyun.com:465")):
+            raise ValueError("core lacks DirectMail submission support")
         if AMANDA_TEST in os.environ and image.find(b"mail_amanda_self_test") < 0:
             raise ValueError("core lacks owner self-test support")
 
@@ -103,6 +126,7 @@ def configure_alimail(directory, ai_token, ai_master):
                 os.getenv("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"))
     # Only the broker and its egress filters consume these reviewed addresses.
     pins = [os.environ.pop(name, "") for name in ("ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4")]
+    os.environ.pop("DIRECTMAIL_SMTP_IPV4", None)
     if switches == ("false", "false") and not any(pins):
         return
     if switches != ("true", "true") or not all(pins):
@@ -111,6 +135,8 @@ def configure_alimail(directory, ai_token, ai_master):
         require_amanda_binary()
     elif len(os.getenv(AB_SCOPE, "").split(",")) != 5:
         raise ValueError("existing private A/B test cohort required")
+    if os.getenv(DIRECTMAIL) == "true":
+        os.environ[DM_PASSWORD_FILE] = directmail_secret(directory)
     os.environ["BILLIONMAIL_OKWHIP_OUTREACH_KEY"] = outreach_key(directory, ai_token, ai_master)
     os.environ["BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE"] = str(directory / "outreach-broker-token")
 

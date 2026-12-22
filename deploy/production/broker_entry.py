@@ -29,6 +29,11 @@ def main():
     alimail = (os.environ.get("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED") == "true" and
                os.environ.get("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED") == "true")
     amanda = os.environ.get("BILLIONMAIL_OKWHIP_AMANDA_ENABLED", "false")
+    if (os.getenv("BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED", "false") not in ("true", "false") or
+            (os.getenv("BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED") == "true" and amanda != "true") or
+            any(name in os.environ for name in ("BILLIONMAIL_OKWHIP_DIRECTMAIL_PASSWORD_FILE",
+                                                "BILLIONMAIL_OKWHIP_DIRECTMAIL_PASSWORD"))):
+        raise ValueError("invalid DirectMail broker profile")
     if (amanda not in ("false", "true") or (amanda == "true" and not alimail) or
             "BILLIONMAIL_OKWHIP_OUTREACH_ENABLED" in os.environ):
         raise ValueError("invalid production AliMail broker mode")

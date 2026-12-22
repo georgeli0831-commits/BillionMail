@@ -14,7 +14,7 @@ import stat
 import sys
 from pathlib import Path
 
-from core_entry import AMANDA, AMANDA_OWNER, AMANDA_REVISION, AMANDA_TEST, amanda_mode, outreach_key
+from core_entry import AMANDA, AMANDA_OWNER, AMANDA_REVISION, AMANDA_TEST, DIRECTMAIL, DM_SECRET, amanda_mode, directmail_secret, outreach_key
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "guard"))
 from rules import alimail_targets  # noqa: E402
@@ -60,7 +60,7 @@ OPTIONAL = {"BILLIONMAIL_OKWHIP_GOOGLE_CLIENT_ID", "BILLIONMAIL_OKWHIP_GOOGLE_CL
             "BILLIONMAIL_OKWHIP_MCP_ENABLED", "BILLIONMAIL_OKWHIP_MCP_MODE", "BILLIONMAIL_OKWHIP_MCP_DRAFT_AUTHORING",
             "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT", "BILLIONMAIL_OKWHIP_MCP_ACQUISITION", "BILLIONMAIL_OKWHIP_MCP_IMPORT",
             "BILLIONMAIL_OKWHIP_MCP_CUSTOMER_AUDIT_EXEC", "OKWHIP_AB_TEST_RECIPIENTS", U2_ORIGIN,
-            "ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4", AMANDA_OWNER, AMANDA_REVISION, AMANDA_TEST}
+            "ALIMAIL_SMTP_IPV4", "ALIMAIL_IMAP_IPV4", "DIRECTMAIL_SMTP_IPV4", AMANDA_OWNER, AMANDA_REVISION, AMANDA_TEST}
 # Remote read-only MCP (2026-12-01): only over the SSH forced-command relay to
 # a Unix socket in this host directory, created at boot by tmpfiles.
 MCP_SOCKET_DIR = "/run/okwhip-mcp"
@@ -74,7 +74,7 @@ REQUIRED = (set(FIXED) | GENERATED | {
 } | {k + "_NET" + v for k in NETWORKS for v in "46"} | {k + "_GATEWAY" + v for k in NETWORKS for v in "46"}
             | {k + "_IPV" + v for k in HOSTS for v in "46"})
 # Feature switches the owner may turn on; anything else BILLIONMAIL_OKWHIP_* is refused.
-FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", U2_ISSUANCE, "BILLIONMAIL_OKWHIP_U3_ENABLED", AMANDA,
+FEATURES = {"BILLIONMAIL_OKWHIP_U1_ENABLED", U2_ISSUANCE, "BILLIONMAIL_OKWHIP_U3_ENABLED", AMANDA, DIRECTMAIL,
             "BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED",
             "BILLIONMAIL_OKWHIP_U3_SEARCH_ENABLED", "BILLIONMAIL_OKWHIP_U5_ENABLED",
             "BILLIONMAIL_OKWHIP_U5_RESEARCH_ENABLED", "BILLIONMAIL_OKWHIP_W1_ENABLED", "BILLIONMAIL_OKWHIP_W2_ENABLED"}
@@ -235,6 +235,9 @@ def load(path, check_owner_files=True):
         files(path, state)
         if enabled:
             alimail_files(path)
+        if values.get(DIRECTMAIL) == "true":
+            owner_path(path / DM_SECRET)
+            directmail_secret(path)
     return values, subnets
 
 

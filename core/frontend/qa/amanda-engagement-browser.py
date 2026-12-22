@@ -10,6 +10,17 @@ design = run_path(str(Path(__file__).with_name('amanda-design-browser.py')))
 
 class Fixture(design['DesignFixture']):
     reads = 0
+    group_writes = 0
+
+    def group_result(self, inp):
+        if inp['action'] == 'add':
+            assert inp == dict(action='add', group_id=4, confirmed=True,
+                               version=1, recipients=['anna@example.invalid', 'chris@example.invalid'])
+            self.group_writes += 1
+            self.members[4] = inp['recipients']
+            self.groups[4].update(count=2, version=2)
+            return super().group_result(dict(action='members', group_id=4))
+        return super().group_result(inp)
 
     def mail(self, action, inp):
         if action == 'status':
@@ -26,6 +37,8 @@ class Fixture(design['DesignFixture']):
         def row(i, name, company, opened=0, clicked=0, **values):
             sent_at = 1797901200 - 3600 * i
             result = dict(reference='ws-' + str(i).zfill(32),
+                          campaign_id='ws-' + 'a' * 32, channel='directmail',
+                          variant='A' if i in (1, 2, 4) else 'B',
                           recipient=name + '@example.invalid', company=company, review_id=7,
                           subject='OK Whip | Food service catalog for ' + company, sent_at=sent_at,
                           tracked=True, opens=opened, last_open=sent_at + 1200 if opened else 0,
@@ -42,7 +55,8 @@ class Fixture(design['DesignFixture']):
             row(3, 'drew', 'Pine Coffee', automated=1),
             row(4, 'anna', 'Bridge Kitchen', 3, review_id=6),
             row(5, 'taylor', 'Grove Supply', clicked=1, suppressed=True),
-            row(6, 'alex', 'River Café', replied=True, tracked=False, links=[]),
+            row(6, 'alex', 'River Café', replied=True, tracked=False, links=[], channel='amanda',
+                campaign_id='ws-' + 'b' * 32, variant='C'),
             row(7, 'chris', 'Cloud Culinary', clicked=1),
         ])
 
@@ -110,6 +124,58 @@ def exercise(browser, width, device, args, template):
         assert server.reads == 2
         button('清空筛选').click()
         expect(modal).to_contain_text('全部客户 · 6 人 · 7 封')
+        button('A/B 对比').click()
+        expect(modal).not_to_contain_text('ws-' + 'a' * 32)
+        expect(modal.locator('.variant')).to_have_count(2)
+        expect(modal.locator('.variant').first).to_contain_text('已受理 2 人')
+        expect(modal.locator('.variant').first).to_contain_text('100% · 2/2 人')
+        expect(modal.locator('.variant').first).to_contain_text('50% · 1/2 人')
+        expect(modal.locator('.variant').last).to_contain_text('66.7% · 2/3 人')
+        snap('compare')
+        modal.locator('select').select_option(value='ws-' + 'b' * 32)
+        expect(modal).to_contain_text('当前只有一个版本有记录')
+        expect(modal.locator('.variant')).to_contain_text('未跟踪')
+        modal.locator('select').select_option(value='ws-' + 'a' * 32)
+        button('查看 A 版客户').click()
+        expect(modal).not_to_contain_text('ws-' + 'a' * 32)
+        expect(modal).to_contain_text('全部客户 · 2 人 · 3 封')
+        button('清空筛选').click()
+        button('动态分组').click()
+        expect(modal).to_contain_text('重点跟进 · 3 人')
+        expect(modal).not_to_contain_text('taylor@')
+        expect(modal).not_to_contain_text('cameron@')
+        modal.locator('.selection .n-checkbox').click()
+        expect(modal).to_contain_text('已选 3')
+        button('停止跟进 1').click()
+        expect(modal.locator('.n-checkbox')).to_have_count(0)
+        expect(modal).to_contain_text('taylor@')
+        button('多次打开 1').click()
+        expect(modal).to_contain_text('anna@')
+        button('重点跟进 3').click()
+        expect(modal).to_contain_text('已选 0')
+        modal.locator('.selection .n-checkbox').click()
+        modal.locator('.n-checkbox', has_text='alex@').click()
+        expect(modal).to_contain_text('已选 2')
+        modal.locator('.selection').scroll_into_view_if_needed()
+        snap('dynamic')
+        modal.get_by_role('button', name='客户分组', exact=True).click()
+        manager = page.locator('.group-manager')
+        manager.locator('.groups button', has_text='待跟进').click()
+        manager.get_by_text('加入此组（2）', exact=True).click()
+        expect(manager).to_contain_text('anna@')
+        expect(manager).to_contain_text('chris@')
+        expect(manager).not_to_contain_text('alex@')
+        expect(manager).not_to_contain_text('taylor@')
+        manager.get_by_text('取消', exact=True).click()
+        assert server.group_writes == 0
+        manager.get_by_text('加入此组（2）', exact=True).click()
+        page.screenshot(path=args.screenshots / f'confirm-group-{width}.png', animations='disabled', scale='css')
+        manager.get_by_text('确认加入分组', exact=True).click()
+        expect(manager).to_contain_text('分组已更新')
+        assert server.group_writes == 1
+        page.keyboard.press('Escape')
+        expect(manager).to_be_hidden()
+        expect(modal).to_be_visible()
         page.keyboard.press('Escape')
         expect(modal).to_be_hidden()
         assert not server.writes and not server.media_requests
@@ -142,7 +208,7 @@ def exercise(browser, width, device, args, template):
         page.screenshot(path=args.screenshots / f'preview-{width}.png', animations='disabled', scale='css')
         expect(button('审核通过，进入发送确认')).to_be_disabled()
         assert not server.violations and not server.media_requests, server.violations
-        print(width, 'OK: report, search, filters, refresh, explicit opt-in, preview only')
+        print(width, 'OK: report, dynamic groups, A/B drilldown, synthetic group confirmation, opt-in, preview only')
     except Exception:
         print(server.violations, page.locator('body').inner_text()[-1000:])
         raise

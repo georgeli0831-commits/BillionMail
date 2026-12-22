@@ -78,15 +78,22 @@ def alimail_targets(env):
     """
     switches = (env.get("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "false"),
                 env.get("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"))
-    fields = {465: "ALIMAIL_SMTP_IPV4", 993: "ALIMAIL_IMAP_IPV4"}
-    if switches == ("false", "false") and all(env.get(key, "") == "" for key in fields.values()):
+    fields = [(465, "ALIMAIL_SMTP_IPV4"), (993, "ALIMAIL_IMAP_IPV4")]
+    dm = env.get("BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED", "false")
+    if dm == "true":
+        if switches != ("true", "true"):
+            raise ValueError("DirectMail requires the dedicated mail broker")
+        fields.append((465, "DIRECTMAIL_SMTP_IPV4"))
+    elif dm != "false" or env.get("DIRECTMAIL_SMTP_IPV4"):
+        raise ValueError("incomplete DirectMail opt-in")
+    if switches == ("false", "false") and all(env.get(key, "") == "" for _, key in fields):
         return {}
     if switches != ("true", "true"):
         raise ValueError("incomplete AliMail network opt-in")
     denied = [ipaddress.ip_network(p) for p in NON_PUBLIC4 + (
         "168.63.129.16/32", "192.31.196.0/24", "192.52.193.0/24", "192.88.99.0/24", "192.175.48.0/24")]
     result = {}
-    for port, key in fields.items():
+    for port, key in fields:
         raw = env.get(key)
         if not isinstance(raw, str) or not raw or len(raw) > 255:
             raise ValueError("reviewed AliMail IPv4 list required")
@@ -97,7 +104,11 @@ def alimail_targets(env):
             ip = ipaddress.IPv4Address(literal)
             if str(ip) != literal or not ip.is_global or any(ip in prefix for prefix in denied):
                 raise ValueError("exact public AliMail IPv4 required")
-        result[port] = items
+        # The packet filters union only the two SMTP lists. The broker
+        # additionally enforces distinct per-route DNS and pin sets.
+        if set(result.get(port, [])) & set(items):
+            raise ValueError("DirectMail and AliMail SMTP pins must be disjoint")
+        result.setdefault(port, []).extend(items)
     return result
 
 

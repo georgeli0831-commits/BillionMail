@@ -45,6 +45,9 @@ type AmandaPersonalized struct {
 }
 
 type AmandaDraft struct {
+	Channel       string               `json:"channel,omitempty"`
+	StopAt        int64                `json:"stop_at,omitempty"`
+	Variants      []string             `json:"variants,omitempty"`
 	Tracking      bool                 `json:"tracking,omitempty"`
 	SendAt        int64                `json:"send_at,omitempty"`
 	Design        *outreachsmtp.Design `json:"design,omitempty"`
@@ -76,6 +79,8 @@ func (r AmandaReceipt) accepted() bool {
 }
 
 type AmandaStatus struct {
+	DirectMailReady   bool            `json:"directmail_ready,omitempty"`
+	DirectMailFrom    string          `json:"directmail_from,omitempty"`
 	TrackingAvailable bool            `json:"tracking_available"`
 	CanSetLimit       bool            `json:"can_set_limit"`
 	CustomLimit       int             `json:"custom_limit"`
@@ -92,12 +97,16 @@ type AmandaStatus struct {
 }
 
 type AmandaPreview struct {
-	TrackedSlots *[]int               `json:"tracked_slots,omitempty"`
-	Tracking     bool                 `json:"tracking,omitempty"`
-	LastSentAt   []int64              `json:"last_sent_at"`
-	SendAt       int64                `json:"send_at,omitempty"`
-	Design       *outreachsmtp.Design `json:"design,omitempty"`
-	ReviewIDs    []int64              `json:"review_ids,omitempty"`
+	MissingSubscriptions []int                `json:"missing_subscriptions,omitempty"`
+	Channel              string               `json:"channel,omitempty"`
+	StopAt               int64                `json:"stop_at,omitempty"`
+	Variants             []string             `json:"variants,omitempty"`
+	TrackedSlots         *[]int               `json:"tracked_slots,omitempty"`
+	Tracking             bool                 `json:"tracking,omitempty"`
+	LastSentAt           []int64              `json:"last_sent_at"`
+	SendAt               int64                `json:"send_at,omitempty"`
+	Design               *outreachsmtp.Design `json:"design,omitempty"`
+	ReviewIDs            []int64              `json:"review_ids,omitempty"`
 	AmandaStatus
 	ReviewID     int64                `json:"review_id"`
 	Fingerprint  string               `json:"fingerprint"`
@@ -110,14 +119,20 @@ type AmandaPreview struct {
 }
 
 type amandaService struct {
-	now  func() time.Time
-	send func(context.Context, outreachsmtp.Message) error
+	direct      func(context.Context, outreachsmtp.Message) error
+	directReady func() bool
+	now         func() time.Time
+	send        func(context.Context, outreachsmtp.Message) error
 }
 
 func liveAmanda() amandaService {
-	return amandaService{time.Now, func(ctx context.Context, msg outreachsmtp.Message) error {
-		return outreachsmtp.SendAmanda(ctx, brokerhttp.DialAmanda, msg)
-	}}
+	return amandaService{now: time.Now, directReady: outreachsmtp.DirectMailEnabled,
+		direct: func(ctx context.Context, msg outreachsmtp.Message) error {
+			return outreachsmtp.SendDirectMail(ctx, brokerhttp.DialDirectMail, msg)
+		},
+		send: func(ctx context.Context, msg outreachsmtp.Message) error {
+			return outreachsmtp.SendAmanda(ctx, brokerhttp.DialAmanda, msg)
+		}}
 }
 
 func AmandaStatusFor(ctx context.Context, db gdb.DB, actor int64, in AmandaLookup) (AmandaStatus, error) {
@@ -168,7 +183,7 @@ func validateDraft(in AmandaDraft) error {
 	if in.ReviewID <= 0 || len(in.Recipients) < 1 || len(in.Recipients) > bulkmail.MaxAmandaRecipients {
 		return ErrSelection
 	}
-	if !in.BatchReviewed || (in.Tracking && in.Design == nil) {
+	if !in.validCampaign() || !in.BatchReviewed || (in.Tracking && in.Design == nil) {
 		return ErrRequest
 	}
 	if !in.Design.Valid() || !validAmandaText(in.Subject, in.Body, in.Personalized != nil) {
@@ -209,6 +224,9 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 	if err := validateDraft(in); err != nil {
 		return empty, nil, nil, err
 	}
+	if in.expired(a.now) {
+		return empty, nil, nil, errCampaignWindow
+	}
 	if in.Tracking && !a.status.TrackingAvailable {
 		return empty, nil, nil, ErrPaused
 	}
@@ -242,6 +260,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 	}
 	p := AmandaPreview{Tracking: in.Tracking, SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
+	in.campaignPreview(&p, grants)
 	if in.Tracking {
 		slots := amandaTrackingSlots(in.Design)
 		p.TrackedSlots = &slots
@@ -252,6 +271,9 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		p.BlockReason = "今日额度不足，请减少勾选数量。"
 	}
 	fields := []any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.limitVersion, a.box.credential, a.box.limits, grants}
+	if in.Channel == directMail {
+		fields = append(fields, p.DirectMailFrom, p.DirectMailReady)
+	}
 	if p.TrackedSlots != nil {
 		fields = append(fields, *p.TrackedSlots)
 	}
@@ -324,6 +346,9 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		if err != nil {
 			return err
 		}
+		if c.expired(a.now) {
+			return errCampaignWindow
+		}
 		if !a.status.Enabled {
 			return ErrPaused
 		}
@@ -352,11 +377,23 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		if sourceID < 1 {
 			return ErrSelection
 		}
-		evidence, err := json.Marshal(map[string]any{"amanda_review_id": sourceID, "delivery_address": p.Recipients[index], "position": index, "batch_reviewed": true, "confirmed": true, "batch_size": len(emails), "step": 1})
+		evidenceFields := map[string]any{"amanda_review_id": sourceID, "delivery_address": p.Recipients[index], "position": index, "batch_reviewed": true, "confirmed": true, "batch_size": len(emails), "step": 1}
+		if c.Channel == directMail {
+			evidenceFields["channel"] = directMail
+			evidenceFields["wire_from"] = outreachsmtp.DirectMailFrom
+		}
+		if len(p.Variants) > 0 {
+			evidenceFields["campaign_id"] = amandaReference(p.Fingerprint, 0)
+			evidenceFields["variant"] = p.Variants[index]
+		}
+		evidence, err := json.Marshal(evidenceFields)
 		if err != nil {
 			return err
 		}
 		now := s.now().UTC()
+		if c.expired(now) {
+			return errCampaignWindow
+		}
 		if now.Unix() < c.SendAt || now.Unix() >= deadline || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
 			return ErrPreview
 		}
@@ -371,6 +408,9 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 			subject, body = p.Personalized[index].Subject, p.Personalized[index].Body
 		}
 		msg = outreachsmtp.Message{Design: p.Design, Reference: r.Reference, Email: p.Sender, Name: r.Name, Credential: a.box.credential, To: p.Recipients[index], Subject: subject, Body: body, Company: p.Company, PostalAddress: p.PostalAddress, UnsubscribeURL: link}
+		if c.Channel == directMail {
+			msg.Credential = ""
+		}
 		if p.Tracking {
 			if err := trackAmanda(ctx, tx, &msg, now); err != nil {
 				return err
@@ -382,7 +422,19 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		return empty, safe(err)
 	}
 	// After commit even a lost SMTP result is returned as a non-retryable receipt.
-	done, _ := (service{send: s.send, now: s.now}).deliver(ctx, db, actor, r, msg)
+	send := func(ctx context.Context, m outreachsmtp.Message) error {
+		if c.expired(s.now()) {
+			return errCampaignWindow
+		}
+		if c.Channel == directMail {
+			if s.direct == nil || s.directReady == nil || !s.directReady() {
+				return outreachsmtp.ErrDisabled
+			}
+			return s.direct(ctx, m)
+		}
+		return s.send(ctx, m)
+	}
+	done, _ := (service{send: send, now: s.now}).deliver(ctx, db, actor, r, msg)
 	return AmandaReceipt{Recipient: msg.To, Reference: done.Reference, State: done.State}, nil
 }
 
@@ -413,6 +465,10 @@ func (s amandaService) withPolicy(ctx context.Context, db gdb.DB, actor int64, l
 		a := amandaSnapshot{now: s.now().UTC(), actor: actor}
 		if err := a.load(ctx, tx, lookup); err != nil {
 			return err
+		}
+		if a.status.CanSetLimit {
+			a.status.DirectMailFrom = outreachsmtp.DirectMailFrom
+			a.status.DirectMailReady = s.directReady != nil && s.direct != nil && s.directReady()
 		}
 		return fn(ctx, tx, a)
 	})

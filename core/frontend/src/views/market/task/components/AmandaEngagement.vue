@@ -19,7 +19,69 @@
 				</p>
 				<p v-if="report.truncated">仅显示最近 1,000 封，下方统计和筛选也仅限这些邮件。</p>
 				<p v-if="!report.rows.length">还没有已发送的邮件。</p>
-				<template v-else>
+				<nav v-else class="switcher" aria-label="查看互动">
+					<button
+						v-for="(label, key) in views"
+						:key="key"
+						type="button"
+						:aria-pressed="view === key"
+						@click="view = key">
+						{{ label }}
+					</button>
+				</nav>
+				<section
+					v-if="report.rows.length && view === 'compare'"
+					class="compare"
+					aria-label="A/B 对比">
+					<p v-if="!campaign">暂时没有 A/B 邮件记录。用不同版本发送后，可以在这里比较表现。</p>
+					<template v-else>
+						<label
+							>选择活动
+							<select v-model="campaignId" aria-label="选择 A/B 活动">
+								<option v-for="item in campaigns" :key="item.id" :value="item.id">
+									{{ date(item.time) }} · #{{ item.id.slice(-6) }} ·
+									{{ item.versions[0].subject || '未记录标题' }}
+								</option>
+							</select>
+						</label>
+						<p class="muted">
+							每版按邮箱去重。打开信号率按已跟踪人数、点击率按有可跟踪链接的人数、回复率按已受理人数计算。受理无法确认送达，图片加载也可能来自自动预取。
+						</p>
+						<p v-if="campaign.versions.length < 2">当前只有一个版本有记录，暂时无法比较。</p>
+						<div class="variants">
+							<section v-for="version in campaign.versions" :key="version.version" class="variant">
+								<div class="line">
+									<strong>{{ version.version }} 版</strong>
+									<span>已受理 {{ version.size }} 人</span>
+								</div>
+								<p dir="auto">
+									标题示例 · <bdi>{{ version.subject || '未记录标题' }}</bdi>
+								</p>
+								<div v-for="(label, key) in metrics" :key="key" class="line metric">
+									<span>{{ label }}</span>
+									<span v-if="version[key].denominator">
+										<strong>{{ version[key].percent }}</strong> · {{ version[key].n }}/{{
+											version[key].denominator
+										}}
+										人
+									</span>
+									<span v-else>未跟踪</span>
+								</div>
+								<n-button
+									block
+									secondary
+									type="primary"
+									@click="inspectVersion(campaign.id, version.version)">
+									查看 {{ version.version }} 版客户
+								</n-button>
+							</section>
+						</div>
+					</template>
+				</section>
+				<template v-else-if="report.rows.length">
+					<p v-if="versionScope" class="muted">
+						仅看活动 #{{ versionScope.id.slice(-6) }} · {{ versionScope.version }} 版
+					</p>
 					<div class="tools">
 						<n-input
 							v-model:value="query"
@@ -31,7 +93,7 @@
 							<option v-for="id in reviews" :key="id" :value="id">名单 #{{ id }}</option>
 						</select>
 					</div>
-					<div class="filters" role="group" aria-label="按互动情况筛选">
+					<div v-if="view === 'messages'" class="filters" role="group" aria-label="按互动情况筛选">
 						<button
 							v-for="item in summary"
 							:key="item.key"
@@ -42,34 +104,70 @@
 							<strong>{{ item.count }}</strong>
 						</button>
 					</div>
-					<p v-if="filter === 'priority'" class="muted">
+					<div v-else class="filters" role="group" aria-label="按客户互动分组">
+						<button
+							v-for="item in segmentCounts"
+							:key="item.key"
+							type="button"
+							:aria-pressed="item.key === segment"
+							@click="segment = item.key">
+							<span>{{ item.label }}</span>
+							<strong>{{ item.count }}</strong>
+						</button>
+					</div>
+					<p v-if="view === 'groups'" class="muted">
+						按所选范围内每个邮箱最近一封邮件分组，条件可重叠。打开仅代表图片加载，重点跟进只看点击或回复。勾选后点「客户分组」保存名单，不会发信。
+					</p>
+					<p v-else-if="filter === 'priority'" class="muted">
 						只看有点击或回复的邮件，已排除停止跟进的客户。
 					</p>
-					<p class="muted">
+					<p v-if="view === 'messages'" class="muted">
 						加载图片会记为打开。自动预取可能误记，屏蔽图片可能漏记。点击也无法确认本人操作。
 					</p>
 					<div class="line">
-						<strong role="status"
+						<strong v-if="view === 'messages'" role="status"
 							>{{ filters[filter] }} · {{ total }} 人 · {{ filtered.length }} 封</strong
 						>
+						<strong v-else role="status">{{ segments[segment] }} · {{ filtered.length }} 人</strong>
 						<n-button
-							v-if="review || query || filter !== 'all'"
+							v-if="review || query || versionScope || (view === 'messages' && filter !== 'all')"
 							text
 							type="primary"
 							@click="resetFilters"
 							>清空筛选</n-button
 						>
 					</div>
+					<div v-if="view === 'groups' && selectable.length" class="line selection">
+						<n-checkbox
+							:checked="allChecked"
+							:indeterminate="selected.length > 0 && !allChecked"
+							:disabled="busy"
+							@update:checked="selectAll"
+							>全选 {{ selectable.length }} 人 · 已选 {{ selected.length }}</n-checkbox
+						>
+						<GroupManager :disabled="busy || disabled || !selected.length" :recipients="selected" />
+					</div>
 					<p v-if="!filtered.length">没有符合条件的邮件。</p>
 					<article v-for="row in filtered.slice(0, limit)" :key="row.reference">
 						<div class="line">
-							<strong dir="auto">{{ row.recipient }}</strong>
+							<n-checkbox
+								v-if="view === 'groups' && !row.suppressed"
+								:disabled="busy"
+								:checked="checked.has(row.recipient)"
+								@update:checked="toggle(row.recipient)">
+								<strong dir="auto">{{ row.recipient }}</strong>
+							</n-checkbox>
+							<strong v-else dir="auto">{{ row.recipient }}</strong>
 							<span v-if="row.company" dir="auto">{{ row.company }}</span>
 						</div>
 						<p dir="auto">{{ row.subject || '未记录标题' }}</p>
 						<div class="muted">
 							发送于 {{ date(row.sent_at)
 							}}<span v-if="row.review_id"> · 名单 #{{ row.review_id }}</span>
+							<span v-if="row.channel">
+								· {{ row.channel === 'directmail' ? 'DirectMail' : 'Amanda' }}</span
+							>
+							<span v-if="row.variant"> · {{ row.variant }} 版</span>
 						</div>
 						<div class="signals">
 							<span v-if="row.suppressed">停止跟进</span>
@@ -112,16 +210,22 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
+import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import { beijing } from '../amanda-schedule'
 import {
+	campaignReports,
 	clicks,
 	filters,
+	inSegment,
+	latestCustomers,
 	matches,
 	people,
 	readEngagement,
 	searchRows,
+	segments,
 	type EngagementReport,
 	type Filter,
+	type Segment,
 } from '../amanda-engagement'
 
 const props = defineProps<{ disabled: boolean }>()
@@ -133,6 +237,19 @@ const report = shallowRef<EngagementReport>()
 const query = ref('')
 const review = ref(0)
 const filter = ref<Filter>('all')
+const views = { messages: '逐封记录', groups: '动态分组', compare: 'A/B 对比' }
+const metrics = { opens: '打开信号率', clicks: '点击率', replies: '回复率' }
+const view = ref<keyof typeof views>('messages')
+const segment = ref<Segment>('priority')
+const campaignId = ref('')
+const versionScope = ref<{ id: string; version: string }>()
+const campaigns = computed(() => campaignReports(report.value?.rows ?? []))
+const campaign = computed(() => campaigns.value.find(c => c.id === campaignId.value))
+function inspectVersion(id: string, version: string) {
+	resetFilters()
+	versionScope.value = { id, version }
+	view.value = 'messages'
+}
 const pageSize = 20
 const limit = ref(pageSize)
 
@@ -146,21 +263,68 @@ const format = new Intl.DateTimeFormat('zh-CN', {
 	hourCycle: 'h23',
 })
 const date = (unix: number) => format.format(unix * 1000)
-const reviews = computed(() =>
-	[...new Set(report.value?.rows.map(row => row.review_id).filter(Boolean))].sort((a, b) => b - a)
-)
-const searched = computed(() => searchRows(report.value?.rows ?? [], query.value, review.value))
-const summary = computed(() => people(searched.value))
-const filtered = computed(() => searched.value.filter(row => matches(row, filter.value)))
-const total = computed(() => summary.value.find(item => item.key === filter.value)?.count ?? 0)
-watch([query, review, filter], () => {
-	limit.value = pageSize
+const scoped = computed(() => {
+	const scope = versionScope.value
+	const rows = report.value?.rows ?? []
+	return scope
+		? rows.filter(row => row.campaign_id === scope.id && row.variant === scope.version)
+		: rows
 })
+const reviews = computed(() =>
+	[...new Set(scoped.value.map(row => row.review_id).filter(Boolean))].sort((a, b) => b - a)
+)
+const searched = computed(() => searchRows(scoped.value, query.value, review.value))
+const summary = computed(() => people(searched.value))
+const customers = computed(() => {
+	const rows = review.value
+		? scoped.value.filter(row => row.review_id === review.value)
+		: scoped.value
+	return searchRows(latestCustomers(rows), query.value, 0)
+})
+const segmentCounts = computed(() =>
+	(Object.keys(segments) as Segment[]).map(key => ({
+		key,
+		label: segments[key],
+		count: customers.value.filter(row => inSegment(row, key)).length,
+	}))
+)
+const filtered = computed(() =>
+	view.value === 'groups'
+		? customers.value.filter(row => inSegment(row, segment.value))
+		: searched.value.filter(row => matches(row, filter.value))
+)
+const total = computed(() => summary.value.find(item => item.key === filter.value)?.count ?? 0)
+const checked = ref(new Set<string>())
+const selectable = computed(() =>
+	view.value === 'groups'
+		? filtered.value.filter(row => !row.suppressed).map(row => row.recipient)
+		: []
+)
+const selected = computed(() => selectable.value.filter(email => checked.value.has(email)))
+const allChecked = computed(
+	() => !!selected.value.length && selected.value.length === selectable.value.length
+)
+function selectAll(value: boolean) {
+	if (!busy.value && !props.disabled) checked.value = new Set(value ? selectable.value : [])
+}
+function toggle(email: string) {
+	if (busy.value || props.disabled || !selectable.value.includes(email)) return
+	if (!checked.value.delete(email)) checked.value.add(email)
+}
+watch(
+	filtered,
+	() => {
+		limit.value = pageSize
+		checked.value.clear()
+	},
+	{ flush: 'sync' }
+)
 
 function resetFilters() {
 	query.value = ''
 	review.value = 0
 	filter.value = 'all'
+	versionScope.value = undefined
 	limit.value = pageSize
 }
 let task: AbortController | undefined
@@ -180,6 +344,7 @@ async function load() {
 		const result = await requestHealth('amanda_engagement', {}, user.login.token, controller.signal)
 		controller.signal.throwIfAborted()
 		report.value = readEngagement(result)
+		if (!campaign.value) campaignId.value = campaigns.value[0]?.id ?? ''
 		if (!reviews.value.includes(review.value)) review.value = 0
 	} catch {
 		if (task === controller) {
@@ -198,6 +363,9 @@ function clear() {
 	task?.abort()
 	task = undefined
 	report.value = undefined
+	view.value = 'messages'
+	segment.value = 'priority'
+	campaignId.value = ''
 	busy.value = false
 	error.value = false
 	resetFilters()
@@ -230,6 +398,7 @@ onBeforeUnmount(clear)
 	gap: 4px 12px;
 	flex-wrap: wrap;
 }
+.switcher,
 .tools,
 .filters {
 	display: grid;
@@ -240,6 +409,7 @@ onBeforeUnmount(clear)
 	grid-template-columns: minmax(0, 1fr) 140px;
 }
 select,
+.switcher button,
 .filters button {
 	min-width: 0;
 	color: inherit;
@@ -248,6 +418,41 @@ select,
 	border-radius: 6px;
 	padding: 6px;
 	cursor: pointer;
+}
+.switcher {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.switcher button {
+	min-height: 40px;
+}
+.selection {
+	margin: 10px 0;
+}
+.compare select {
+	display: block;
+	width: 100%;
+}
+.variants {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+	gap: 12px;
+	margin-top: 12px;
+}
+.variant {
+	display: flex;
+	flex-direction: column;
+	padding: 14px;
+	border: 1px solid var(--color-border-1);
+	border-radius: 8px;
+}
+.variant p {
+	flex: 1;
+	margin: 8px 0 14px;
+}
+.metric {
+	font-variant-numeric: tabular-nums;
+	padding: 10px 0;
+	border-top: 1px solid var(--color-border-1);
 }
 .filters {
 	grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -260,6 +465,7 @@ select,
 	justify-content: center;
 	min-height: 44px;
 }
+.switcher button[aria-pressed='true'],
 .filters button[aria-pressed='true'] {
 	background: #136243;
 	color: white;

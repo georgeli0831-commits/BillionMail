@@ -6,6 +6,8 @@ x-owned: &owned
   org.okwhip.production.owner: ${OWNER_ID:?private state required}
   org.okwhip.production.profile: production-v1
 x-alimail: &alimail
+  BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED: "${BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED:-false}"
+  DIRECTMAIL_SMTP_IPV4: "${DIRECTMAIL_SMTP_IPV4:-}"
   BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED: "${BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED:-false}"
   BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED: "${BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED:-false}"
   ALIMAIL_SMTP_IPV4: "${ALIMAIL_SMTP_IPV4:-}"
@@ -129,6 +131,11 @@ services:
       - type: bind
         source: ${OUTREACH_KEY_PATH:?}
         target: /run/secrets/outreach-key
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${DIRECTMAIL_PASSWORD_PATH:?}
+        target: /run/secrets/directmail-smtp-password
         read_only: true
         bind: {create_host_path: false}
       - &outreach-token

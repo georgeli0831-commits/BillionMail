@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from outreach_smtp import (ALI_IMAP, ALI_SMTP, ALI_SUBMIT, GMAIL, Workspace, configured,
+from outreach_smtp import (ALI_IMAP, ALI_SMTP, ALI_SUBMIT, DIRECTMAIL, GMAIL, Workspace, configured,
                            open_workspace, signature)
 from server import Handler
 
@@ -107,6 +107,37 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(self.connect(valid).recv(100).startswith(b'HTTP/1.1 403'))
         self.dial.assert_called_once_with(ALI_SUBMIT, frozenset(PINS['ALIMAIL_SMTP_IPV4'].split(',')))
 
+    def test_directmail_separate_pinned_submission(self):
+        enabled = 'BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED'
+        env = {**PINS, 'BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED': 'true',
+               'BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED': 'true', 'BILLIONMAIL_OKWHIP_AMANDA_ENABLED': 'true'}
+        def production():
+            return configured(lambda path: TOKEN, self.server.token, pinned_submission=True)
+        with patch.dict(os.environ, env, clear=True):
+            self.server.workspace = production()
+            valid = request(route=DIRECTMAIL)[0]
+            self.assertTrue(self.connect(valid).recv(100).startswith(b'HTTP/1.1 403'))
+            for bad in ('', '127.0.0.1', '10.0.0.2', '8.8.8.8', '8.8.4.4,8.8.4.4'):
+                with patch.dict(os.environ, {enabled: 'true', 'DIRECTMAIL_SMTP_IPV4': bad}), self.assertRaises(ValueError):
+                    production()
+            os.environ['DIRECTMAIL_SMTP_IPV4'] = '1.1.1.1'
+            with self.assertRaises(ValueError):
+                production()
+            os.environ[enabled] = 'true'
+            with self.assertRaises(ValueError):
+                configured(lambda path: TOKEN, self.server.token, verification_only=True)
+            self.server.workspace = production()
+            forged = request(route=ALI_SUBMIT)[0].replace(b'alimail-submit', b'directmail-submit')
+            self.assertTrue(self.connect(forged).recv(100).startswith(b'HTTP/1.1 403'))
+            self.dial.assert_not_called()
+            self.dial.side_effect = OSError('offline')
+            self.assertTrue(self.connect(valid).recv(100).startswith(b'HTTP/1.1 502'))
+            self.dial.assert_called_once_with(DIRECTMAIL, frozenset({'1.1.1.1'}))
+            self.assertTrue(self.connect(valid).recv(100).startswith(b'HTTP/1.1 403'))
+            remote, client, _ = self.start(DIRECTMAIL, nonce='f' * 48)
+            client.sendall(b'AUTH PLAIN fake\r\n')
+            self.assertEqual(remote.recv(80), b'')
+
     def test_reject_alimail_cross_route_peer_headers_and_replay(self):
         self.server.workspace = Workspace(TOKEN, alimail=True)
         valid = request(route=ALI_SMTP)[0]
@@ -189,7 +220,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(make.call_count, 2)
 
     def test_fixed_destination_all_answers_checked(self):
-        for route in (GMAIL, ALI_SMTP, ALI_IMAP, ALI_SUBMIT):
+        for route in (GMAIL, ALI_SMTP, ALI_IMAP, ALI_SUBMIT, DIRECTMAIL):
             rows = [(2, 1, 6, '', ('8.8.8.8', 443))]
             with patch('policy.socket.getaddrinfo', return_value=rows) as resolve, patch('outreach_smtp.socket.socket') as make:
                 open_workspace(route)

@@ -81,6 +81,13 @@ func withSMTP(ctx context.Context, dial func(context.Context, string, string) (n
 		return err
 	}
 	defer clear(secret)
+	return verifiedSMTP(ctx, dial, target, server, email, secret, roots, action)
+}
+
+// The two implicit TLS submission routes share the verified SMTP protocol,
+// but each caller selects its fixed server and loads its own credentials.
+func verifiedSMTP(ctx context.Context, dial DialContext, target, server, email string, secret []byte, roots *x509.CertPool, action func(context.Context, *smtp.Client) error) error {
+	implicit := server == aliSMTPHost || server == directMailHost
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	if ctx.Err() != nil {
@@ -102,7 +109,7 @@ func withSMTP(ctx context.Context, dial func(context.Context, string, string) (n
 	// can contain the original AUTH payload, recipient or unsubscribe URL.
 	config := &tls.Config{ServerName: server, MinVersion: tls.VersionTLS12, RootCAs: roots}
 	var transport net.Conn = conn
-	if ali {
+	if implicit {
 		// Port 465 is encrypted before even the server greeting.
 		secure := tls.Client(conn, config)
 		if secure.HandshakeContext(ctx) != nil {
@@ -114,7 +121,7 @@ func withSMTP(ctx context.Context, dial func(context.Context, string, string) (n
 	if err != nil || client.Hello(Domain) != nil {
 		return ErrTransport
 	}
-	if !ali {
+	if !implicit {
 		if ok, _ := client.Extension("STARTTLS"); !ok || client.StartTLS(config) != nil {
 			return ErrTransport
 		}
@@ -133,7 +140,9 @@ func withSMTP(ctx context.Context, dial func(context.Context, string, string) (n
 	switch {
 	case slices.Contains(available, "PLAIN"):
 		auth = smtp.PlainAuth("", email, string(secret), server)
-	case ali && slices.Contains(available, "LOGIN"):
+	case server == directMailHost && slices.Contains(available, "LOGIN"):
+		auth = &directMailLogin{aliLogin{email: email, password: secret}}
+	case server == aliSMTPHost && slices.Contains(available, "LOGIN"):
 		auth = &aliLogin{email: email, password: secret}
 	default:
 		return ErrAuth

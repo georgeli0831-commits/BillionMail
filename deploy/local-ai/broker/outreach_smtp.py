@@ -23,6 +23,7 @@ GMAIL = Route('/v1/outreach-smtp', 'okwhip-smtp-v1', 'smtp.gmail.com', 587)
 ALI_SMTP = Route('/v1/alimail-smtp', 'okwhip-alimail-smtp-v1', 'smtp.qiye.aliyun.com', 465)
 ALI_IMAP = Route('/v1/alimail-imap', 'okwhip-alimail-imap-v1', 'imap.qiye.aliyun.com', 993)
 ALI_SUBMIT = Route('/v1/alimail-submit', 'okwhip-alimail-submit-v1', ALI_SMTP.host, ALI_SMTP.port)
+DIRECTMAIL = Route('/v1/directmail-submit', 'okwhip-directmail-submit-v1', 'smtpdm.aliyun.com', 465)
 SKEW = 15
 MAX_STREAM = 1 << 20
 # One incremental poll can fetch 200 × (8 KiB headers + 32 KiB text).
@@ -67,11 +68,13 @@ def open_workspace(route=GMAIL, reviewed=None):
 
 
 class Workspace:
-    def __init__(self, key, *, alimail=False, verification_only=False, pinned_submission=False):
+    def __init__(self, key, *, alimail=False, verification_only=False, pinned_submission=False, directmail=False):
         if not re.fullmatch('[0-9a-f]{64}', key) or key == '0' * 64:
             raise ValueError('invalid SMTP broker key')
         if pinned_submission and (not alimail or verification_only):
             raise ValueError('pinned submission requires the dedicated AliMail profile')
+        if directmail and not pinned_submission:
+            raise ValueError('DirectMail requires a pinned submission profile')
         self.key = key
         pinned = verification_only or pinned_submission
         routes = [] if pinned else [GMAIL]
@@ -79,12 +82,18 @@ class Workspace:
             routes.extend((ALI_SMTP, ALI_IMAP))
             if not verification_only:
                 routes.append(ALI_SUBMIT)
+        if directmail:
+            routes.append(DIRECTMAIL)
         self.routes = {route.path: route for route in routes}
         self.pins = None
         if pinned:
             self.pins = {ALI_SMTP: reviewed_ipv4('ALIMAIL_SMTP_IPV4'), ALI_IMAP: reviewed_ipv4('ALIMAIL_IMAP_IPV4')}
             if pinned_submission:
                 self.pins[ALI_SUBMIT] = self.pins[ALI_SMTP]
+            if directmail:
+                self.pins[DIRECTMAIL] = reviewed_ipv4('DIRECTMAIL_SMTP_IPV4')
+                if self.pins[DIRECTMAIL] & self.pins[ALI_SMTP]:
+                    raise ValueError('DirectMail and AliMail must have separate SMTP pins')
         self.lock = threading.Lock()
         self.used = {}
         self.slots = threading.BoundedSemaphore(2)
@@ -139,6 +148,10 @@ class Workspace:
 def configured(secret, primary_token, *, verification_only=False, pinned_submission=False):
     alimail = os.environ.get('BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED') == 'true'
     broker = os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED') == 'true'
+    dm = os.environ.get('BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED', 'false')
+    if (dm not in ('false', 'true') or (dm == 'true' and not pinned_submission) or
+            (dm != 'true' and os.environ.get('DIRECTMAIL_SMTP_IPV4'))):
+        raise ValueError('invalid DirectMail broker configuration')
     if pinned_submission and (not alimail or not broker or os.environ.get('BILLIONMAIL_OKWHIP_AMANDA_ENABLED') != 'true'):
         raise ValueError('explicit Amanda broker opt-in required')
     if not broker or (verification_only and not alimail):
@@ -146,7 +159,8 @@ def configured(secret, primary_token, *, verification_only=False, pinned_submiss
     key = secret(os.environ.get('BILLIONMAIL_OKWHIP_OUTREACH_BROKER_TOKEN_FILE'))
     if hmac.compare_digest(key, primary_token):
         raise ValueError('dedicated SMTP broker key required')
-    return Workspace(key, alimail=alimail, verification_only=verification_only, pinned_submission=pinned_submission)
+    return Workspace(key, alimail=alimail, verification_only=verification_only,
+                     pinned_submission=pinned_submission, directmail=dm == 'true')
 
 
 def relay(core, upstream, *, route):

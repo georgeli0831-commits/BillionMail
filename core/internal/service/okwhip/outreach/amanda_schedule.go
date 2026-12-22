@@ -29,6 +29,8 @@ type AmandaScheduleRequest struct {
 	Draft       *AmandaDraft `json:"draft,omitempty"`
 }
 type AmandaScheduleItem struct {
+	Channel  string `json:"channel,omitempty"`
+	StopAt   int64  `json:"stop_at,omitempty"`
 	ID       int64  `json:"id"`
 	SendAt   int64  `json:"send_at"`
 	Subject  string `json:"subject"`
@@ -83,6 +85,7 @@ func readScheduled(actor int64, row gdb.Record) (scheduledJob, error) {
 		j.copy.Draft.SendAt != j.SendAt || j.Total != len(j.copy.Draft.Recipients) || scheduleHash(j.copy.Fingerprint) != j.hash {
 		return j, ErrUnavailable
 	}
+	j.StopAt, j.Channel = j.copy.Draft.StopAt, j.copy.Draft.Channel
 	j.Subject = j.copy.Draft.Subject
 	return j, nil
 }
