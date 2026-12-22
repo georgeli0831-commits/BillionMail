@@ -37,6 +37,9 @@ AMANDA_ON = {
     U1: "true", "BILLIONMAIL_OKWHIP_U3_ENABLED": "true", profile.U2_ISSUANCE: "true", "CONSOLE_HOST": "console.okwhipwholesale.com",
     profile.U2_ORIGIN: "https://console.okwhipwholesale.com", PUBLIC_URL: "https://console.okwhipwholesale.com",
 }
+DM = core_entry.DIRECTMAIL
+DM_PIN = "DIRECTMAIL_SMTP_IPV4"
+DM_ON = {**AMANDA_ON, DM: "true", DM_PIN: "1.1.1.1"}
 MARKERS = (AMANDA.encode("ascii"), OWNER.encode("ascii"), b"mail_amanda_dispatch")
 
 
@@ -123,6 +126,38 @@ class AliMailProfileTests(unittest.TestCase):
             with patch.dict(os.environ, {**ON, **override}, clear=True), self.assertRaises(ValueError):
                 core_entry.configure_alimail(*args)
 
+    def test_directmail_opt_in_and_secret_isolation(self):
+        self.provision()
+        for override in ({DM: "false"}, {DM_PIN: ""}, {DM_PIN: "8.8.8.8"}, {AMANDA: "false"},
+                         {core_entry.AMANDA_TEST: "d" * 64}, {"BILLIONMAIL_OKWHIP_DIRECTMAIL_PASSWORD": "inline"},
+                         {core_entry.DM_PASSWORD_FILE: "/override"}, {"DIRECTMAIL_PASSWORD_PATH": "/override"}):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                self.configure({**DM_ON, **override})
+        values = self.configure(DM_ON)
+        binary = self.root / "binary"
+        binary.write_bytes(b"\0".join(MARKERS))
+        path = self.path / core_entry.DM_SECRET
+        args = (self.path, (self.path / "ai-broker-token").read_bytes(), (self.path / "ai-master-key").read_bytes())
+        with patch.object(core_entry, "CORE_BINARY", binary):
+            with patch.dict(os.environ, values, clear=True), self.assertRaisesRegex(ValueError, "lacks DirectMail"):
+                core_entry.configure_alimail(*args)
+            binary.write_bytes(b"\0".join((*MARKERS, DM.encode(), core_entry.DM_PASSWORD_FILE.encode(), b"smtpdm.aliyun.com:465")))
+            with patch.dict(os.environ, values, clear=True), self.assertRaises(FileNotFoundError):
+                core_entry.configure_alimail(*args)
+            profile.write_new(path, self.token.read_bytes())
+            with patch.dict(os.environ, values, clear=True), self.assertRaisesRegex(ValueError, "independent DirectMail"):
+                core_entry.configure_alimail(*args)
+            path.write_bytes(b"synthetic-secret")
+            path.chmod(0o644)
+            with patch.dict(os.environ, values, clear=True), self.assertRaises(ValueError):
+                core_entry.configure_alimail(*args)
+            path.chmod(0o600)
+            with patch.dict(os.environ, values, clear=True):
+                core_entry.configure_alimail(*args)
+                self.assertEqual(os.environ[core_entry.DM_PASSWORD_FILE], str(path))
+                self.assertNotIn(DM_PIN, os.environ)
+                self.assertNotIn("synthetic-secret", os.environ.values())
+
     def test_amanda_scope_is_optional_and_core_only(self):
         key = core_entry.AMANDA_TEST
         self.assertNotIn(key, self.configure(AMANDA_ON))
@@ -189,7 +224,9 @@ class AliMailProfileTests(unittest.TestCase):
         socket_dir = self.root / "mcp"
         socket_dir.mkdir()
         with patch.object(profile, "MCP_SOCKET_DIR", str(socket_dir)):
-            for extra in ({}, ON, AMANDA_ON):
+            dm_secret = self.path / core_entry.DM_SECRET
+            profile.write_new(dm_secret, b"synthetic-directmail-secret")
+            for extra in ({}, ON, AMANDA_ON, DM_ON):
                 if extra and not self.key.exists():
                     self.provision()
                 values = self.configure(extra)
@@ -209,9 +246,9 @@ class AliMailProfileTests(unittest.TestCase):
                         self.assertNotIn(REVISION, actual)
                     if name not in ("core", "broker"):
                         self.assertNotIn(AMANDA, actual)
-                for key in (AMANDA, OWNER, REVISION):
+                for key in (AMANDA, OWNER, REVISION, DM):
                     injected = copy.deepcopy(METADATA)
-                    injected["Config"]["Env"] = [key + "=" + AMANDA_ON[key]]
+                    injected["Config"]["Env"] = [key + "=" + DM_ON[key]]
                     with self.assertRaises(ValueError):
                         validate.validate(config, values, self.path, lambda image: injected)
                 if extra == AMANDA_ON:
@@ -226,6 +263,10 @@ class AliMailProfileTests(unittest.TestCase):
                     self.assertNotIn(AB, actual)
                     for field in PINS:
                         self.assertEqual(actual[field], extra.get(field, ""))
+                self.assertNotIn(dm_secret.read_text(), result.stdout)
+                self.assertEqual({name for name, service in services.items()
+                                  if any(m["source"] == str(dm_secret) for m in service.get("volumes", []))},
+                                 {"core"} if extra == DM_ON else set())
                 self.assertNotIn(KEY, result.stdout)
                 self.assertNotIn(SEND, result.stdout)
                 if extra:

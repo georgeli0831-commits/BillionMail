@@ -63,6 +63,25 @@ export function resolveTime({ day, time, zone }: ReturnType<typeof initialTime>)
 	return { at: [...hits][0] }
 }
 
+// Resolve both wall clock values in the same zone, including DST changes.
+export function resolveStop(
+	timing: ReturnType<typeof initialTime>,
+	time: string
+): { at?: number; error?: string } {
+	if (!timing.scheduled || !time) return {}
+	const start = resolveTime(timing)
+	if (!start.at) return { error: start.error }
+	const day =
+		time < timing.time
+			? new Date(Date.parse(timing.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10)
+			: timing.day
+	const end = resolveTime({ ...timing, day, time })
+	if (!end.at) return { error: end.error }
+	if (end.at <= start.at || end.at - start.at > 14400)
+		return { error: '截止时刻应在开始后的 4 小时内。' }
+	return { at: end.at }
+}
+
 export const states = {
 	pending: '等待发送',
 	running: '发送中',
@@ -71,6 +90,8 @@ export const states = {
 	cancelled: '已取消',
 }
 export type ScheduledItem = {
+	channel?: 'directmail'
+	stop_at?: number
 	id: number
 	send_at: number
 	subject: string
@@ -92,6 +113,11 @@ export function readSchedules(value: { items: ScheduledItem[]; id?: number }) {
 				!Number.isSafeInteger(row.send_at) ||
 				row.send_at < 1 ||
 				row.send_at > 253402300799 ||
+				(row.channel !== undefined && row.channel !== 'directmail') ||
+				(row.stop_at !== undefined &&
+					(!Number.isSafeInteger(row.stop_at) ||
+						row.stop_at <= row.send_at ||
+						row.stop_at - row.send_at > 14400)) ||
 				typeof row.subject !== 'string' ||
 				typeof row.reason !== 'string' ||
 				typeof row.state !== 'string' ||

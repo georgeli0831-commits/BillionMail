@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 LOCAL_AI = HERE.parent / "local-ai"
 OUTREACH_KEY = "/run/secrets/outreach-key"
 OUTREACH_TOKEN = "/run/secrets/outreach-broker-token"
+DIRECTMAIL_PASSWORD = "/run/secrets/directmail-smtp-password"
 SERVICES = {"core-guard", "broker-guard", "connector-guard", "core", "broker", "cloudflared", "pgsql", "redis"}
 NETWORKS = {"isolated", "broker-egress", "tunnel-egress"}
 VOLUMES = {"core-guard-state", "broker-guard-state", "connector-guard-state", "pg-data", "pg-socket",
@@ -62,7 +63,9 @@ def outreach_paths(values, state_dir):
     # Compose requires static mounts. While disabled reuse a non-secret file
     # already mounted in both services, never a real key or the state directory.
     enabled = bool(profile.alimail_targets(values))
-    return {"OUTREACH_KEY_PATH": str(state_dir / "outreach-key" if enabled else HERE / "attest.py"),
+    dm = values.get(profile.DIRECTMAIL) == "true"
+    return {"DIRECTMAIL_PASSWORD_PATH": str(state_dir / profile.DM_SECRET if dm else HERE / "attest.py"),
+            "OUTREACH_KEY_PATH": str(state_dir / "outreach-key" if enabled else HERE / "attest.py"),
             "OUTREACH_BROKER_TOKEN_PATH": str(state_dir / "outreach-broker-token" if enabled else HERE / "attest.py"),
             "OUTREACH_BROKER_TOKEN_FILE": OUTREACH_TOKEN if enabled else ""}
 
@@ -93,6 +96,7 @@ def expected_mounts(state_dir, paths):
                  bind(state_dir / "ai-broker-token", "/run/secrets/ai-broker-token"),
                  bind(state_dir / "ai-master-key", "/run/secrets/ai-master-key"),
                  bind(paths["OUTREACH_KEY_PATH"], OUTREACH_KEY),
+                 bind(paths["DIRECTMAIL_PASSWORD_PATH"], DIRECTMAIL_PASSWORD),
                  bind(paths["OUTREACH_BROKER_TOKEN_PATH"], OUTREACH_TOKEN),
                  bind(state_dir / "origin-tls", "/etc/ssl/mail"),
                  bind(state_dir / "sso", "/run/secrets/okwhip-sso"),
@@ -144,6 +148,9 @@ def validate(config, values, state_dir, inspect):
     amanda = profile.amanda_mode(values)
     if paths["OUTREACH_BROKER_TOKEN_FILE"]:
         profile.alimail_files(state_dir)
+    if values.get(profile.DIRECTMAIL) == "true":
+        profile.owner_path(state_dir / profile.DM_SECRET)
+        profile.directmail_secret(state_dir)
     mounts_wanted = expected_mounts(state_dir, paths)
     for name, service in config["services"].items():
         if service.get("labels") != labels or service.get("platform") != "linux/amd64" or service.get("image") != values[IMAGE_KEYS[name]] or service.get("pull_policy") != "never":
@@ -176,7 +183,7 @@ def validate(config, values, state_dir, inspect):
                     mount["source"] != profile.MCP_SOCKET_DIR or mount.get("bind", {}).get("create_host_path") is not False):
                 fail("writable bind must be the existing MCP socket directory")
             if mount["type"] == "bind":
-                if mount["target"] in (OUTREACH_KEY, OUTREACH_TOKEN) and mount.get("bind", {}).get("create_host_path") is not False:
+                if mount["target"] in (OUTREACH_KEY, OUTREACH_TOKEN, DIRECTMAIL_PASSWORD) and mount.get("bind", {}).get("create_host_path") is not False:
                     fail("AliMail mounts must never auto-create host paths")
                 path = Path(mount["source"])
                 mode = path.lstat()
@@ -225,7 +232,7 @@ def validate(config, values, state_dir, inspect):
             fail("linux/amd64 image required")
         image_labels = metadata.get("Config", {}).get("Labels") or {}
         if any(item.startswith(("BILLIONMAIL_OKWHIP_OUTREACH_", "BILLIONMAIL_OKWHIP_ALIMAIL_",
-                                "BILLIONMAIL_OKWHIP_AMANDA_", "ALIMAIL_", "OKWHIP_AB_TEST_RECIPIENTS="))
+                                "BILLIONMAIL_OKWHIP_AMANDA_", "BILLIONMAIL_OKWHIP_DIRECTMAIL_", "DIRECTMAIL_", "ALIMAIL_", "OKWHIP_AB_TEST_RECIPIENTS="))
                for item in metadata.get("Config", {}).get("Env") or []):
             fail("image may not configure mailboxes or outreach")
         if name == "core" and (image_labels.get("org.okwhip.local-ai.profile") != "local-ai-v1" or image_labels.get("org.okwhip.core.trusted-proxy") != "v1" or not image_labels.get("org.opencontainers.image.revision")):
@@ -242,6 +249,7 @@ def validate(config, values, state_dir, inspect):
     internal = internal_env(values)
     alimail = {key: values.get(key, default) for key, default in (
         ("BILLIONMAIL_OKWHIP_ALIMAIL_ENABLED", "false"), ("BILLIONMAIL_OKWHIP_OUTREACH_BROKER_ENABLED", "false"),
+        (profile.DIRECTMAIL, "false"), ("DIRECTMAIL_SMTP_IPV4", ""),
         ("ALIMAIL_SMTP_IPV4", ""), ("ALIMAIL_IMAP_IPV4", ""))}
     wanted_env = {
         "core-guard": internal,

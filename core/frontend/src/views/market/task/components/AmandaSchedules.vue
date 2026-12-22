@@ -30,6 +30,8 @@
 					>
 				</div>
 				<p dir="auto">{{ showFields(item.subject) }}</p>
+				<p v-if="item.channel === 'directmail'">DirectMail · 订阅客户</p>
+				<p v-if="item.stop_at">截止于 {{ inZone(item.stop_at, beijing) }}</p>
 				<div class="muted">
 					{{ inZone(item.send_at, beijing) }} · 共 {{ item.total }} 封，已受理
 					{{ item.accepted }} 封

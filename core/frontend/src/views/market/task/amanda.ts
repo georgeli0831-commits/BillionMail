@@ -68,6 +68,8 @@ export interface AmandaStatus {
 	postal_address: string
 	can_set_limit?: boolean
 	tracking_available?: boolean
+	directmail_ready?: boolean
+	directmail_from?: string
 	custom_limit?: number
 	daily_limit: number
 	remaining: number
@@ -158,6 +160,9 @@ export function copiesMatch(
 	)
 }
 export interface AmandaInput extends AmandaLookup {
+	channel?: 'directmail'
+	stop_at?: number
+	variants?: string[]
 	send_at?: number
 	tracking?: boolean
 	design?: MailDesign
@@ -168,6 +173,7 @@ export interface AmandaInput extends AmandaLookup {
 	batch_reviewed: boolean
 }
 export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'batch_reviewed'> {
+	missing_subscriptions?: number[]
 	tracked_slots?: number[]
 	last_sent_at?: number[]
 	footer: string
@@ -221,6 +227,10 @@ export function readStatus(value: AmandaStatus, eligible: string[]) {
 		!validLimit(value.daily_limit) ||
 		(value.custom_limit !== undefined && !validLimit(value.custom_limit)) ||
 		(value.can_set_limit !== undefined && typeof value.can_set_limit !== 'boolean') ||
+		(value.directmail_ready !== undefined && typeof value.directmail_ready !== 'boolean') ||
+		(value.directmail_from !== undefined &&
+			value.directmail_from !== 'amanda@dm.okwhiptrade.com') ||
+		(value.directmail_ready && !value.directmail_from) ||
 		(value.tracking_available !== undefined && typeof value.tracking_available !== 'boolean') ||
 		!Number.isSafeInteger(value.remaining) ||
 		value.remaining < 0 ||
@@ -256,6 +266,35 @@ export function readPreview(
 	if (
 		input.batch_reviewed !== true ||
 		result.send_at !== input.send_at ||
+		result.stop_at !== input.stop_at ||
+		(input.stop_at !== undefined &&
+			(!input.send_at ||
+				!Number.isSafeInteger(input.stop_at) ||
+				input.stop_at <= input.send_at ||
+				input.stop_at - input.send_at > 14400)) ||
+		result.channel !== input.channel ||
+		(result.missing_subscriptions !== undefined &&
+			(result.enabled ||
+				input.channel !== 'directmail' ||
+				!Array.isArray(result.missing_subscriptions) ||
+				!result.missing_subscriptions.length ||
+				!result.missing_subscriptions.every(
+					(slot, i, all) =>
+						Number.isSafeInteger(slot) &&
+						slot >= 0 &&
+						slot < input.recipients.length &&
+						(i === 0 || slot > all[i - 1])
+				))) ||
+		(input.channel !== undefined &&
+			(input.channel !== 'directmail' ||
+				!current.directmail_from ||
+				result.directmail_from !== current.directmail_from ||
+				(result.enabled && (!current.directmail_ready || !result.directmail_ready)))) ||
+		JSON.stringify(result.variants) !== JSON.stringify(input.variants) ||
+		(input.variants !== undefined &&
+			(!input.personalized ||
+				input.variants.length !== input.recipients.length ||
+				!input.variants.every(v => /^[A-D]$/.test(v)))) ||
 		(result.tracking !== undefined && typeof result.tracking !== 'boolean') ||
 		(result.tracking ?? false) !== (input.tracking ?? false) ||
 		(input.tracking &&

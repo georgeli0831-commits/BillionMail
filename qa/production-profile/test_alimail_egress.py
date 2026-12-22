@@ -54,6 +54,22 @@ class AliMailEgressTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     host_rules.configuration({**ON, **changes}, BINDING)
 
+    def test_directmail_is_an_additional_broker_only_smtp_pin(self):
+        dm = "BILLIONMAIL_OKWHIP_DIRECTMAIL_ENABLED"
+        pin = "DIRECTMAIL_SMTP_IPV4"
+        enabled = {**ON, dm: "true", pin: "1.1.1.1"}
+        for change in ({dm: "false"}, {ALI: "false"}, {pin: ""}, {pin: "8.8.8.8"},
+                       {pin: "10.0.0.1"}, {pin: "1.1.1.1/32"}, {pin: "1.1.1.1,1.1.1.1"}):
+            with self.assertRaises(ValueError):
+                render({**enabled, **change})
+            with self.assertRaises(ValueError):
+                host_rules.configuration({**enabled, **change}, BINDING)
+        for role in ("core", "connector"):
+            self.assertEqual(render(enabled, role), render(ON, role))
+        for lines in (render(enabled), host_rules.rules(host_rules.configuration(enabled, BINDING))):
+            self.assertIn("ip daddr { 8.8.8.8, 8.8.4.4, 1.1.1.1 } tcp dport 465", lines)
+            self.assertIn("ip daddr { 9.9.9.9 } tcp dport 993", lines)
+
     def test_pinned_addresses_do_not_cross_ports_or_bridges(self):
         guard = render(ON)
         parts = host_rules.parts(host_rules.configuration(ON, BINDING))

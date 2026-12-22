@@ -49,6 +49,9 @@ type AmandaEngagementData struct {
 	Truncated bool                  `json:"truncated"`
 }
 type AmandaEngagementRow struct {
+	Channel    string             `json:"channel"`
+	CampaignID string             `json:"campaign_id,omitempty"`
+	Variant    string             `json:"variant,omitempty"`
 	Reference  string             `json:"reference"`
 	Recipient  string             `json:"recipient"`
 	Company    string             `json:"company"`
@@ -89,7 +92,8 @@ func AmandaEngagement(ctx context.Context, db gdb.DB, actor int64, _ AmandaSendI
  SELECT * FROM okwhip_outreach_deliveries WHERE actor=? AND mailbox=? AND state='accepted'
  AND evidence->>'amanda_review_id' IS NOT NULL AND evidence->>'confirmed'='true'
  ORDER BY sent_at DESC,id DESC LIMIT ?)
- SELECT root.reference,root.sent_at,root.evidence->>'amanda_review_id' review_id,
+ SELECT COALESCE(root.evidence->>'channel','amanda') channel,root.evidence->>'campaign_id' campaign_id,root.evidence->>'variant' variant,
+ root.reference,root.sent_at,root.evidence->>'amanda_review_id' review_id,
  COALESCE(root.evidence->>'delivery_address',root.email) recipient,org.company_name,
  m.actor,m.thread_ref,m.delivery_ref,m.direction,m.event_key,m.stamp,m.content,
  EXISTS(SELECT 1 FROM okwhip_amanda_messages i WHERE i.actor=root.actor AND i.thread_ref=root.reference AND i.direction='in') replied,
@@ -108,7 +112,8 @@ func AmandaEngagement(ctx context.Context, db gdb.DB, actor int64, _ AmandaSendI
 	}
 	out := AmandaEngagementData{Enabled: st.TrackingAvailable, Rows: make([]AmandaEngagementRow, 0, len(rows)), Truncated: len(rows) > limit}
 	for _, r := range rows[:min(len(rows), limit)] {
-		item := AmandaEngagementRow{Reference: r["reference"].String(), Recipient: r["recipient"].String(), Company: r["company_name"].String(), SentAt: r["sent_at"].Int64(), ReviewID: r["review_id"].Int64(), Replied: r["replied"].Bool(), Suppressed: r["suppressed"].Bool(), Links: []AmandaLinkSignal{}}
+		item := AmandaEngagementRow{Channel: r["channel"].String(), CampaignID: r["campaign_id"].String(), Variant: r["variant"].String(),
+			Reference: r["reference"].String(), Recipient: r["recipient"].String(), Company: r["company_name"].String(), SentAt: r["sent_at"].Int64(), ReviewID: r["review_id"].Int64(), Replied: r["replied"].Bool(), Suppressed: r["suppressed"].Bool(), Links: []AmandaLinkSignal{}}
 		if r["content"].String() != "" {
 			if letter, err := readLetter(r); err == nil {
 				item.Subject = letter.Subject

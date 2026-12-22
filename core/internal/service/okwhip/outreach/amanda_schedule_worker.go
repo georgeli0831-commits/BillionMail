@@ -89,6 +89,10 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 		return
 	}
 	for i := 0; i < j.Total; i++ {
+		if j.copy.Draft.expired(s.now()) {
+			stop("已到发送截止时间，未发送部分不会自动补发。")
+			return
+		}
 		if ctx.Err() != nil {
 			stop("服务已停止，请先核对回执。")
 			return
@@ -97,6 +101,9 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 		receipt, err := s.dispatchOne(ctx, db, actor, confirm, &j)
 		if err != nil {
 			reason := "名单、额度或发件设置有变化，请核对后重新安排。"
+			if err == errCampaignWindow {
+				reason = "已到发送截止时间，未发送部分不会自动补发。"
+			}
 			if err == ErrPermission {
 				reason = "发送权限已变化，请核对回执。"
 			}

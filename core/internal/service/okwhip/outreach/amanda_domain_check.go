@@ -38,7 +38,7 @@ type amandaDNS interface {
 
 var (
 	amandaDNSLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	amandaDNSSlots = make(chan struct{}, 8)
+	amandaDNSSlots = make(chan struct{}, 3) // Leave one of the four broker slots free for other work.
 )
 
 func amandaDomainSyntax(name string) bool {
@@ -85,7 +85,11 @@ func AmandaDomainCheck(ctx context.Context, db gdb.DB, actor int64, in AmandaDom
 	if !status.CanSetLimit {
 		return AmandaDomainCheckResult{}, ErrPaused
 	}
-	return amandaCheckDomains(ctx, &net.Resolver{PreferGo: true, StrictErrors: true}, in.Domains), nil
+	resolver, err := amandaDomainResolver()
+	if err != nil {
+		return AmandaDomainCheckResult{}, ErrUnavailable
+	}
+	return amandaCheckDomains(ctx, resolver, in.Domains), nil
 }
 
 func amandaCheckDomains(ctx context.Context, resolver amandaDNS, domains []string) AmandaDomainCheckResult {

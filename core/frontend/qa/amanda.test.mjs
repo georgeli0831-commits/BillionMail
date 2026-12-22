@@ -126,6 +126,7 @@ async function mount({
 			'../amanda-schedule': scheduling,
 			'./AmandaSchedules.vue': {},
 			'./AmandaEngagement.vue': {},
+			'./AmandaExperiment.vue': {},
 			'../batch-draft': batchDraft,
 			'./ComposeDraft.vue': {},
             './AmandaTextEditor.vue': {},
@@ -1543,4 +1544,86 @@ test('the server identifies exact design blocks covered by click tracking', asyn
 		} else assert.equal(page.prepared.value, null)
 		assert.equal(dispatches().length, 0)
 	}
+})
+
+const directStatus = { directmail_from: 'amanda@dm.okwhiptrade.com', directmail_ready: true }
+
+test('unconfigured DirectMail can preview but cannot send or fall back to Amanda', async () => {
+	const status = { ...directStatus, directmail_ready: false }
+	const { page, dispatches } = await mount({
+		status,
+		preview: input => prepare(input, { ...status, enabled: false, block_reason: '仅预览' }),
+	})
+	assert.equal(page.input.value.channel, undefined)
+	page.direct.value = true
+	page.batchReviewed.value = true
+	await page.preview()
+	assert.equal(page.prepared.value.channel, 'directmail')
+	assert.equal(page.reason.value, '仅预览')
+	page.approved.value = true
+	page.confirm()
+	await page.send()
+	assert.equal(dispatches().length, 0)
+})
+
+test('review binds the actual sending identity, recipient variants and exact deadline', async () => {
+	const { page, calls, dispatches } = await mount({
+		status: directStatus,
+		schedule: ({ draft }) => ({
+			id: 9,
+			items: [{
+				id: 9, subject: draft.subject, send_at: draft.send_at, stop_at: draft.stop_at,
+				channel: draft.channel, total: 3, accepted: 0, state: 'pending', reason: '',
+			}],
+		}),
+	})
+	page.direct.value = true
+	page.timing.value = tomorrow()
+	page.stopTime.value = '22:15'
+	page.experiment.value = { copies: page.baseCopies.value, variants: ['A','B','B'] }
+	await review(page)
+	assert.equal(page.confirming.value, true)
+	const input = calls.find(call => call.action === 'amanda_preview').input
+	assert.equal(input.channel, 'directmail')
+	assert.equal(input.stop_at - input.send_at, 2700)
+	assert.deepEqual(input.variants, ['A','B','B'])
+	for (const extra of [{ channel: undefined }, { directmail_from: settings.sender },
+		{ stop_at: input.stop_at + 60 }, { variants: ['B','A','B'] }, { directmail_ready: false }]) {
+		assert.throws(() => helpers.readPreview(prepare(input, { ...directStatus, ...extra }), input,
+			recipients, { ...settings, ...directStatus }, Date.now()/1000))
+	}
+	await page.schedule()
+	assert.deepEqual(calls.find(c => c.action === 'amanda_schedule').input.draft, input)
+	assert.equal(dispatches().length, 0)
+})
+
+test('deadline supports local midnight and rejects DST gaps, folds and excess windows', () => {
+	const timing = { ...tomorrow(), time: '23:45' }
+	assert.equal(scheduling.resolveStop(timing, '00:15').at - scheduling.resolveTime(timing).at, 1800)
+	assert.ok(scheduling.resolveStop(timing, '03:46').error)
+	assert.ok(scheduling.resolveStop(timing, '23:45').error)
+	const ny = { ...timing, time:'00:30', zone:'America/New_York' }
+	assert.match(scheduling.resolveStop({ ...ny, day:'2026-03-08' }, '02:30').error, /夏令时/)
+	assert.match(scheduling.resolveStop({ ...ny, day:'2026-11-01' }, '01:30').error, /夏令时/)
+})
+
+test('DirectMail safely reselects subscribers, resets approval and refuses invalid positions', async () => {
+	const { page, calls, dispatches } = await mount({
+		status: directStatus,
+		preview: input => prepare(input, { ...directStatus, enabled: false, block_reason: '请核对', missing_subscriptions: [1] }),
+	})
+	page.direct.value = true
+	page.batchReviewed.value = true
+	await page.preview()
+	const input = calls.find(c => c.action === 'amanda_preview').input
+	for (const invalid of [[], [3], [-1], [1,1], [1,0], ['1']]) {
+		assert.throws(() => helpers.readPreview(prepare(input, { ...directStatus, enabled:false,
+			missing_subscriptions:invalid }), input, recipients, { ...settings,...directStatus }, Date.now()/1000))
+	}
+	page.keepSubscribers()
+	assert.deepEqual([...page.selected.value], [recipients[0], recipients[2]])
+	assert.equal(page.direct.value, true)
+	assert.equal(page.prepared.value, null)
+	assert.equal(page.batchReviewed.value, false)
+	assert.equal(dispatches().length, 0)
 })

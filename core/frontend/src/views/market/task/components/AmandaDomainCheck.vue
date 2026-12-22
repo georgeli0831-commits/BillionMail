@@ -8,7 +8,10 @@
 				<span role="status">正在检查域名 {{ done }} / {{ total }}</span>
 				<n-button size="small" @click="clear">停止检查</n-button>
 			</template>
-			<small>只查询 @ 后的域名，不发信。域名有收信设置也不能证明具体邮箱存在。</small>
+			<small
+				>只查询 @ 后的域名，不发信。线上由 Cloudflare
+				查询，不传完整邮箱。域名能收信也不能证明具体邮箱存在。</small
+			>
 		</n-flex>
 		<p v-if="failed" role="status">暂时无法检查，已保留全部勾选。可继续核对名单。</p>
 		<template v-if="rows.length">
@@ -81,12 +84,17 @@ async function start() {
 	const task = new AbortController()
 	active = task
 	const token = user.login.token
-	const timeout = window.setTimeout(() => task.abort(), 90000)
+	// Each batch has its own deadline so a large list can keep making progress.
+	let timeout: number | undefined
 	try {
 		const output = await checkMailRoutes(
 			props.addresses,
 			task.signal,
-			(payload, signal) => requestHealth('amanda_domain_check', payload, token, signal),
+			(payload, signal) => {
+				window.clearTimeout(timeout)
+				timeout = window.setTimeout(() => task.abort(), 20000)
+				return requestHealth('amanda_domain_check', payload, token, signal)
+			},
 			(count, size) => {
 				done.value = count
 				total.value = size

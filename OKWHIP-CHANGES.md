@@ -1,5 +1,13 @@
 # Downstream change notices
 
+## 2026-12-22 — Subscription campaigns and recipient-level comparisons
+
+- Added a [separate, opt-in DirectMail submission route](deploy/production/DIRECTMAIL.md). The owner reviews the actual From, Reply-To, selected recipients and final copy. A missing subscription blocks this route and can be removed from the selection without removing a contact. Failure never falls back to a different route.
+- Group recent interactions dynamically by email, save a reviewed snapshot via Customer Groups, or compare 2–4 randomly balanced versions. A version belongs to one recipient and one reviewed campaign. Review and delivery include the exact channel, assignment and optional deadline. The shared draft does not store the split, cutoff or channel.
+- Check the copy in the browser with rules and a small bilingual text classifier trained on synthetic examples. Warnings are advisory and incomplete. No external model or customer export is required.
+- For scheduled batches, an optional local cutoff up to four hours after the start stops new attempts. It cannot recall an in-flight message.
+- Activity counts come from the OK Whip tracking route and existing matched replies. There is no import of provider dashboards, delivery receipts or past opens. Verify DirectMail sender configuration, actual recipient behavior and public routing separately before live use.
+
 ## 2026-12-22 — Amanda recipient checks and email activity
 
 - Check selected domains on request and flag prior permanent bounces using the existing salted history lookup. Unchecking a recipient leaves the contact intact.

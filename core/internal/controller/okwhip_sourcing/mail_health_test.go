@@ -33,7 +33,11 @@ func TestAmandaRequestBoundary(t *testing.T) {
 	if decodeHealth([]byte(valid), &in) != nil || in.Index == nil || *in.Index != 0 || !in.Confirmed || !in.BatchReviewed {
 		t.Fatal("invalid dispatch contract")
 	}
-	for _, extra := range []string{`"actor":1`, `"requested":true`, `"BatchReviewed":true`, `"index":1`, `"provider":"resend"`, `"reply_to":"other@example.invalid"`, `"footer":"other"`, `"sender":"other"`} {
+	direct := valid[:len(valid)-1] + `,"channel":"directmail","variants":["A","B"]}`
+	if decodeHealth([]byte(direct), &in) != nil || in.Channel != "directmail" || len(in.Variants) != 2 {
+		t.Fatal("campaign fields lost")
+	}
+	for _, extra := range []string{`"stop_at":1`, `"directmail_from":"other@example.invalid"`, `"directmail_ready":true`, `"agent":1`, `"actor":1`, `"requested":true`, `"BatchReviewed":true`, `"index":1`, `"provider":"resend"`, `"reply_to":"other@example.invalid"`, `"footer":"other"`, `"sender":"other"`} {
 		if decodeHealth([]byte(valid[:len(valid)-1]+","+extra+"}"), &amandaConfirmRequest{}) == nil {
 			t.Fatal("unsafe dispatch field accepted")
 		}

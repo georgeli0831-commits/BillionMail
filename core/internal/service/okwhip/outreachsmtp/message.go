@@ -109,6 +109,10 @@ const optOutText = "To stop receiving these emails, reply \"unsubscribe\" or use
 func render(m Message) ([]byte, error) { return renderEnvelope(m, false) }
 
 func renderEnvelope(m Message, amanda bool) ([]byte, error) {
+	return renderForSubmission(m, amanda, false)
+}
+
+func renderForSubmission(m Message, amanda, directMail bool) ([]byte, error) {
 	if m.Tracking != nil && (!amanda || m.Reference == "" || !m.Tracking.valid(m.Design)) {
 		return nil, ErrMessage
 	}
@@ -140,8 +144,15 @@ func renderEnvelope(m Message, amanda bool) ([]byte, error) {
 		footer = AmandaFooter(m.UnsubscribeURL)
 	}
 	from := (&mail.Address{Name: name, Address: m.Email}).String()
+	replyTo := from
+	if directMail {
+		if !amanda || m.Email != DirectMailReplyTo || m.InReplyTo != "" || m.References != "" || m.AutoReply {
+			return nil, ErrIdentity
+		}
+		from = (&mail.Address{Name: AmandaDisplayName, Address: DirectMailFrom}).String()
+	}
 	var out bytes.Buffer
-	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, from, m.To)
+	fmt.Fprintf(&out, "From: %s\r\nReply-To: %s\r\nTo: %s\r\n", from, replyTo, m.To)
 	fmt.Fprintf(&out, "Subject: %s\r\n", mime.BEncoding.Encode("utf-8", m.Subject))
 	fmt.Fprintf(&out, "Date: %s\r\nMessage-ID: <%s@%s>\r\n", time.Now().UTC().Format(time.RFC1123Z), id, Domain)
 	if m.InReplyTo != "" || m.References != "" || m.AutoReply {

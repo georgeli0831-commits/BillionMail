@@ -85,6 +85,10 @@ test('malformed, repeated or incomplete history cannot turn into a valid report'
 			{ links: [{ ...links[0], clicks: null }] },
 			{ replied: 'yes' },
 			{ suppressed: undefined },
+			{ channel: 'invalid' },
+			{ variant: 'E' },
+			{ campaign_id: 8 },
+			{ campaign_id: 'invalid' },
 		].map(extra => ({ ...report, rows: [item('a', extra)] })),
 	])
 		assert.throws(() => data.readEngagement(value))
@@ -100,6 +104,7 @@ async function mount(read) {
 		{
 			vue: { ...vue, onBeforeUnmount() {} },
 			'@/store': { useUserStore: () => user },
+			'@/views/mail-groups/GroupManager.vue': {},
 			'@/views/overview/mail-health': {
 				requestHealth: (action, body, token, signal) => {
 					calls.push({ action, body: JSON.stringify(body), token, signal })
@@ -170,4 +175,124 @@ test('closing or changing account cancels in-flight reads and ignores late respo
 		assert.equal(fixture.page.report.value, undefined)
 		assert.equal(fixture.page.open.value, false)
 	}
+})
+
+test('dynamic segments deduplicate on the latest sent message, even out of order', () => {
+	const rows = data.readEngagement({
+		...report,
+		rows: [
+			item('old', { recipient: 'A@example.invalid', sent_at: 100, replied: true }),
+			item('new', { recipient: 'a@example.invalid', sent_at: 200, opens: 2 }),
+			item('blocked', { recipient: 'c@example.invalid', sent_at: 300, links }),
+			item('earlier', { recipient: 'C@example.invalid', sent_at: 80, suppressed: true }),
+			item('clicked', { links, sent_at: 150 }),
+			item('anonymous', { automated: 2 }),
+			item('plain', { tracked: false, replied: true }),
+		],
+	}).rows
+	const latest = data.latestCustomers(rows.reverse())
+	const segment = key =>
+		latest
+			.filter(row => data.inSegment(row, key))
+			.map(row => row.reference)
+			.sort()
+	assert.equal(latest.length, 5)
+	assert.deepEqual(segment('stopped'), ['blocked'])
+	assert.deepEqual(segment('reply'), ['plain'])
+	assert.deepEqual(segment('priority'), ['clicked', 'plain'])
+	assert.deepEqual(segment('click'), ['clicked'])
+	assert.deepEqual(segment('open'), ['new'])
+	assert.deepEqual(segment('repeat'), ['new'])
+	assert.deepEqual(segment('quiet'), ['anonymous'])
+	assert.deepEqual(segment('untracked'), ['plain'])
+	assert.equal(rows.find(row => row.reference === 'blocked').suppressed, true)
+})
+
+const recent = 'ws-' + 'a'.repeat(32)
+const prior = 'ws-' + 'b'.repeat(32)
+const variants = [
+	item('newest', { campaign_id: recent, variant: 'D', sent_at: 1800000000 }),
+	item('large', {
+		campaign_id: prior,
+		variant: 'B',
+		channel: 'directmail',
+		tracked: false,
+		replied: true,
+	}),
+	item('first', { campaign_id: prior, variant: 'A', channel: 'amanda', opens: 2 }),
+	item('second', {
+		campaign_id: prior,
+		variant: 'A',
+		recipient: 'FIRST@example.invalid',
+		links,
+		opens: 1,
+		replied: true,
+	}),
+	item('third', { campaign_id: prior, variant: 'A', automated: 3 }),
+	item('fourth', { campaign_id: prior, variant: 'A', tracked: false, replied: true }),
+	item('unassigned', { campaign_id: prior, variant: '' }),
+	item('no-batch', { variant: 'A' }),
+	item('legacy'),
+]
+
+test('A/B rates are per campaign, version, and distinct address, excluding non-tracked addresses from signal rates', () => {
+	const campaigns = data.campaignReports(variants)
+	assert.deepEqual(
+		campaigns.map(c => c.id),
+		[recent, prior]
+	)
+	assert.deepEqual(
+		campaigns[1].versions.map(v => v.version),
+		['A', 'B']
+	)
+	const [a, b] = campaigns[1].versions
+	assert.equal(a.size, 3)
+	assert.deepEqual(a.opens, { n: 1, denominator: 2, percent: '50%' })
+	assert.deepEqual(a.clicks, { n: 1, denominator: 1, percent: '100%' })
+	assert.deepEqual(campaigns[0].versions[0].clicks, { n: 0, denominator: 0, percent: '—' })
+	assert.deepEqual(a.replies, { n: 2, denominator: 3, percent: '66.7%' })
+	assert.equal(b.size, 1)
+	assert.deepEqual(b.opens, { n: 0, denominator: 0, percent: '—' })
+	assert.equal(b.replies.percent, '100%')
+})
+
+test('selecting a segment never writes or sends, clears stale choices, and cannot pick suppressed addresses', async () => {
+	const { page, calls } = await mount(() => report)
+	page.show()
+	await vue.nextTick()
+	page.view.value = 'groups'
+	page.selectAll(true)
+	assert.deepEqual([...page.selected.value], ['fourth@example.invalid'])
+	page.segment.value = 'stopped'
+	assert.equal(page.selected.value.length, 0)
+	page.toggle('fifth@example.invalid')
+	page.selectAll(true)
+	assert.equal(page.selected.value.length, 0)
+	page.segment.value = 'repeat'
+	page.toggle('first@example.invalid')
+	assert.equal(page.selected.value.length, 1)
+	page.query.value = 'third'
+	assert.equal(page.selected.value.length, 0)
+	assert.equal(calls.length, 1)
+	assert.equal(calls[0].action, 'amanda_engagement')
+})
+
+test('drilldown remains local and compares exact campaign and version only', async () => {
+	const { page, calls } = await mount(() => ({ ...report, rows: variants }))
+	page.show()
+	await vue.nextTick()
+	page.view.value = 'compare'
+	assert.equal(page.campaign.value.id, recent)
+	page.inspectVersion(prior, 'A')
+	assert.equal(page.view.value, 'messages')
+	assert.equal(page.filtered.value.length, 4)
+	assert.equal(page.total.value, 3)
+	page.view.value = 'groups'
+	page.segment.value = 'reply'
+	assert.equal(page.filtered.value.length, 1)
+	page.resetFilters()
+	assert.equal(page.versionScope.value, undefined)
+	page.open.value = false
+	assert.equal(page.campaignId.value, '')
+	assert.equal(calls.length, 1)
 })

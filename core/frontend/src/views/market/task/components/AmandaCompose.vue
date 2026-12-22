@@ -1,7 +1,9 @@
 <template>
 	<n-card size="small" title="Amanda · 选择收件人与写邮件" class="amanda">
 		<n-flex align="center" justify="space-between" class="mb-12px">
-			<span>Amanda · 阿里邮箱直发，每人单独收到一封</span>
+			<span
+				>{{ direct ? 'DirectMail · 订阅邮件' : 'Amanda · 阿里邮箱直发' }}，每人单独收到一封</span
+			>
 			<AmandaEngagement v-if="status?.can_set_limit" :disabled="disabled || working" />
 			<AmandaSchedules
 				v-if="status?.can_set_limit"
@@ -16,7 +18,7 @@
 			</n-button>
 		</n-flex>
 		<p class="text-secondary mb-12px">
-			仅负责人本人可审核并确认发送。阿里邮箱禁止大量发送营销类开发信。
+			仅负责人本人可审核并确认发送。<span v-if="!direct">阿里邮箱禁止大量发送营销类开发信。</span>
 		</p>
 		<ComposeDraft
 			v-show="!activeId || !status?.can_set_limit"
@@ -62,9 +64,30 @@
 			</p>
 		</div>
 		<template v-if="identity">
+			<fieldset
+				v-if="status?.directmail_from && !prepared && !otherCampaign && activeId"
+				class="timing"
+				:disabled="locked">
+				<legend>发信方式</legend>
+				<div class="modes">
+					<label><input v-model="direct" type="radio" :value="false" />Amanda 商务邮件</label>
+					<label><input v-model="direct" type="radio" :value="true" />DirectMail 订阅邮件</label>
+				</div>
+				<p v-if="direct">
+					仅向已登记订阅的客户发送，回复回到 Amanda。与 Amanda
+					共用后台每日上限，阿里云另外计费和限额。
+				</p>
+				<p v-if="direct && !status.directmail_ready" role="status">
+					DirectMail 尚未配置完成。可以写信和预览，暂不能发送。
+				</p>
+			</fieldset>
 			<dl>
 				<dt>发件人</dt>
-				<dd>{{ identity.display_name }} &lt;{{ identity.sender }}&gt;</dd>
+				<dd>
+					{{ identity.display_name }} &lt;{{
+						direct ? identity.directmail_from : identity.sender
+					}}&gt;
+				</dd>
 				<dt>{{ prepared?.send_at ? '定时可选' : '今日额度' }}</dt>
 				<dd v-if="needsRefresh">发送后需刷新额度和回执</dd>
 				<dd v-else>
@@ -93,7 +116,7 @@
 					>
 				</n-flex>
 				<n-card v-if="editingLimit" size="small" class="mt-12px" title="Amanda 每日上限">
-					<p>
+					<p v-if="!direct">
 						阿里邮箱免费版全企业共享每天 2,000
 						个外部收件人额度。单个账号另有动态限频，实际可发量可能更低。
 					</p>
@@ -143,9 +166,13 @@
 					</n-flex>
 				</n-card>
 			</template>
-			<n-alert v-if="reason && !needsRefresh" type="warning" class="mt-12px" role="status">{{
-				reason
-			}}</n-alert>
+			<n-alert
+				v-if="reason && !needsRefresh && !prepared"
+				type="warning"
+				class="mt-12px"
+				role="status"
+				>{{ reason }}</n-alert
+			>
 		</template>
 		<div
 			v-if="message && timing.scheduled"
@@ -174,7 +201,7 @@
 		<div ref="composeStart" class="compose-start" tabindex="-1" aria-label="开始写邮件"></div>
 		<AmandaWriter
 			v-if="!otherCampaign && !prepared && status?.can_set_limit"
-			:disabled="locked"
+			:disabled="locked || experimentActive"
 			:replace="!!(body || subject || overridesCount)"
 			@apply="applyAI" />
 		<AmandaTextEditor
@@ -221,9 +248,15 @@
 							<label
 								>发送时刻<input v-model="timing.time" type="time" aria-label="发送时刻"
 							/></label>
+							<label
+								>截止时刻（可选）<input v-model="stopTime" type="time" aria-label="截止时刻"
+							/></label>
 						</div>
 						<div role="status">
 							<p v-if="scheduleWarning">{{ scheduleWarning }}</p>
+							<p v-else-if="stopSlot.at">
+								截止于 {{ inZone(stopSlot.at, timing.zone) }}。到点不再开始下一封，剩余邮件不补发。
+							</p>
 							<div v-else-if="slotTime.at" class="time-lines">
 								<strong v-for="line in times(slotTime.at, timing.zone)" :key="line">{{
 									line
@@ -328,9 +361,9 @@
 					:selected="selected.length"
 					:overrides="overridesCount"
 					:bytes="bodyBytes"
-					:disabled="locked"
+					:disabled="locked || experimentActive"
 					@save="saveDraft" />
-				<div class="merge-summary">
+				<div v-if="!experimentActive" class="merge-summary">
 					<n-button
 						v-if="!overridesCount && !hasFields(subject + body)"
 						size="small"
@@ -341,7 +374,7 @@
 					<p v-if="coverage" role="status">{{ coverage }}</p>
 					<p v-if="overridesCount">已有 {{ overridesCount }} 封单独修改，不会跟随共用文案改变。</p>
 				</div>
-				<section v-if="current" class="personal-copy">
+				<section v-if="current && !experimentActive" class="personal-copy">
 					<n-flex align="center">
 						<strong>逐封核对 · {{ cursor + 1 }} / {{ copies.length }}</strong>
 						<n-button size="small" :disabled="locked || !cursor" @click="cursor--">上一封</n-button>
@@ -416,9 +449,26 @@
 						图片代理、自动预取可能触发记录，无法确认本人阅读。请先确认收件人同意。
 					</small>
 				</div>
+			</template>
+			<AmandaExperiment
+				v-if="status?.can_set_limit && !otherCampaign"
+				v-model="experiment"
+				:copies="baseCopies"
+				:person-for="personFor"
+				:design="design"
+				:has-edits="selected.some(email => !!overrides[email])"
+				:disabled="locked"
+				:footer="prepared?.footer"
+				@pending="experimentPending = $event" />
+			<template v-if="!prepared">
+				<p v-if="experiment && !tracking">
+					此批只比较回复。要比较打开和点击，请选用图文模板并勾选「记录打开和点击」。
+				</p>
 				<n-checkbox
 					v-model:checked="batchReviewed"
-					:disabled="locked || !selected.length || !!countText || !!textEditor?.chosen">
+					:disabled="
+						locked || experimentPending || !selected.length || !!countText || !!textEditor?.chosen
+					">
 					我已核对本批 {{ selected.length }} 位收件人和邮件内容。
 				</n-checkbox>
 				<div class="mt-12px">
@@ -437,6 +487,33 @@
 					本次共 {{ prepared.recipients.length }} 封 · 名单 #{{
 						(prepared.review_ids ?? [prepared.review_id]).join('、#')
 					}}
+				</p>
+				<n-alert v-if="reason" type="warning" role="status" class="mb-12px">{{ reason }}</n-alert>
+				<div v-if="prepared.missing_subscriptions?.length" class="mb-12px">
+					<details class="my-8px">
+						<summary>查看未订阅邮箱（{{ prepared.missing_subscriptions.length }}）</summary>
+						<ul class="addresses">
+							<li v-for="index in prepared.missing_subscriptions" :key="index">
+								{{ prepared.recipients[index] }}
+							</li>
+						</ul>
+					</details>
+					<n-button
+						v-if="prepared.missing_subscriptions.length < prepared.recipients.length"
+						size="small"
+						:disabled="disabled || stage !== 'idle'"
+						@click="keepSubscribers"
+						>只保留已订阅的
+						{{ prepared.recipients.length - prepared.missing_subscriptions.length }} 人</n-button
+					>
+					<p>名单变化后需重新核对和分版。原有客户资料会保留。</p>
+				</div>
+				<p v-if="prepared.channel === 'directmail'">
+					DirectMail 订阅邮件 · 发件人 {{ prepared.directmail_from }} · 回复至
+					{{ prepared.reply_to }}
+				</p>
+				<p v-if="prepared.stop_at">
+					截止于 {{ inZone(prepared.stop_at, timing.zone) }}，剩余邮件不补发。
 				</p>
 				<p v-if="prepared.tracking" class="tracking-option">
 					本批启用打开记录。<span v-if="prepared.tracked_slots?.length"
@@ -517,7 +594,10 @@
 				</section>
 				<div v-if="prepared.personalized" class="personal-review" aria-label="逐封最终内容">
 					<article v-for="(item, i) in prepared.personalized" :key="item.recipient">
-						<strong>{{ i + 1 }} · {{ item.recipient }}</strong>
+						<strong
+							>{{ i + 1 }} · <span v-if="prepared.variants">{{ prepared.variants[i] }} 版 · </span
+							>{{ item.recipient }}</strong
+						>
 						<span v-if="prior.has(item.recipient)" class="sent-mark">{{
 							prior.get(item.recipient)
 						}}</span>
@@ -553,13 +633,13 @@
 						我已核对最终收件名单、发件主体、地址、正文及退订信息。
 					</n-checkbox>
 					<n-alert v-if="confirming && prepared.send_at" type="warning" class="mt-12px">
-						确认后，Amanda
+						确认后，{{ direct ? 'DirectMail' : 'Amanda' }}
 						将在以下时间开始发送。关闭页面仍会执行，等待发送时可从「定时发送记录」取消。
 						<div v-for="line in times(prepared.send_at, timing.zone)" :key="line">{{ line }}</div>
 					</n-alert>
 					<n-alert v-else-if="confirming" type="warning" class="mt-12px"
 						>确认后将立即由
-						{{ prepared.sender }}
+						{{ direct ? prepared.directmail_from : prepared.sender }}
 						逐封发送。请保持页面开启，刷新或关闭将停止后续发送，已提交的邮件无法撤回。</n-alert
 					>
 					<n-flex class="mt-12px">
@@ -583,7 +663,7 @@
 							type="primary"
 							:disabled="disabled || !!reason || !approved"
 							@click="send">
-							确认用 Amanda 发送 {{ prepared.recipients.length }} 封
+							确认用 {{ direct ? 'DirectMail' : 'Amanda' }} 发送 {{ prepared.recipients.length }} 封
 						</n-button>
 					</n-flex>
 				</template>
@@ -623,7 +703,9 @@
 					{{ [sample.contact, sample.company].filter(Boolean).join(' · ') }}
 				</span>
 				<span v-if="identity" class="preview-sender">
-					发件人 · {{ identity.display_name }} &lt;{{ identity.sender }}&gt;<br />
+					发件人 · {{ identity.display_name }} &lt;{{
+						direct ? identity.directmail_from : identity.sender
+					}}&gt;<br />
 					回复至 · {{ identity.reply_to }}
 				</span>
 				<p v-if="sample.pending" class="template-candidate" role="status">
@@ -688,12 +770,16 @@ import {
 	zones,
 	times,
 	initialTime,
+	resolveStop,
+	inZone,
 	resolveTime,
 	validSendAt,
 	readSchedules,
 } from '../amanda-schedule'
 import DesignPreview from '@/views/mail-design/DesignPreview.vue'
 import type { MailDesign } from '@/views/mail-design/design'
+import AmandaExperiment from './AmandaExperiment.vue'
+import type { AmandaExperimentPlan } from '../amanda-experiment'
 import AmandaTextEditor from './AmandaTextEditor.vue'
 import { incompleteFields } from '../merge-copy'
 import {
@@ -892,6 +978,11 @@ function restoreShared(value: DraftLetter) {
 const batchReviewed = ref(false)
 // Consent applies to one batch only. Never persist it with a saved or shared draft.
 const tracking = ref(false)
+const direct = ref(false)
+const experiment = ref<AmandaExperimentPlan>()
+const experimentPending = ref(false)
+const experimentActive = computed(() => !!experiment.value || experimentPending.value)
+const stopTime = ref('')
 watch(
 	[selected, design, () => status.value?.tracking_available],
 	() => {
@@ -942,6 +1033,9 @@ const copies = computed<PersonalCopy[]>(() =>
 		: []
 )
 const current = computed(() => copies.value[cursor.value])
+const baseCopies = computed(() =>
+	personal.value ? copies.value : selected.value.map(email => makeCopy(email, personFor(email)))
+)
 const reviewStart = ref<HTMLElement>()
 const composeStart = ref<HTMLElement>()
 function goToEditor() {
@@ -960,7 +1054,9 @@ function previewRecipient(email: string, person?: ContactInfo) {
 	if (reopened.value && !actual) return
 	const candidate = textEditor.value?.proposal
 	const info = actual ? personFor(actual) : person
-	const edit = actual && overrides.value[actual]
+	const edit =
+		actual &&
+		(experiment.value?.copies.find(c => c.recipient === actual) ?? overrides.value[actual])
 	const copy = (!candidate && edit) || makeCopy(actual || email, info, candidate)
 	sampleMedia.value = false
 	sample.value = {
@@ -1031,7 +1127,7 @@ function undoCopy() {
 	if (current.value && !locked.value) delete overrides.value[current.value.recipient]
 }
 const finalCopies = computed(() =>
-	copies.value.map(row => ({
+	(experiment.value?.copies ?? copies.value).map(row => ({
 		recipient: row.recipient,
 		subject: row.subject.trim(),
 		body: row.body.replace(/\r\n?/g, '\n').trim(),
@@ -1042,7 +1138,7 @@ const copyError = computed(() => {
 		return '共用文案里还有没填好的字段，请删掉后重新插入。'
 	if (!fitsDesignRequest(input.value))
 		return '图文和名单内容合起来太大，请减少图片、缩短正文或分批审核。'
-	if (!personal.value) return ''
+	if (!personal.value && !experiment.value) return ''
 	const bytes = new TextEncoder()
 	const invalid = finalCopies.value.findIndex(
 		item =>
@@ -1124,7 +1220,9 @@ const now = ref(Date.now() / 1000)
 const slotTime = computed<{ at?: number; error?: string }>(() =>
 	timing.value.scheduled ? resolveTime(timing.value) : {}
 )
+const stopSlot = computed(() => resolveStop(timing.value, stopTime.value))
 const scheduleWarning = computed(() => {
+	if (stopSlot.value.error) return stopSlot.value.error
 	if (!timing.value.scheduled) return ''
 	if (!slotTime.value.at) return slotTime.value.error || '请重新选择发送时间。'
 	return validSendAt(slotTime.value.at, now.value) ? '' : '请选择 1 分钟后、30 天内的发送时间。'
@@ -1157,6 +1255,12 @@ function selectCount() {
 	if (targetCount.value !== null) selectFirst(targetCount.value)
 }
 const reason = computed(() => {
+	if (
+		prepared.value &&
+		direct.value &&
+		(!prepared.value.enabled || !prepared.value.directmail_ready)
+	)
+		return prepared.value.block_reason || 'DirectMail 暂不可用。'
 	if (!identity.value || !status.value) return '请先核对发件设置。'
 	if (timing.value.scheduled) {
 		if (prepared.value) return hold(prepared.value, selected.value.length)
@@ -1170,9 +1274,12 @@ const locked = computed(() => props.disabled || working.value || needsRefresh.va
 const input = computed<AmandaInput>(() => ({
 	...lookup.value,
 	...(slotTime.value.at ? { send_at: slotTime.value.at } : {}),
+	...(stopSlot.value.at ? { stop_at: stopSlot.value.at } : {}),
+	...(direct.value ? { channel: 'directmail' as const } : {}),
+	...(experiment.value ? { variants: [...experiment.value.variants] } : {}),
 	...(tracking.value && design.value && status.value?.tracking_available ? { tracking: true } : {}),
 	recipients: [...selected.value],
-	...(personal.value ? { personalized: finalCopies.value } : {}),
+	...(personal.value || experiment.value ? { personalized: finalCopies.value } : {}),
 	subject: subject.value.trim(),
 	body: body.value.replace(/\r\n?/g, '\n').trim(),
 	batch_reviewed: batchReviewed.value,
@@ -1182,6 +1289,7 @@ const bodyBytes = computed(() => new TextEncoder().encode(input.value.body).leng
 const ready = computed(
 	() =>
 		!draftProblem.value &&
+		!experimentPending.value &&
 		!scheduleWarning.value &&
 		!textEditor.value?.chosen &&
 		!!user.isLogin &&
@@ -1225,7 +1333,21 @@ watch(
 	}
 )
 watch(
-	[selected, subject, body, design, countText, personal, finalCopies, timing, tracking],
+	[
+		selected,
+		subject,
+		body,
+		design,
+		countText,
+		personal,
+		finalCopies,
+		timing,
+		tracking,
+		direct,
+		experiment,
+		experimentPending,
+		stopTime,
+	],
 	() => {
 		savedMessage.value = ''
 		sample.value = undefined
@@ -1441,6 +1563,23 @@ async function saveLimit() {
 			: '未能确认修改，请核对刷新后的实际日上限。'
 }
 
+function keepSubscribers() {
+	const p = prepared.value
+	if (
+		stage.value !== 'idle' ||
+		props.disabled ||
+		!p ||
+		p.enabled ||
+		p.channel !== 'directmail' ||
+		!p.missing_subscriptions?.length
+	)
+		return
+	const missing = new Set(p.missing_subscriptions)
+	const keep = p.recipients.filter((_, index) => !missing.has(index))
+	if (!keep.length) return
+	edit()
+	selected.value = keep
+}
 function edit() {
 	if (stage.value !== 'idle') return
 	batchReviewed.value = false
@@ -1449,6 +1588,10 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	experiment.value = undefined
+	experimentPending.value = false
+	stopTime.value = ''
+	direct.value = false
 	tracking.value = false
 	timing.value = initialTime()
 	savedProfiles.value = {}
