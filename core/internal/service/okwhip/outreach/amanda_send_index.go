@@ -38,7 +38,7 @@ func AmandaSendIndex(ctx context.Context, db gdb.DB, actor int64, _ AmandaSendIn
 	if !status.CanSetLimit {
 		return AmandaSendIndexData{}, ErrPaused
 	}
-	out, err := bulkmail.SendIndex(ctx, db)
+	out, err := bulkmail.SendIndex(ctx, db, actor, status.Sender)
 	if err != nil {
 		return AmandaSendIndexData{}, ErrUnavailable
 	}

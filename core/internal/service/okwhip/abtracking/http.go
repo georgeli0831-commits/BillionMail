@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -19,23 +20,33 @@ var transparentPixel = func() []byte {
 }()
 
 func PublicRequest(method, path string) bool {
-	return method == http.MethodGet && path == PublicPath
+	return (method == http.MethodGet || method == http.MethodHead) && path == PublicPath
 }
 
 func Register(server *ghttp.Server) {
-	server.BindHandler("GET:"+PublicPath, func(r *ghttp.Request) {
+	handler := func(r *ghttp.Request) {
+		if strings.HasPrefix(r.URL.RawQuery, "m=") {
+			AmandaHandler(g.DB()).ServeHTTP(r.Response.BufferWriter, r.Request)
+			return
+		}
 		serve(r.Response.BufferWriter, r.Request, func(ctx context.Context, token string) (string, error) {
 			return trackingEvent(ctx, g.DB(), token, time.Now())
 		})
-	})
+	}
+	server.BindHandler("GET:"+PublicPath, handler)
+	server.BindHandler("HEAD:"+PublicPath, handler)
 }
 
-func serve(w http.ResponseWriter, r *http.Request, lookup func(context.Context, string) (string, error)) {
+func trackingHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if !PublicRequest(r.Method, r.URL.Path) || r.URL.RawPath != "" {
+}
+
+func serve(w http.ResponseWriter, r *http.Request, lookup func(context.Context, string) (string, error)) {
+	trackingHeaders(w)
+	if r.Method != http.MethodGet || r.URL.Path != PublicPath || r.URL.RawPath != "" {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}

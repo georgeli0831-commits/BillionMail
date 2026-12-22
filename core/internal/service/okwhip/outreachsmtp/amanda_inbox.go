@@ -368,8 +368,11 @@ func decodeReply(raw []byte, part *imap.BodyStructureSinglePart) string {
 	}
 	// Quoted copies of our original footer can include a live one-click token.
 	text, _, _ = strings.Cut(text, u2Prefix)
+	text = quotedTrackingURL.ReplaceAllString(text, "[link]")
 	return replyText(text, maxReplyChars, true)
 }
+
+var quotedTrackingURL = regexp.MustCompile(regexp.QuoteMeta(trackingPrefix) + `[A-Za-z0-9_-]+`)
 
 func replyText(text string, limit int, multiline bool) string {
 	var b strings.Builder

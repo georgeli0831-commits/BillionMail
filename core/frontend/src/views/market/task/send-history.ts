@@ -1,4 +1,4 @@
-export type HistoryEntry = { sent_at: number; pending: boolean }
+export type HistoryEntry = { sent_at: number; pending: boolean; hard_bounce?: boolean }
 type IndexRow = HistoryEntry & { key: string }
 
 export type CompanyHistoryEntry = {
@@ -90,11 +90,16 @@ export async function matchHistory(result: unknown, keys: string[], signal: Abor
 			row.sent_at < 0 ||
 			row.sent_at > 253402300799 ||
 			typeof row.pending !== 'boolean' ||
+			(row.hard_bounce !== undefined && typeof row.hard_bounce !== 'boolean') ||
 			(!row.sent_at && !row.pending) ||
 			index.has(row.key)
 		)
 			throw new Error()
-		index.set(row.key, { sent_at: row.sent_at, pending: row.pending })
+		index.set(row.key, {
+			sent_at: row.sent_at,
+			pending: row.pending,
+			...(row.hard_bounce ? { hard_bounce: true } : {}),
+		})
 	}
 	const organizations = companyIndex(data.companies)
 	const companies = organizations && new Map<string, CompanyHistoryEntry>()

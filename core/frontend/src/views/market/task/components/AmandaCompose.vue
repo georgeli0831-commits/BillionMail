@@ -2,6 +2,7 @@
 	<n-card size="small" title="Amanda · 选择收件人与写邮件" class="amanda">
 		<n-flex align="center" justify="space-between" class="mb-12px">
 			<span>Amanda · 阿里邮箱直发，每人单独收到一封</span>
+			<AmandaEngagement v-if="status?.can_set_limit" :disabled="disabled || working" />
 			<AmandaSchedules
 				v-if="status?.can_set_limit"
 				ref="schedules"
@@ -405,6 +406,16 @@
 				</section>
 				<p v-if="copyError" role="alert" class="merge-error">{{ copyError }}</p>
 				<p v-if="!selected.length" class="merge-error">先勾选要发给谁，再审核邮件。</p>
+				<div
+					v-if="design && status?.tracking_available && status?.can_set_limit"
+					class="tracking-option">
+					<n-checkbox v-model:checked="tracking" :disabled="locked">记录打开和点击</n-checkbox>
+					<small>
+						仅本批图文邮件，发送后记录 30 天。只统计指向 OK Whip 官网或 WhatsApp
+						的模板按钮和视频链接。
+						图片代理、自动预取可能触发记录，无法确认本人阅读。请先确认收件人同意。
+					</small>
+				</div>
 				<n-checkbox
 					v-model:checked="batchReviewed"
 					:disabled="locked || !selected.length || !!countText || !!textEditor?.chosen">
@@ -426,6 +437,14 @@
 					本次共 {{ prepared.recipients.length }} 封 · 名单 #{{
 						(prepared.review_ids ?? [prepared.review_id]).join('、#')
 					}}
+				</p>
+				<p v-if="prepared.tracking" class="tracking-option">
+					本批启用打开记录。<span v-if="prepared.tracked_slots?.length"
+						>共 {{ destinations.length }} 个链接，其中
+						{{ prepared.tracked_slots.length }} 个记录点击。</span
+					>
+					<span v-else>本批没有可记录点击的链接。</span>
+					发送后可在「谁打开 / 谁点击」查看。
 				</p>
 				<p v-if="repeatCount" class="repeat-note" role="status">
 					本次将再次发送给 {{ repeatCount }} 位客户。上次发送时间按北京时间显示。
@@ -482,6 +501,9 @@
 						<div v-if="destinations.length" class="review-links">
 							<strong>请核对按钮和视频打开的地址</strong>
 							<p v-for="(block, i) in destinations" :key="i">
+								<strong v-if="prepared.tracking"
+									>{{ block.tracked ? '记录点击' : '不记录点击' }} ·
+								</strong>
 								{{ block.text }} · <bdi>{{ block.href }}</bdi>
 							</p>
 						</div>
@@ -661,6 +683,7 @@
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
 import AmandaSchedules from './AmandaSchedules.vue'
+import AmandaEngagement from './AmandaEngagement.vue'
 import {
 	zones,
 	times,
@@ -766,9 +789,16 @@ watch(
 	},
 	{ flush: 'sync' }
 )
-const destinations = computed(
-	() => prepared.value?.design?.blocks.filter(block => block.href) ?? []
-)
+const destinations = computed(() => {
+	const batch = prepared.value
+	return (
+		batch?.design?.blocks.flatMap((block, index) =>
+			block.href
+				? [{ text: block.text, href: block.href, tracked: batch.tracked_slots?.includes(index) }]
+				: []
+		) ?? []
+	)
+})
 const externalImages = computed(
 	() =>
 		prepared.value?.design?.blocks.flatMap(block =>
@@ -860,6 +890,15 @@ function restoreShared(value: DraftLetter) {
 		local.value = { ...shared.value }
 }
 const batchReviewed = ref(false)
+// Consent applies to one batch only. Never persist it with a saved or shared draft.
+const tracking = ref(false)
+watch(
+	[selected, design, () => status.value?.tracking_available],
+	() => {
+		tracking.value = false
+	},
+	{ flush: 'sync', deep: true }
+)
 const overrides = ref<Record<string, PersonalCopy>>({})
 const fieldMode = ref(false)
 const cursor = ref(0)
@@ -1131,6 +1170,7 @@ const locked = computed(() => props.disabled || working.value || needsRefresh.va
 const input = computed<AmandaInput>(() => ({
 	...lookup.value,
 	...(slotTime.value.at ? { send_at: slotTime.value.at } : {}),
+	...(tracking.value && design.value && status.value?.tracking_available ? { tracking: true } : {}),
 	recipients: [...selected.value],
 	...(personal.value ? { personalized: finalCopies.value } : {}),
 	subject: subject.value.trim(),
@@ -1185,7 +1225,7 @@ watch(
 	}
 )
 watch(
-	[selected, subject, body, design, countText, personal, finalCopies, timing],
+	[selected, subject, body, design, countText, personal, finalCopies, timing, tracking],
 	() => {
 		savedMessage.value = ''
 		sample.value = undefined
@@ -1409,6 +1449,7 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	tracking.value = false
 	timing.value = initialTime()
 	savedProfiles.value = {}
 	savedMessage.value = ''
@@ -1703,6 +1744,7 @@ async function schedule() {
 			' 已保存。修改草稿不会改变已定时的邮件。要调整，请先在「定时发送记录」取消，再重新审核。'
 		stage.value = 'idle'
 		edit()
+		tracking.value = false
 		await nextTick()
 		if (version === revision) schedules.value?.show(items)
 	} catch (error) {
@@ -1791,6 +1833,17 @@ async function send() {
 </script>
 
 <style scoped>
+.tracking-option {
+	margin: 12px 0;
+	padding: 12px;
+	border-radius: 8px;
+	background: var(--color-bg-2, #f6f9fb);
+}
+.tracking-option small {
+	display: block;
+	margin-top: 4px;
+	line-height: 1.65;
+}
 .timing {
 	margin: 16px 0;
 	min-width: 0;

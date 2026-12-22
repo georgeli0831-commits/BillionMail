@@ -1,5 +1,13 @@
 # Downstream change notices
 
+## 2026-12-22 — Amanda recipient checks and email activity
+
+- Check selected domains on request and flag prior permanent bounces using the existing salted history lookup. Unchecking a recipient leaves the contact intact.
+- Let the owner enable per-recipient signals for an HTML batch before review. The review shows which buttons are covered. Scheduled jobs honor the same choice. The existing recipient exclusions and final confirmation still apply.
+- Show opens, individual button clicks, automated requests and replies for up to 1,000 recent accepted Amanda originals. Follow-up excludes suppressed and bounced contacts. An image load or a click cannot establish who read the message.
+- The new table is created during sourcing initialization. Only eligible public website and WhatsApp destinations are wrapped. During the first 30 days the server merges repeated loads within 60 seconds per button or pixel. Links keep working after that window. Existing messages have no retroactive tracking.
+- Before enabling a real batch, verify the public GET path through the deployed proxy using synthetic traffic. Check redirects, pixel loading and query redaction at the edge. No external email service or additional credentials are needed.
+
 ## 2026-12-19 — Spreadsheet recipients and review-only campaign previews
 
 - Process spreadsheets in the browser. Reuse the direct recipient checks for each explicit selection, up to 50 addresses. Let staff reopen their own recent direct reviews.

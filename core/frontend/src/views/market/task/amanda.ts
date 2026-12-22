@@ -67,6 +67,7 @@ export interface AmandaStatus {
 	company: string
 	postal_address: string
 	can_set_limit?: boolean
+	tracking_available?: boolean
 	custom_limit?: number
 	daily_limit: number
 	remaining: number
@@ -158,6 +159,7 @@ export function copiesMatch(
 }
 export interface AmandaInput extends AmandaLookup {
 	send_at?: number
+	tracking?: boolean
 	design?: MailDesign
 	personalized?: PersonalCopy[]
 	recipients: string[]
@@ -166,6 +168,7 @@ export interface AmandaInput extends AmandaLookup {
 	batch_reviewed: boolean
 }
 export interface AmandaPreview extends AmandaStatus, Omit<AmandaInput, 'batch_reviewed'> {
+	tracked_slots?: number[]
 	last_sent_at?: number[]
 	footer: string
 	fingerprint: string
@@ -218,6 +221,7 @@ export function readStatus(value: AmandaStatus, eligible: string[]) {
 		!validLimit(value.daily_limit) ||
 		(value.custom_limit !== undefined && !validLimit(value.custom_limit)) ||
 		(value.can_set_limit !== undefined && typeof value.can_set_limit !== 'boolean') ||
+		(value.tracking_available !== undefined && typeof value.tracking_available !== 'boolean') ||
 		!Number.isSafeInteger(value.remaining) ||
 		value.remaining < 0 ||
 		value.remaining > value.daily_limit ||
@@ -228,6 +232,15 @@ export function readStatus(value: AmandaStatus, eligible: string[]) {
 	)
 		throw new Error('Invalid mailbox status')
 	return value
+}
+
+function validTrackedSlots({ tracked_slots: slots, design, tracking }: AmandaPreview) {
+	if (!tracking) return slots === undefined || (Array.isArray(slots) && !slots.length)
+	return (
+		Array.isArray(slots) &&
+		new Set(slots).size === slots.length &&
+		slots.every(index => Number.isSafeInteger(index) && !!design?.blocks[index]?.href)
+	)
 }
 
 export function readPreview(
@@ -243,6 +256,10 @@ export function readPreview(
 	if (
 		input.batch_reviewed !== true ||
 		result.send_at !== input.send_at ||
+		(result.tracking !== undefined && typeof result.tracking !== 'boolean') ||
+		(result.tracking ?? false) !== (input.tracking ?? false) ||
+		(input.tracking &&
+			(!input.design || !current.tracking_available || !result.tracking_available)) ||
 		(input.send_at !== undefined &&
 			(!Number.isSafeInteger(input.send_at) ||
 				input.send_at < Math.floor(now) + 60 ||
@@ -256,6 +273,7 @@ export function readPreview(
 		result.subject !== input.subject ||
 		result.body !== input.body ||
 		!sameDesign(result.design, input.design) ||
+		!validTrackedSlots(result) ||
 		!copiesMatch(result.personalized, input.personalized, input.recipients) ||
 		result.company !== current.company ||
 		result.postal_address !== current.postal_address ||

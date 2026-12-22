@@ -102,6 +102,18 @@ func TestAmandaSchedulePostgres(t *testing.T) {
 		return AmandaScheduleRequest{Action: "create", Confirmed: true, Fingerprint: p.Fingerprint, Draft: &d}
 	}
 	first := makeRequest("buyer", 5, time.Hour)
+	first.Draft.Design = reviewedDesign()
+	first.Draft.Tracking = true
+	reviewed, err := s.preview(ctx, db, actor, *first.Draft)
+	if err != nil || !reviewed.Tracking {
+		t.Fatal("tracked schedule preview", err)
+	}
+	first.Fingerprint = reviewed.Fingerprint
+	first.Draft.Tracking = false
+	if _, err := s.schedule(ctx, db, actor, first); err == nil {
+		t.Fatal("tracking changed after review")
+	}
+	first.Draft.Tracking = true
 	zero := 0
 	if _, err := s.dispatch(ctx, db, actor, AmandaConfirm{AmandaDraft: *first.Draft, Fingerprint: first.Fingerprint, Index: &zero, Confirmed: true}); err == nil {
 		t.Fatal("scheduled preview usable for immediate dispatch")
@@ -147,6 +159,7 @@ func TestAmandaSchedulePostgres(t *testing.T) {
 	now = now.Add(time.Hour - time.Second)
 	run()
 	check(id, "pending", 0, 0)
+	count("okwhip_amanda_tracking", 0)
 	now = now.Add(time.Second)
 	var wg sync.WaitGroup
 	for range 3 {
@@ -156,8 +169,12 @@ func TestAmandaSchedulePostgres(t *testing.T) {
 	wg.Wait()
 	run()
 	check(id, "completed", 5, 5)
+	count("okwhip_amanda_tracking", 10)
 	check(cid, "cancelled", 0, 5)
 	for i, m := range sent {
+		if m.Tracking == nil || m.Tracking.Open == "" || m.Tracking.Clicks[1] == "" {
+			t.Fatal("lost tracking in scheduler")
+		}
 		copy := first.Draft.Personalized[i]
 		if m.To != copy.Recipient || m.Body != copy.Body || m.Subject != copy.Subject || m.UnsubscribeURL == "" {
 			t.Fatal("wrong personalized envelope")

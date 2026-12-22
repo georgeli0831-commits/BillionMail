@@ -28,6 +28,14 @@ func RedactUnsubscribeRequest(r *ghttp.Request) {
 		r.Header.Del("Cf-Access-Jwt-Assertion")
 		if r.URL.Path == abtracking.PublicPath {
 			r.Header.Set("User-Agent", "public-ab-tracking")
+			// This runs after the request chain. GoFrame's logger resolves
+			// GetClientIp from X-Forwarded-For first. The public GET/HEAD
+			// handlers must not cache that value before this redaction.
+			if abtracking.PublicRequest(r.Method, r.URL.Path) {
+				r.Header.Set("X-Forwarded-For", "0.0.0.0")
+				r.Header.Del("X-Real-IP")
+				r.Header.Del("Cf-Connecting-IP")
+			}
 		}
 		return
 	}
@@ -72,6 +80,8 @@ func IsAuthSecretPath(path string) bool {
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_batch_draft",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_followup",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_send_index",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_engagement",
+		"/api/okwhip/v1/sourcing/batches/mail_amanda_domain_check",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_groups",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_threads",
 		"/api/okwhip/v1/sourcing/batches/mail_amanda_reply_preview",
