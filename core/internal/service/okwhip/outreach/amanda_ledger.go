@@ -21,19 +21,20 @@ import (
 const amandaOwnerEnv = "BILLIONMAIL_OKWHIP_AMANDA_OWNER_ID"
 
 type amandaSnapshot struct {
-	quotaOnly    bool
-	limitVersion int64
-	now          time.Time
-	actor        int64
-	status       AmandaStatus
-	review       bulkmail.Review
-	sources      map[string]int64
-	box          mailbox
+	resumedThrough int64
+	quotaOnly      bool
+	limitVersion   int64
+	now            time.Time
+	actor          int64
+	status         AmandaStatus
+	review         bulkmail.Review
+	sources        map[string]int64
+	box            mailbox
 }
 
 func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, in AmandaLookup) error {
 	st := &a.status
-	*st = AmandaStatus{Sender: outreachsmtp.AmandaEmail, DisplayName: outreachsmtp.AmandaDisplayName, ReplyTo: outreachsmtp.AmandaEmail,
+	*st = AmandaStatus{IntervalSeconds: defaultAmandaInterval, Sender: outreachsmtp.AmandaEmail, DisplayName: outreachsmtp.AmandaDisplayName, ReplyTo: outreachsmtp.AmandaEmail,
 		Company: outreachsmtp.AmandaCompany, PostalAddress: outreachsmtp.AmandaPostal, Receipts: []AmandaReceipt{}}
 	if in.ReviewID > 0 {
 		if err := a.loadSelections(ctx, tx, in); err != nil {
@@ -56,6 +57,7 @@ func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, in AmandaLookup) e
 	}
 
 	usage, err := tx.Ctx(ctx).GetOne(`SELECT MIN(scheduled_at) AS first_at, COUNT(*) FILTER (WHERE scheduled_at>=? OR sent_at>=?) AS used,
+ MAX(GREATEST(scheduled_at,sent_at,next_at)) FILTER (WHERE evidence->>'amanda_review_id' IS NOT NULL) AS last_batch,
  BOOL_OR(state IN ('sending','unknown')) AS pending FROM okwhip_outreach_deliveries WHERE mailbox=?`,
 		a.now.Truncate(24*time.Hour).Unix(), a.now.Truncate(24*time.Hour).Unix(), st.Sender)
 	if err != nil {
@@ -73,6 +75,11 @@ func (a *amandaSnapshot) load(ctx context.Context, tx gdb.TX, in AmandaLookup) e
 	}
 	st.CanSetLimit = outreachsmtp.AmandaEnabled() && os.Getenv(amandaOwnerEnv) == strconv.FormatInt(a.actor, 10)
 	st.TrackingAvailable = st.CanSetLimit
+	if st.CanSetLimit {
+		if err := a.loadPace(ctx, tx, usage["last_batch"].Int64()); err != nil {
+			return err
+		}
+	}
 	st.Remaining = max(0, st.DailyLimit-usage["used"].Int())
 	ab, err := tx.Ctx(ctx).GetOne("SELECT id FROM okwhip_bulk_ab_runs WHERE closed_at=0 LIMIT 1")
 	if err != nil {

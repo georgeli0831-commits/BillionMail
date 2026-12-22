@@ -50,6 +50,9 @@ func TestAmandaEngagementPostgres(t *testing.T) {
 	count("okwhip_amanda_tracking", 0)
 	c.Tracking = true
 	for i = 0; i < len(d.Recipients); i++ {
+		if i > 0 {
+			now = now.Add(time.Minute)
+		}
 		if _, err = s.dispatch(ctx, db, actor, c); err != nil {
 			t.Fatal(err)
 		}
@@ -113,8 +116,17 @@ func TestAmandaEngagementPostgres(t *testing.T) {
 	exec("INSERT INTO okwhip_suppressions(kind,value,reason,source,created_at,updated_at,created_by) VALUES('domain','west.invalid','test','test',1,1,'test')")
 	exec("INSERT INTO okwhip_amanda_messages(actor,thread_ref,delivery_ref,direction,event_key,stamp,content) VALUES(7,?,?,'in','incoming',1,'fixture')", first.Reference, first.Reference)
 	rows = report()
-	if !rows[first.Recipient].Replied || !rows[second.Recipient].Suppressed || rows[first.Recipient].Suppressed {
+	if !rows[first.Recipient].Replied || rows[first.Recipient].Replies != 1 || rows[first.Recipient].RepliedAt != 1 || !rows[second.Recipient].Suppressed || rows[first.Recipient].Suppressed {
 		t.Fatal("suppression or reply")
+	}
+	exec("INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor,reason) VALUES('outreach',?,'policy_rejection',?,123,7,'ali_frequency')", second.Reference, outreachsmtp.AmandaEmail)
+	st, err := s.status(ctx, db, actor, d.lookup())
+	if err != nil || len(st.Receipts) != 2 || st.Receipts[0].RepliedAt != 1 || st.Receipts[0].BounceReason != "" || st.Receipts[1].BounceReason != "ali_frequency" || st.Receipts[1].BouncedAt != 123 {
+		t.Fatal("review history missing outcome", err)
+	}
+	threads, err := AmandaConversations(ctx, db, actor, AmandaThreadsInput{View: "feedback"})
+	if err != nil || len(threads.Threads) != 1 || threads.Threads[0].BounceReason != "ali_frequency" {
+		t.Fatal("missing thread bounce", err)
 	}
 	if other, err := AmandaEngagement(ctx, db, actor+1, AmandaSendIndexInput{}); err == nil || len(other.Rows) > 0 {
 		t.Fatal("non-owner")

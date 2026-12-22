@@ -106,7 +106,7 @@ const metricStart = receipts + `, feedback AS (
  SELECT line, reference, MAX(id) FILTER(WHERE kind='complaint') AS complaint,
  MAX(id) FILTER(WHERE kind='hard_bounce') AS hard,
  MAX(stamp) FILTER(WHERE kind='hard_bounce') AS hard_at,
- BOOL_OR(kind IN ('hard_bounce','soft_bounce')) AS bounced, BOOL_OR(kind='reply') AS replied,
+ BOOL_OR(kind IN ('hard_bounce','soft_bounce','policy_rejection')) AS bounced, BOOL_OR(kind='reply') AS replied,
  MAX(id) FILTER(WHERE kind='unsubscribe') AS opt, MIN(stamp) FILTER(WHERE kind='unsubscribe') AS opt_at
  FROM okwhip_mail_feedback GROUP BY line,reference
 ), u2 AS (`

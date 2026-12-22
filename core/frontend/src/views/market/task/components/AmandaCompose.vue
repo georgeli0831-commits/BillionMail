@@ -4,7 +4,10 @@
 			<span
 				>{{ direct ? 'DirectMail · 订阅邮件' : 'Amanda · 阿里邮箱直发' }}，每人单独收到一封</span
 			>
-			<AmandaEngagement v-if="status?.can_set_limit" :disabled="disabled || working" />
+			<AmandaEngagement
+				v-if="status?.can_set_limit"
+				ref="engagement"
+				:disabled="disabled || working" />
 			<AmandaSchedules
 				v-if="status?.can_set_limit"
 				ref="schedules"
@@ -166,8 +169,14 @@
 					</n-flex>
 				</n-card>
 			</template>
+			<AmandaPace
+				v-if="status?.interval_seconds && !prepared"
+				:status="status"
+				:disabled="locked"
+				:saving="stage === 'pace'"
+				@change="changePace" />
 			<n-alert
-				v-if="reason && !needsRefresh && !prepared"
+				v-if="reason && !needsRefresh && !prepared && !status?.batch_paused"
 				type="warning"
 				class="mt-12px"
 				role="status"
@@ -182,7 +191,10 @@
 		<n-alert
 			v-if="message"
 			:type="
-				message === savedNotice || message.startsWith('定时任务 #')
+				message === savedNotice ||
+				message === intervalNotice ||
+				message === resumedNotice ||
+				message.startsWith('定时任务 #')
 					? 'success'
 					: needsRefresh
 						? 'info'
@@ -615,14 +627,23 @@
 				</template>
 				<small v-if="prepared.personalized">每封邮件都会附上以下签名和独立退订链接。</small>
 				<pre class="signature">{{ prepared.footer }}</pre>
+				<p v-if="prepared.interval_seconds && prepared.recipients.length > 1" class="mt-12px">
+					每封至少间隔 {{ prepared.interval_seconds }} 秒。仅等待间隔约需
+					{{ Math.ceil(minimumSeconds / 60) }} 分钟。
+					<strong v-if="exceedsWindow">可能超过发送时限，未提交的邮件会停止。建议分批审核。</strong>
+				</p>
 				<p v-if="stage === 'scheduling'" role="status">正在保存定时发送，请稍候…</p>
 				<n-flex v-else-if="stage === 'sending'" class="mt-16px" align="center">
-					<span role="status"
+					<span v-if="waiting" role="status"
+						>已受理 {{ sendingPosition }} 封，共 {{ prepared.recipients.length }} 封。约
+						{{ waiting }} 秒后核对下一封，请保持本页打开。</span
+					>
+					<span v-else role="status"
 						>正在提交第 {{ sendingPosition }} 封，共
 						{{ prepared.recipients.length }} 封。请保持本页打开。</span
 					>
 					<n-button :disabled="stopping" @click="stopping = true">{{
-						stopping ? '正在等本封回执' : '停止发送余件'
+						stopping ? '正在停止' : '停止发送余件'
 					}}</n-button>
 				</n-flex>
 				<template v-else>
@@ -632,6 +653,9 @@
 						class="mt-16px">
 						我已核对最终收件名单、发件主体、地址、正文及退订信息。
 					</n-checkbox>
+					<p v-if="initialWait" role="status">
+						上一封刚提交，还需等待 {{ initialWait }} 秒。倒计时结束后请手动确认发送。
+					</p>
 					<n-alert v-if="confirming && prepared.send_at" type="warning" class="mt-12px">
 						确认后，{{ direct ? 'DirectMail' : 'Amanda' }}
 						将在以下时间开始发送。关闭页面仍会执行，等待发送时可从「定时发送记录」取消。
@@ -661,7 +685,7 @@
 						<n-button
 							v-else
 							type="primary"
-							:disabled="disabled || !!reason || !approved"
+							:disabled="disabled || !!reason || !approved || !!initialWait"
 							@click="send">
 							确认用 {{ direct ? 'DirectMail' : 'Amanda' }} 发送 {{ prepared.recipients.length }} 封
 						</n-button>
@@ -672,7 +696,14 @@
 				<strong>回执 · 受理不代表收件人已收到</strong>
 				<ul aria-live="polite">
 					<li v-for="row in identity.receipts" :key="row.reference">
-						{{ row.recipient }} · {{ dispositions[row.state] }} · {{ row.reference }}
+						<bdi>{{ row.recipient }}</bdi> ·
+						<strong v-if="row.bounce_reason">已退信 · {{ bounceLabel(row) }}</strong>
+						<template v-else
+							>{{ dispositions[row.state]
+							}}{{ row.state === 'accepted' ? '，未见退信' : '' }}</template
+						>
+						<span v-if="row.replied_at"> · 已回复</span>
+						· {{ row.reference }}
 					</li>
 					<li v-for="row in attempts" :key="row.recipient">
 						{{ row.recipient }} ·
@@ -764,6 +795,7 @@
 
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
+import AmandaPace from './AmandaPace.vue'
 import AmandaSchedules from './AmandaSchedules.vue'
 import AmandaEngagement from './AmandaEngagement.vue'
 import {
@@ -806,6 +838,9 @@ import {
 	type AmandaLookup,
 	type AmandaStatus,
 	type AmandaReceipt,
+	type PaceChange,
+	bounceLabel,
+	parseInterval,
 	type AmandaPreview,
 	batchCapacity,
 	canRepeat,
@@ -831,9 +866,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ busy: [value: boolean]; selection: [value: string[]] }>()
 const user = useUserStore()
-const stage = ref<'idle' | 'loading' | 'preview' | 'sending' | 'scheduling' | 'limit' | 'saving'>(
-	'idle'
-)
+const stage = ref<
+	'idle' | 'loading' | 'preview' | 'sending' | 'scheduling' | 'pace' | 'limit' | 'saving'
+>('idle')
 const status = ref<AmandaStatus | null>(null)
 const prepared = ref<AmandaPreview | null>(null)
 const sample = ref<
@@ -1089,7 +1124,13 @@ function afterPreview() {
 	if (returnToEditor && !sample.value) goToEditor()
 	returnToEditor = false
 }
-defineExpose({ goToEditor, previewRecipient })
+const engagement = ref<InstanceType<typeof AmandaEngagement>>()
+defineExpose({
+	goToEditor,
+	previewRecipient,
+	historyReady: computed(() => !!engagement.value && !props.disabled && !working.value),
+	showHistory: () => engagement.value?.show(),
+})
 const coverage = computed(() => {
 	if (!selected.value.length || !hasFields(subject.value + body.value)) return ''
 	const addresses = selected.value.filter(email => !overrides.value[email])
@@ -1196,7 +1237,14 @@ const prior = computed(() => {
 	}
 	const preview = prepared.value
 	preview?.recipients.forEach((email, i) => record(email, preview.last_sent_at?.[i]))
-	return new Map(Array.from(times, ([email, at]) => [email, sentLabel(at)]))
+	const receipts = new Map(
+		(status.value?.receipts ?? [])
+			.filter(row => row.sent_at && row.sent_at === times.get(row.recipient))
+			.map(row => [row.recipient, row])
+	)
+	return new Map(
+		Array.from(times, ([email, at]) => [email, sentLabel(at, false, receipts.get(email))])
+	)
 })
 const repeatCount = computed(() => selected.value.filter(email => prior.value.has(email)).length)
 const lookup = computed<AmandaLookup>(() => {
@@ -1217,6 +1265,24 @@ watch(message, value => {
 		void nextTick(() => scheduleNotice.value?.scrollIntoView({ block: 'center' }))
 })
 const now = ref(Date.now() / 1000)
+const waiting = ref(0)
+const initialWait = computed(() =>
+	prepared.value && !prepared.value.send_at
+		? Math.max(0, (prepared.value.next_send_at ?? 0) - Math.floor(now.value))
+		: 0
+)
+const minimumSeconds = computed(
+	() => (prepared.value?.interval_seconds ?? 0) * Math.max(0, selected.value.length - 1)
+)
+const exceedsWindow = computed(() => {
+	const batch = prepared.value
+	if (!batch) return false
+	const from = batch.send_at || now.value
+	const until = batch.send_at
+		? batch.stop_at || batch.send_at + 14400
+		: batch.expires_at + continuationSeconds
+	return Math.max(from, batch.next_send_at || 0) + minimumSeconds.value >= until
+})
 const slotTime = computed<{ at?: number; error?: string }>(() =>
 	timing.value.scheduled ? resolveTime(timing.value) : {}
 )
@@ -1255,6 +1321,8 @@ function selectCount() {
 	if (targetCount.value !== null) selectFirst(targetCount.value)
 }
 const reason = computed(() => {
+	if (identity.value?.batch_paused || status.value?.batch_paused)
+		return identity.value?.pause_reason || status.value?.pause_reason || '批量发送已暂停。'
 	if (
 		prepared.value &&
 		direct.value &&
@@ -1484,7 +1552,7 @@ async function enterComposer() {
 let clock: number | undefined
 onMounted(() => {
 	clock = window.setInterval(() => {
-		if (timing.value.scheduled) now.value = Date.now() / 1000
+		if (timing.value.scheduled || prepared.value) now.value = Date.now() / 1000
 	}, 1000)
 	document.addEventListener('visibilitychange', onHidden)
 	window.addEventListener('beforeunload', onExit)
@@ -1501,6 +1569,8 @@ onUnmounted(() => {
 	}
 })
 
+const intervalNotice = '发送间隔已更新。未发送邮件。'
+const resumedNotice = '本次暂停已解除。原批次不会续发，请重新审核。'
 const savedNotice = '每日上限已更新。未发送邮件。'
 // The initial approval expires after ten minutes. Previously accepted items
 // allow the exact same ordered batch to continue until four hours from preview.
@@ -1563,6 +1633,61 @@ async function saveLimit() {
 			: '未能确认修改，请核对刷新后的实际日上限。'
 }
 
+async function changePace(change: PaceChange) {
+	const current = status.value
+	if (locked.value || !current?.can_set_limit || !current.interval_seconds) return
+	if ('resume' in change) {
+		if (
+			change.resume !== true ||
+			!current.batch_paused ||
+			!current.pause_version ||
+			change.pause_version !== current.pause_version
+		)
+			return
+	} else if (
+		parseInterval(String(change.interval_seconds)) !== change.interval_seconds ||
+		change.interval_seconds === current.interval_seconds
+	)
+		return
+	const version = ++revision
+	stage.value = 'pace'
+	message.value = ''
+	batchReviewed.value = false
+	const update =
+		'resume' in change
+			? { resume: true, pause_version: change.pause_version }
+			: { interval_seconds: change.interval_seconds }
+	let saved = false
+	try {
+		saved = (await request('amanda_limit', { ...update, confirmed: true })) === true
+	} catch {
+		// A timeout could have applied the change. Verify the current settings; never replay.
+	}
+	if (version !== revision) return
+	try {
+		const result = await request('amanda_status', lookup.value)
+		if (version !== revision) return
+		const updated = readStatus(result, eligible.value)
+		status.value = updated
+		const verified =
+			'resume' in change
+				? updated.batch_paused === false
+				: updated.interval_seconds === change.interval_seconds
+		message.value =
+			saved && verified
+				? 'resume' in change
+					? resumedNotice
+					: intervalNotice
+				: '修改未确认，请核对当前发送间隔和暂停状态。'
+	} catch {
+		if (version !== revision) return
+		needsRefresh.value = true
+		message.value = '暂时无法确认发送设置，请刷新额度和回执后再操作。'
+	} finally {
+		if (version === revision) stage.value = 'idle'
+	}
+}
+
 function keepSubscribers() {
 	const p = prepared.value
 	if (
@@ -1588,6 +1713,7 @@ function edit() {
 	prepared.value = null
 }
 function reset() {
+	waiting.value = 0
 	experiment.value = undefined
 	experimentPending.value = false
 	stopTime.value = ''
@@ -1900,8 +2026,51 @@ async function schedule() {
 		)
 	}
 }
+async function waitForNext(receipt: AmandaReceipt, version: number) {
+	const interval = receipt.interval_seconds ?? prepared.value?.interval_seconds
+	if (!interval) return ''
+	const due = Math.max(Date.now() + interval * 1000, (receipt.next_send_at ?? 0) * 1000)
+	try {
+		while (version === revision && !stopping.value && !props.disabled && ready.value) {
+			const left = due - Date.now()
+			if (left <= 0) break
+			waiting.value = Math.ceil(left / 1000)
+			await new Promise(resolve => window.setTimeout(resolve, Math.min(500, left)))
+		}
+		if (version !== revision || stopping.value || props.disabled || !ready.value) return ''
+		// Check for pauses before marking a new attempt. Server enforces the same
+		// gate at dispatch, including when the user has another open device.
+		const next = readStatus(await request('amanda_status', { review_id: 0 }), [])
+		if (next.batch_paused) return next.pause_reason || '批量发送已暂停。'
+		if (
+			!next.enabled ||
+			next.block_reason ||
+			!next.remaining ||
+			(direct.value && !next.directmail_ready)
+		)
+			return next.block_reason || '邮箱或额度暂不可用，请核对回执。'
+		if (
+			!next.can_set_limit ||
+			!next.interval_seconds ||
+			(next.next_send_at ?? 0) * 1000 > Date.now()
+		)
+			return '发送设置有变化，请刷新后重新审核。'
+		return ''
+	} catch {
+		return '暂时无法核实最新发送设置，已停止本批。'
+	} finally {
+		if (version === revision) waiting.value = 0
+	}
+}
 async function send() {
-	if (timing.value.scheduled || prepared.value?.send_at || !confirming.value || !validApproval())
+	now.value = Date.now() / 1000
+	if (
+		initialWait.value ||
+		timing.value.scheduled ||
+		prepared.value?.send_at ||
+		!confirming.value ||
+		!validApproval()
+	)
 		return
 	const version = ++revision
 	const snapshot = input.value
@@ -1913,7 +2082,13 @@ async function send() {
 	attempts.value = []
 	message.value = ''
 	let accepted = 0
+	let interruption = ''
 	for (const [index, recipient] of snapshot.recipients.entries()) {
+		if (index > 0) {
+			interruption = await waitForNext(attempts.value[index - 1].result!, version)
+			if (version !== revision) return
+			if (interruption) break
+		}
 		if (version !== revision) return
 		if (
 			stopping.value ||
@@ -1948,7 +2123,7 @@ async function send() {
 			if (version !== revision) return
 			if (!matchesReceipt(receipt, recipient)) throw new Error()
 			row.value.result = receipt
-			if (receipt.state !== 'accepted') break
+			if (receipt.state !== 'accepted' || receipt.bounce_reason) break
 			accepted++
 		} catch {
 			if (version !== revision) return
@@ -1961,7 +2136,8 @@ async function send() {
 	const count = attempts.value.length
 	const rest = snapshot.recipients.length - count
 	message.value =
-		'阿里邮箱已受理 ' +
+		interruption +
+		(direct.value ? 'DirectMail 已受理 ' : '阿里邮箱已受理 ') +
 		accepted +
 		' 封，未提交 ' +
 		rest +

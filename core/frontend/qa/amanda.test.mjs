@@ -58,6 +58,7 @@ async function mount({
 	limit,
 	otherCampaign = false,
 	clock = Date,
+	timer = setTimeout,
 	server = new Map(),
 	withoutSelection = false,
 	draftRequest,
@@ -125,6 +126,7 @@ async function mount({
 			'../send-history': history,
 			'../amanda-schedule': scheduling,
 			'./AmandaSchedules.vue': {},
+			'./AmandaPace.vue': {},
 			'./AmandaEngagement.vue': {},
 			'./AmandaExperiment.vue': {},
 			'../batch-draft': batchDraft,
@@ -135,7 +137,7 @@ async function mount({
             './AmandaWriter.vue': {},
 		},
 		{
-			window: { setTimeout, clearTimeout },
+			window: { setTimeout:timer, clearTimeout },
 			Date: clock,
 			AbortController,
 			TextEncoder,
@@ -1365,7 +1367,7 @@ test('an accepted delivery is a reminder: allow reselect, review and explicitly 
 	assert.deepEqual([...page.selected.value], [a,c])
 	page.selected.value = [a]
 	assert.equal(page.repeatCount.value,1)
-	assert.equal(page.prior.value.get(a),history.sentLabel(stamp + 3600))
+	assert.equal(page.prior.value.get(a),history.sentLabel(stamp + 3600,false,status.receipts[1]))
 	await review(page)
 	assert.ok(page.confirming.value)
 	assert.equal(dispatches().length,0)
@@ -1626,4 +1628,92 @@ test('DirectMail safely reselects subscribers, resets approval and refuses inval
 	assert.equal(page.prepared.value, null)
 	assert.equal(page.batchReviewed.value, false)
 	assert.equal(dispatches().length, 0)
+})
+
+const pacing = {
+	interval_seconds: 60,
+	next_send_at: 0,
+	batch_paused: false,
+	pause_version: 0,
+	pause_reason: '',
+}
+const pausing = {
+	...pacing,
+	batch_paused: true,
+	pause_version: 17,
+	pause_reason: '阿里限制发信频率',
+}
+
+test('pace and pause are separate confirmed operations; stale versions, out-of-range inputs and lost acknowledgements cannot unlock a batch', async () => {
+	const status = { ...pausing }
+	const edits = []
+	const { page, dispatches } = await mount({
+		status,
+		limit(input) {
+			edits.push(input)
+			if (input.resume) throw new Error('offline')
+			status.interval_seconds = input.interval_seconds
+			return true
+		},
+	})
+	assert.equal(page.reason.value, pausing.pause_reason)
+	for (const interval_seconds of [9, 601, 10.1, '10', NaN, 60]) await page.changePace({ interval_seconds })
+	await page.changePace({ resume: true, pause_version: 15 })
+	assert.equal(edits.length, 0)
+	await page.changePace({ interval_seconds: 120 })
+	assert.equal(page.status.value.daily_limit, settings.daily_limit)
+	assert.equal(page.status.value.interval_seconds, 120)
+	assert.equal(page.reason.value, pausing.pause_reason)
+	await page.changePace({ resume: true, pause_version: 17 })
+	assert.equal(page.status.value.batch_paused, true)
+	assert.match(page.message.value, /未确认/)
+	assert.deepEqual(JSON.parse(JSON.stringify(edits)), [
+		{interval_seconds:120, confirmed:true},
+		{resume:true, pause_version:17, confirmed:true},
+	])
+	await review(page)
+	assert.equal(page.confirming.value, false)
+	assert.equal(dispatches().length, 0)
+	for (const bad of [{ interval_seconds: 0 }, { interval_seconds: '60' }, { next_send_at: -1 }, { batch_paused: 1 }, { pause_version: '17' }]) {
+		assert.throws(() => helpers.readStatus({ ...settings, ...pacing, ...bad }, []))
+	}
+})
+
+test('reserved wait never starts a scheduled or manual batch on its own', async () => {
+	const { page,dispatches } = await mount({ status:{ ...pacing, next_send_at: Math.floor(Date.now()/1000)+40 } })
+	await review(page)
+	assert.ok(page.initialWait.value > 0)
+	await page.send()
+	assert.equal(dispatches().length,0)
+})
+
+test('manual loop waits after each acceptance, rechecks a new pause before marking another recipient, and stops without retries', async () => {
+	for(const mode of ['countdown','pause','stop','exit']) {
+		let time = Date.now()
+		let session
+		const status = { ...pacing, interval_seconds: 10 }
+		const stamps = []
+		class Frozen extends Date { static now() { return time } }
+		const timer = (callback, delay) => {
+			if (!stamps.length || delay > 500) return setTimeout(callback,delay)
+			time += delay
+			if (mode === 'stop') session.page.stopping.value = true
+			if (mode === 'exit') session.unmount()
+			queueMicrotask(callback)
+		}
+		session = await mount({
+			status,clock:Frozen,timer,
+			dispatch(input) {
+				stamps.push(time)
+				if (mode === 'pause') Object.assign(status, pausing)
+				return { ...receipt(input.recipients[input.index]), interval_seconds: 10, next_send_at:Math.ceil(time / 1000)+10 }
+			}
+		})
+		await review(session.page)
+		await session.page.send()
+		assert.equal(stamps.length,mode === 'countdown' ? 3 : 1)
+		for(let i = 1; i < stamps.length; i++) assert.ok(stamps[i] >= (Math.ceil(stamps[i-1]/1000)+10)*1000)
+		assert.equal(session.draftCalls.filter(call => call.action==='mark').length,stamps.length)
+		if(mode === 'pause') assert.match(session.page.message.value,/限制发信频率/)
+	}
 })

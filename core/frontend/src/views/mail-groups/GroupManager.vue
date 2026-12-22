@@ -21,9 +21,7 @@
 				<template v-if="'profiles' in pending.input && pending.input.profiles?.length">
 					<p>
 						同时保存
-						{{
-							pending.input.profiles.length
-						}}
+						{{ pending.input.profiles.length }}
 						位客户的姓名或公司。资料只在你的后台保存，已有内容不会被覆盖。
 					</p>
 					<ul class="members profile-review">
@@ -178,6 +176,22 @@
 								>
 								<span>已选 {{ picked.length }} 人</span>
 							</n-flex>
+							<div v-if="showDelivery" class="group-history">
+								<template v-if="history">
+									<label
+										>按最近记录筛选
+										<select v-model="scope" :disabled="locked">
+											<option value="">全部成员</option>
+											<option value="unseen">未查到记录</option>
+											<option v-for="(label, key) in deliveryFilters" :key="key" :value="key">
+												{{ label }}
+											</option>
+										</select>
+									</label>
+									<p class="note">受理不保证送达。切换筛选会保留已勾选的客户。</p>
+								</template>
+								<span v-else role="status">{{ historyNote }}</span>
+							</div>
 							<n-checkbox-group
 								v-model:value="selected"
 								class="members"
@@ -189,6 +203,9 @@
 										<bdi>{{ byEmail.get(email)?.contact }}</bdi>
 										<bdi>{{ byEmail.get(email)?.company }}</bdi>
 									</span>
+									<small v-if="showDelivery && history" class="profile-label">{{
+										historyText(email)
+									}}</small>
 								</n-checkbox>
 							</n-checkbox-group>
 							<p v-if="!filtered.length" class="note">未找到匹配的邮箱。</p>
@@ -236,6 +253,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+	matchHistory,
+	sentLabel,
+	deliveryFilters,
+	deliveryMatches,
+	type HistoryEntry,
+	type DeliveryFilter,
+} from '../market/task/send-history'
 import { useUserStore } from '@/store'
 import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
 import {
@@ -253,6 +278,7 @@ const props = defineProps<{
 	recipients: string[]
 	disabled: boolean
 	allowPick?: boolean
+	showDelivery?: boolean
 	contacts?: Record<string, { contact: string; company: string }>
 }>()
 const emit = defineEmits<{
@@ -344,9 +370,46 @@ const search = ref('')
 const selected = ref<string[]>([])
 const page = ref(1)
 const pageSize = 25
+const scope = ref<DeliveryFilter | 'unseen' | ''>('')
+const history = shallowRef<Map<string, HistoryEntry>>()
+const historyNote = ref('')
+watch(
+	data,
+	async (group, _, onCleanup) => {
+		scope.value = ''
+		history.value = undefined
+		if (!props.showDelivery || !visible.value || !group.recipients.length) return
+		const task = new AbortController()
+		onCleanup(() => task.abort())
+		historyNote.value = '正在核对退信…'
+		const timeout = window.setTimeout(() => task.abort(), 20000)
+		try {
+			const result = await requestHealth('amanda_send_index', {}, user.login.token, task.signal)
+			const matches = await matchHistory(
+				result,
+				group.recipients.map(email => email.toLowerCase()),
+				task.signal
+			)
+			if (!task.signal.aborted && data.value === group) history.value = matches.sent
+		} catch {
+			if (data.value === group) historyNote.value = '暂时无法核对，选取后请在列表里重新核对。'
+		} finally {
+			window.clearTimeout(timeout)
+		}
+	},
+	{ flush: 'sync' }
+)
+function historyText(email: string) {
+	const entry = history.value?.get(email.toLowerCase())
+	if (!entry) return '未查到发送记录'
+	return sentLabel(entry.sent_at, entry.pending, entry)
+}
 const filtered = computed(() => {
 	const query = search.value.trim().toLowerCase()
 	return data.value.recipients.filter(email => {
+		const entry = history.value?.get(email.toLowerCase())
+		if (scope.value && (scope.value === 'unseen' ? !!entry : !deliveryMatches(entry, scope.value)))
+			return false
 		const profile = byEmail.value.get(email)
 		return [email, profile?.contact, profile?.company].some(v => v?.toLowerCase().includes(query))
 	})
@@ -381,7 +444,7 @@ function clear() {
 function close() {
 	if (!writing.value) clear()
 }
-watch(search, () => {
+watch([scope, search], () => {
 	page.value = 1
 })
 watch(() => [user.login.token, user.isLogin], clear, { flush: 'sync' })
@@ -577,6 +640,16 @@ function confirmChange() {
 </script>
 
 <style scoped>
+.group-history select {
+	color: inherit;
+	background: var(--color-bg-2);
+	border: 1px solid var(--color-border-1);
+	padding: 6px;
+	border-radius: 6px;
+	font-size: 16px;
+	min-height: 40px;
+	max-width: 100%;
+}
 .profile-label,
 .profile-review li {
 	display: grid;

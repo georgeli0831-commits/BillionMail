@@ -42,7 +42,7 @@ type MailAmandaSelfTestReq struct {
 	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_self_test" method:"post" tags:"邮件营销" summary:"负责人按本次获准的五址自测范围逐封验证"`
 }
 type MailAmandaLimitReq struct {
-	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_limit" method:"post" tags:"邮件营销" summary:"负责人设置 Amanda 每日提交上限"`
+	g.Meta `path:"/okwhip/v1/sourcing/batches/mail_amanda_limit" method:"post" tags:"邮件营销" summary:"负责人设置 Amanda 每日上限、发送间隔或确认解除批量暂停"`
 }
 
 type MailAmandaStatusReq struct {

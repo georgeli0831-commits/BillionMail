@@ -72,6 +72,13 @@ func RunAmandaInbox(ctx context.Context, db gdb.DB) {
 				scan, cancel := context.WithTimeout(ctx, 65*time.Second)
 				err = syncAmandaInbox(scan, db, actor)
 				cancel()
+				// Historical reports run independently of the live inbox cursor.
+				// Never use an archival scan as a trigger for replies.
+				if err == nil {
+					past, stop := context.WithTimeout(ctx, 40*time.Second)
+					_ = liveAmanda().backfillReports(past, db, actor, readAliHistory)
+					stop()
+				}
 				next = max(time.Second, 2*time.Minute-time.Since(started))
 				if err == nil {
 					select {

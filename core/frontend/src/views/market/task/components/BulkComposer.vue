@@ -62,6 +62,7 @@
 									:contacts="activePicker?.contacts"
 									:disabled="groupsDisabled"
 									allow-pick
+									show-delivery
 									@pick="pickGroup"
 									@changed="groupsChanged" />
 							</div>
@@ -273,6 +274,10 @@ const reviewInput = computed(() => {
 	return undefined
 })
 const writer = ref<InstanceType<typeof AmandaCompose>>()
+defineExpose({
+	historyReady: computed(() => !!writer.value?.historyReady),
+	showHistory: () => writer.value?.showHistory(),
+})
 const sheetAddresses = ref('')
 const sheetBusy = ref(false)
 const reviewed = ref<string[]>([])

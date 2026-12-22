@@ -297,6 +297,8 @@ func TestAmandaPostgres(t *testing.T) {
 	if replay, err := s.dispatch(ctx, db, actor, c); len(sent) != 1 || err == nil && replay.Reference != first.r.Reference {
 		t.Fatal("replay produced another delivery")
 	}
+	blocked("interval", actor, confirm(in, p, 1))
+	now = now.Add(time.Minute)
 	second, err := s.dispatch(ctx, db, actor, confirm(in, p, 1))
 	if err != nil || second.State != "accepted" || len(sent) != 2 {
 		t.Fatalf("confirmed second recipient did not get exactly one envelope: %v", err)
@@ -326,6 +328,7 @@ func TestAmandaPostgres(t *testing.T) {
 	}
 	count("okwhip_mail_feedback f JOIN okwhip_outreach_deliveries d USING(reference,mailbox) WHERE f.kind='reply' AND d.email='buyer@east.invalid'", 1)
 
+	now = now.Add(time.Minute)
 	// Another operator's unrelated accepted receipts consume the same mailbox quota.
 	pending := in
 	pending.Recipients = requested[2:4]

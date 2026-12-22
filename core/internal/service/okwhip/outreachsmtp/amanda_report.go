@@ -14,11 +14,26 @@ import (
 
 // Never expose raw diagnostic text, attached messages or returned headers.
 type AmandaDeliveryReport struct {
-	Reference, Recipient, Kind string
+	Reference, Recipient, Kind, Reason string
+	UID                                uint32
 }
 
 func (AmandaDeliveryReport) String() string     { return "outreachsmtp.AmandaDeliveryReport{redacted}" }
 func (r AmandaDeliveryReport) GoString() string { return r.String() }
+
+// ValidClassification allows only the documented diagnostic categories. A
+// provider block or an ambiguous diagnostic must never suppress an address.
+func (r AmandaDeliveryReport) ValidClassification() bool {
+	switch r.Kind {
+	case "hard_bounce":
+		return r.Reason == "" || r.Reason == "invalid_address" || r.Reason == "invalid_domain"
+	case "soft_bounce":
+		return r.Reason == "" || r.Reason == "needs_review"
+	case "policy_rejection":
+		return r.Reason == "" || r.Reason == "ali_frequency" || r.Reason == "ali_spam"
+	}
+	return false
+}
 
 func daemonSender(from string) bool {
 	local, _, _ := strings.Cut(from, "@")

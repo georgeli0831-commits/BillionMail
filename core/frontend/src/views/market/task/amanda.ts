@@ -1,3 +1,5 @@
+import { validDelivery, type Delivery } from './delivery.ts'
+export { bounceLabel } from './delivery.ts'
 import { sameDesign, type MailDesign } from '../../mail-design/design.ts'
 
 // Owner-approved batches never share a queue, transport or receipt with Resend.
@@ -54,13 +56,20 @@ export function validSentTimes(times: number[] | undefined, count: number) {
 	)
 }
 
-export interface AmandaReceipt {
+export interface AmandaReceipt extends Delivery {
+	interval_seconds?: number
+	next_send_at?: number
 	sent_at?: number
 	recipient: string
 	state: keyof typeof dispositions
 	reference: string
 }
 export interface AmandaStatus {
+	interval_seconds?: number
+	next_send_at?: number
+	batch_paused?: boolean
+	pause_reason?: string
+	pause_version?: number
 	sender: string
 	display_name: string
 	reply_to: string
@@ -198,10 +207,26 @@ export function fitsDesignRequest(input: AmandaInput) {
 	return total <= 1024 * 1024 && total - copies <= 384 * 1024
 }
 
+export type PaceChange = { interval_seconds: number } | { resume: true; pause_version: number }
+export function parseInterval(text: string) {
+	const value = Number(text)
+	return /^[1-9]\d{1,2}$/.test(text) && value <= 600 ? value : null
+}
+
+function validPace(row: AmandaReceipt | AmandaStatus) {
+	return (
+		(row.interval_seconds === undefined ||
+			parseInterval(String(row.interval_seconds)) === row.interval_seconds) &&
+		(row.next_send_at === undefined || validSentTimes([row.next_send_at], 1))
+	)
+}
+
 export function matchesReceipt(row: AmandaReceipt, recipient: string) {
 	return (
 		!!row &&
 		row.recipient === recipient &&
+		validPace(row) &&
+		validDelivery(row) &&
 		typeof row.state === 'string' &&
 		Object.hasOwn(dispositions, row.state) &&
 		(row.sent_at === undefined || validSentTimes([row.sent_at], 1)) &&
@@ -225,6 +250,11 @@ export function readStatus(value: AmandaStatus, eligible: string[]) {
 		typeof value.enabled !== 'boolean' ||
 		typeof value.block_reason !== 'string' ||
 		!validLimit(value.daily_limit) ||
+		!validPace(value) ||
+		(value.batch_paused !== undefined && typeof value.batch_paused !== 'boolean') ||
+		(value.pause_reason !== undefined && typeof value.pause_reason !== 'string') ||
+		(value.pause_version !== undefined &&
+			(!Number.isSafeInteger(value.pause_version) || value.pause_version < 0)) ||
 		(value.custom_limit !== undefined && !validLimit(value.custom_limit)) ||
 		(value.can_set_limit !== undefined && typeof value.can_set_limit !== 'boolean') ||
 		(value.directmail_ready !== undefined && typeof value.directmail_ready !== 'boolean') ||
@@ -340,6 +370,7 @@ export function readPreview(
 }
 
 export function hold(status: AmandaStatus, count: number) {
+	if (status.batch_paused) return status.pause_reason || '批量发送已暂停。请检查退信后再解除暂停。'
 	if (status.block_reason) return status.block_reason
 	if (!status.enabled) return '客户外发未开放。可以审核，不会发送。'
 	if (!status.company.trim() || !status.postal_address.trim()) return '运营主体或邮寄地址尚未确认。'

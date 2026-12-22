@@ -257,7 +257,7 @@ test('Amanda supports an exact local count above 50, but other routes retain the
 				'./CompanyHistory.vue': {},
 				'@/store': { useUserStore: () => user },
 				'../send-history': {
-					sentLabel: sendHistory.sentLabel,
+					...sendHistory,
 					async matchHistory(...args) {
 						try {
 							return await sendHistory.matchHistory(...args)

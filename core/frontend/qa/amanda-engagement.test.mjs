@@ -296,3 +296,34 @@ test('drilldown remains local and compares exact campaign and version only', asy
 	assert.equal(page.campaignId.value, '')
 	assert.equal(calls.length, 1)
 })
+
+test('same email can have distinct bounced and replied messages; date, list and reason drilldowns do not turn unknown into delivered', async () => {
+	const recipient = 'shop@example.invalid'
+	const time = Date.parse('2026-12-21T16:00:00Z') / 1000
+	const older = item('before', {recipient, review_id:4, sent_at:time-1, replied:true, replies:2, replied_at:time+5, links})
+	const newer = item('after', {recipient, review_id:5, sent_at:time, bounced_at:time+8, bounce_reason:'ali_frequency'})
+	const invalid = item('invalid', {review_id:5, sent_at:time, bounce_reason:'invalid_domain'})
+	const { page } = await mount(() => ({...report,rows:[newer,invalid,older]}))
+	page.show(true)
+	await vue.nextTick()
+	assert.deepEqual(page.delivery.value,{accepted:3,bounced:2,unknown:1})
+	assert.equal(page.total.value,2)
+	page.pickReason('ali_frequency')
+	assert.equal(page.total.value,1)
+	assert.equal(page.filtered.value[0].reference,'after')
+	assert.equal(data.matches(newer,'silent'),false)
+	assert.equal(data.matches({...newer,links},'priority'),false)
+	assert.equal(data.inSegment(newer,'quiet'),false)
+	page.day.value='2026-12-21'
+	assert.equal(page.total.value,0)
+	page.pickReason('no_bounce')
+	assert.equal(page.filtered.value[0].reference,'before')
+	page.query.value='products'
+	assert.equal(page.filtered.value[0].replies,2)
+	page.resetFilters()
+	page.review.value=5
+	assert.deepEqual(page.delivery.value,{accepted:2,bounced:2,unknown:0})
+	for(const extra of [{bounce_reason:'anything'},{bounce_reason:'__proto__'},{replies:-1},{bounced_at:0.1},{replied_at: -1}]) {
+		assert.throws(()=> data.readEngagement({...report,rows:[{...newer,...extra}]}))
+	}
+})

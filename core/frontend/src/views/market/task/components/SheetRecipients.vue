@@ -184,6 +184,15 @@
 				<strong>发送记录核对</strong>
 				<template v-if="historyState === 'ready'">
 					<span>已发过 {{ sentCount }}</span>
+					<n-button
+						v-for="item in deliveryCounts"
+						:key="item.key"
+						size="small"
+						:disabled="locked"
+						:type="filter === item.key ? 'primary' : 'default'"
+						@click="showOnly(filter === item.key ? 'available' : item.key)">
+						{{ item.label }} {{ item.total }}
+					</n-button>
 					<span>结果待核实 {{ pendingCount }}</span>
 					<span>未查到 {{ unmatched.length }}</span>
 				</template>
@@ -197,7 +206,7 @@
 					>重新核对</n-button
 				>
 				<small
-					>已发过仅作提醒，可再次勾选。时间为邮件服务受理时间（北京时间）。未查到不代表从未联系。</small
+					>已发过仅作提醒。按最近受理记录核对，受理不保证送达。阿里限制不代表邮箱无效，未查到不代表从未联系。时间为北京时间。</small
 				>
 			</div>
 			<div ref="listStart" class="sheet-filters">
@@ -333,7 +342,7 @@
 						<strong
 							v-if="amanda && canSelect(row)"
 							class="row-history"
-							:class="{ prior: matches.has(row.key) }"
+							:class="{ prior: matches.has(row.key), bounced: matches.get(row.key)?.bounce_reason }"
 							>{{ historyLabel(row.key) }}</strong
 						>
 						<span v-if="row.line < 0"
@@ -380,6 +389,9 @@ import type { GroupInfo, GroupProfile } from '@/views/mail-groups/groups'
 import { useUserStore } from '@/store'
 import { requestHealth } from '@/views/overview/mail-health'
 import {
+	deliveryMatches,
+	deliveryFilters,
+	type DeliveryFilter,
 	matchHistory,
 	sentLabel,
 	type HistoryEntry,
@@ -441,7 +453,8 @@ const sheetIndex = ref<number | null>(null)
 const sheet = shallowRef<ParsedSheet>()
 const columns = ref<ColumnChoice>({ header: true, email: null, company: null })
 const search = ref('')
-const filter = ref<RecipientFilter | 'sent' | 'unknown' | 'unmatched'>('available')
+type SheetFilter = RecipientFilter | DeliveryFilter | 'sent' | 'unknown' | 'unmatched'
+const filter = ref<SheetFilter>('available')
 const page = ref(1)
 const selected = shallowRef(new Set<string>())
 const processed = computed(() => processedKeys(props.processed))
@@ -601,6 +614,7 @@ const filters = computed(() => [
 	...(props.amanda && historyState.value === 'ready'
 		? [
 				{ label: '已发过', value: 'sent' },
+				...deliveryCounts.value.map(({ key, label }) => ({ label, value: key })),
 				{ label: '结果待核实', value: 'unknown' },
 				{ label: '未查到发送记录', value: 'unmatched' },
 			]
@@ -619,6 +633,12 @@ const filters = computed(() => [
 const filtered = computed(() => {
 	const kind = filter.value
 	const rows = report.value?.rows ?? []
+	if (isDelivery(kind))
+		return historyState.value === 'ready'
+			? filterRecipients(rows, 'available', search.value, selected.value).filter(row =>
+					deliveryMatches(matches.value.get(row.key), kind)
+				)
+			: []
 	if (kind !== 'sent' && kind !== 'unknown' && kind !== 'unmatched')
 		return filterRecipients(rows, kind, search.value, selected.value)
 	if (historyState.value !== 'ready') return []
@@ -686,6 +706,18 @@ const allValid = computed(() =>
 const bouncedSelection = computed(() =>
 	checkedAddresses.value.filter(address => matches.value.get(address.toLowerCase())?.hard_bounce)
 )
+function isDelivery(value: string): value is DeliveryFilter {
+	return Object.hasOwn(deliveryFilters, value)
+}
+const deliveryCounts = computed(() =>
+	(Object.keys(deliveryFilters) as DeliveryFilter[])
+		.map(key => ({
+			key,
+			label: deliveryFilters[key],
+			total: [...matches.value.values()].filter(entry => deliveryMatches(entry, key)).length,
+		}))
+		.filter(item => item.total || item.key === filter.value)
+)
 const sentCount = computed(
 	() => Array.from(matches.value.values()).filter(r => r.sent_at > 0 && !r.pending).length
 )
@@ -698,7 +730,10 @@ const historyLabel = (key: string) => {
 	if (historyState.value !== 'ready') return '未核实'
 	const row = matches.value.get(key)
 	if (!row) return '未查到发送记录'
-	return (row.hard_bounce ? '曾被永久退信 · ' : '') + sentLabel(row.sent_at, row.pending)
+	return (
+		(row.hard_bounce && !row.bounce_reason ? '曾被永久退信 · ' : '') +
+		sentLabel(row.sent_at, row.pending, row)
+	)
 }
 let checking: AbortController | undefined
 async function checkHistory() {
@@ -723,7 +758,8 @@ async function checkHistory() {
 	} catch {
 		if (checking === task) {
 			historyState.value = 'error'
-			if (['sent', 'unknown', 'unmatched'].includes(filter.value)) filter.value = 'available'
+			if (isDelivery(filter.value) || ['sent', 'unknown', 'unmatched'].includes(filter.value))
+				filter.value = 'available'
 		}
 	} finally {
 		window.clearTimeout(timeout)
@@ -944,7 +980,7 @@ function selectCount() {
 	if (props.amanda && validCount.value && !selected.value.size)
 		update(processedKeys(first.value.slice(0, validCount.value)))
 }
-function showOnly(kind: RecipientFilter) {
+function showOnly(kind: SheetFilter) {
 	if (locked.value) return
 	search.value = ''
 	filter.value = kind
@@ -1024,6 +1060,9 @@ function clearSelection() {
 .row-history {
 	display: block;
 	font-weight: 500;
+}
+.row-history.prior.bounced {
+	color: var(--color-warning-active-1, #995019);
 }
 .row-history.prior {
 	color: #b65c05;

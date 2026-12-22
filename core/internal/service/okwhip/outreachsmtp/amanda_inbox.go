@@ -145,7 +145,7 @@ func parseAmandaHeader(raw []byte) (AmandaInbound, bool) {
 
 // Only approved UIDs may reach BODYSTRUCTURE or body requests. EXPUNGE can
 // move an unrelated message into the same sequence slot between commands.
-func scanAmanda(c *imapclient.Client, uids []imap.UID, lookup AmandaReceiptLookup) (AmandaScan, error) {
+func scanAmanda(c *imapclient.Client, uids []imap.UID, lookup AmandaReceiptLookup, reportsOnly bool) (AmandaScan, error) {
 	var result AmandaScan
 	header := &imap.FetchItemBodySection{Peek: true, Specifier: imap.PartSpecifierHeader, HeaderFields: amandaHeaderFields, Partial: &imap.SectionPartial{Size: maxHeaderBytes}}
 	targets := imap.UIDSetNum(uids...)
@@ -156,10 +156,17 @@ func scanAmanda(c *imapclient.Client, uids []imap.UID, lookup AmandaReceiptLooku
 	result.Scanned = len(headers)
 	approved := make(map[imap.UID]AmandaInbound)
 	reports := make(map[imap.UID]AmandaDeliveryReport)
-	var ids imap.UIDSet
+	var ids, aliIDs imap.UIDSet
 	for uid, raw := range headers {
 		if !targets.Contains(uid) {
 			return result, ErrTransport
+		}
+		if aliNoticeCandidate(raw) {
+			aliIDs.AddNum(uid)
+			continue
+		}
+		if reportsOnly {
+			continue
 		}
 		r, ok := parseAmandaHeader(raw)
 		if !ok {
@@ -188,6 +195,13 @@ func scanAmanda(c *imapclient.Client, uids []imap.UID, lookup AmandaReceiptLooku
 	result.Reports, err = readDeliveryReports(c, reports)
 	if err != nil {
 		return result, err
+	}
+	if len(aliIDs) != 0 {
+		ali, err := readAliReports(c, aliIDs, lookup)
+		if err != nil {
+			return result, err
+		}
+		result.Reports = append(result.Reports, ali...)
 	}
 	if len(approved) == 0 {
 		return result, nil

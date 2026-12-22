@@ -9,7 +9,14 @@
 					@click="router.push('/mail-drafts')"
 					>{{ $t('layout.menu.mailDrafts') }}</n-button
 				>
-				<n-button size="small" :disabled="!canLeave()" @click="router.push('/market/task')"
+				<n-button
+					v-if="mode === 'amanda'"
+					size="small"
+					:disabled="!canLeave() || !amandaComposer?.historyReady"
+					@click="amandaComposer?.showHistory()"
+					>发送记录</n-button
+				>
+				<n-button v-else size="small" :disabled="!canLeave()" @click="router.push('/market/task')"
 					>发送记录</n-button
 				>
 				<n-button
@@ -30,6 +37,7 @@
 			<n-tab-pane name="amanda" tab="Amanda · 批量直发" display-directive="show:lazy">
 				<AmandaEntry v-slot="{ initialStatus }" :can-restore="!initialized">
 					<bulk-composer
+						ref="amandaComposer"
 						amanda
 						:initial-status="initialStatus"
 						:inactive="mode !== 'amanda'"
@@ -244,6 +252,7 @@ const router = useRouter()
 const route = useRoute()
 const globalStore = useGlobalStore()
 const mode = ref(['bulk', 'amanda'].includes(String(route.query.mode)) ? 'amanda' : 'single')
+const amandaComposer = ref<InstanceType<typeof BulkComposer>>()
 const amandaBusy = ref(false)
 function canLeave() {
 	return !(busy.value || bulkBusy.value || amandaBusy.value || testBatchBusy.value || abBusy.value)

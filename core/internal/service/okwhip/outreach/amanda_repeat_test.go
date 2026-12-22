@@ -101,17 +101,26 @@ func TestAmandaRepeatPostgres(t *testing.T) {
 		t.Fatal("invented a prior delivery")
 	}
 	dispatch(first, 0, true)
+	now = now.Add(time.Minute)
 	dispatch(first, 1, true)
 	second := preview()
-	if !slices.Equal(second.LastSentAt, []int64{now.Unix(), now.Unix()}) || len(second.Receipts) != 2 || second.Receipts[0].SentAt != now.Unix() || second.Fingerprint == first.Fingerprint {
+	if !slices.Equal(second.LastSentAt, []int64{now.Unix() - 60, now.Unix()}) || len(second.Receipts) != 2 || second.Receipts[0].SentAt != now.Unix()-60 || second.Fingerprint == first.Fingerprint {
 		t.Fatal("missing reviewed history")
 	}
 	dispatch(first, 0, false)
 	d.Subject += " edited"
 	stale := preview()
 	d.Subject = first.Subject
+	now = now.Add(time.Minute)
 	dispatch(second, 0, true)
+	now = now.Add(time.Minute)
 	dispatch(second, 1, true)
+	// Simulate legacy same-second receipts to retain the proof test, even
+	// though the new dispatcher cannot create such timestamps.
+	for i, r := range sent[2:] {
+		exec("UPDATE okwhip_outreach_deliveries SET sent_at=? WHERE reference=?", second.LastSentAt[i], r.Reference)
+	}
+	now = now.Add(-2 * time.Minute)
 	dispatch(second, 1, false)
 	d.Subject = stale.Subject
 	dispatch(stale, 0, false)
@@ -137,18 +146,19 @@ func TestAmandaRepeatPostgres(t *testing.T) {
 	if _, err := AmandaBatchDraft(ctx, db, actor, AmandaBatchDraftInput{Action: "save", Version: &zero, ReviewIDs: get.ReviewIDs, Draft: &text}); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(time.Minute)
+	now = now.Add(3 * time.Minute)
 	third := preview()
 	dispatch(third, 0, true)
+	now = now.Add(time.Minute)
 	dispatch(third, 1, true)
 	old, err := AmandaBatchDraft(ctx, db, actor, AmandaBatchDraftInput{Action: "get", ReviewIDs: []int64{first.ReviewID}})
-	if err != nil || !slices.Equal(old.LastSentAt, []int64{now.Unix(), now.Unix()}) {
+	if err != nil || !slices.Equal(old.LastSentAt, []int64{now.Unix() - 60, now.Unix()}) {
 		t.Fatal("old list omitted newer deliveries", err)
 	}
 	// An old acceptance cannot mask a different unresolved attempt.
 	exec("INSERT INTO api_mail_logs VALUES (?,1,0)", key)
 	blocked, err := bulkmail.PreviewManual(ctx, db, key)
-	if err != nil || blocked.Rows[0].Reason != "pending_or_unknown_send" || blocked.Rows[0].LastSentAt != now.Unix() || bulkmail.AmandaReviewRecipient(blocked.Rows[0]) {
+	if err != nil || blocked.Rows[0].Reason != "pending_or_unknown_send" || blocked.Rows[0].LastSentAt != now.Unix()-60 || bulkmail.AmandaReviewRecipient(blocked.Rows[0]) {
 		t.Fatal("new unresolved attempt masked", err)
 	}
 	if _, err = s.preview(ctx, db, actor, d); err == nil {
@@ -200,6 +210,7 @@ func TestAmandaRepeatSchedulePostgres(t *testing.T) {
 	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
 	var sent []outreachsmtp.Message
 	s := amandaService{now: func() time.Time { return now }, send: func(_ context.Context, m outreachsmtp.Message) error { sent = append(sent, m); return nil }}
+	s.wait = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
 	// A finished managed campaign is historical. A queued recipient without
 	// a matching confirmed delivery must stay blocked.
 	exec("INSERT INTO okwhip_bulk_campaigns VALUES(101,20,7,1,'test','test',1,'{}')")
@@ -237,7 +248,7 @@ func TestAmandaRepeatSchedulePostgres(t *testing.T) {
 	s.runScheduled(ctx, db, actor)
 	first := now.Unix()
 	d.SendAt = now.Add(5 * time.Minute).Unix()
-	schedule([]int64{first, first})
+	schedule([]int64{first - 60, first})
 	now = now.Add(5 * time.Minute)
 	s.runScheduled(ctx, db, actor)
 	s.runScheduled(ctx, db, actor)
@@ -247,7 +258,7 @@ func TestAmandaRepeatSchedulePostgres(t *testing.T) {
 	count("okwhip_amanda_schedules WHERE state='completed' AND accepted=2", 2)
 	// A later submission in another channel was not shown at confirmation.
 	d.SendAt = now.Add(5 * time.Minute).Unix()
-	schedule([]int64{now.Unix(), now.Unix()})
+	schedule([]int64{now.Unix() - 60, now.Unix()})
 	exec("INSERT INTO api_mail_logs VALUES ('chef@west.invalid',2,?)", now.Unix())
 	now = now.Add(5 * time.Minute)
 	s.runScheduled(ctx, db, actor)

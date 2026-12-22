@@ -68,10 +68,13 @@ type AmandaConfirm struct {
 }
 
 type AmandaReceipt struct {
-	SentAt    int64  `json:"sent_at,omitempty"`
-	Recipient string `json:"recipient"`
-	Reference string `json:"reference"`
-	State     string `json:"state"`
+	DeliverySignals
+	IntervalSeconds int    `json:"interval_seconds,omitempty"`
+	NextSendAt      int64  `json:"next_send_at,omitempty"`
+	SentAt          int64  `json:"sent_at,omitempty"`
+	Recipient       string `json:"recipient"`
+	Reference       string `json:"reference"`
+	State           string `json:"state"`
 }
 
 func (r AmandaReceipt) accepted() bool {
@@ -79,6 +82,11 @@ func (r AmandaReceipt) accepted() bool {
 }
 
 type AmandaStatus struct {
+	IntervalSeconds   int             `json:"interval_seconds"`
+	NextSendAt        int64           `json:"next_send_at"`
+	BatchPaused       bool            `json:"batch_paused"`
+	PauseReason       string          `json:"pause_reason"`
+	PauseVersion      int64           `json:"pause_version"`
 	DirectMailReady   bool            `json:"directmail_ready,omitempty"`
 	DirectMailFrom    string          `json:"directmail_from,omitempty"`
 	TrackingAvailable bool            `json:"tracking_available"`
@@ -119,6 +127,7 @@ type AmandaPreview struct {
 }
 
 type amandaService struct {
+	wait        func(context.Context, time.Duration) error
 	direct      func(context.Context, outreachsmtp.Message) error
 	directReady func() bool
 	now         func() time.Time
@@ -149,6 +158,7 @@ func (s amandaService) status(ctx context.Context, db gdb.DB, actor int64, in Am
 	var out AmandaStatus
 	err := s.transaction(ctx, db, actor, in, func(_ context.Context, _ gdb.TX, a amandaSnapshot) error {
 		out = a.status
+		out.applyBatchPause()
 		return nil
 	})
 	return out, safe(err)
@@ -261,6 +271,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 	p := AmandaPreview{Tracking: in.Tracking, SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
 	in.campaignPreview(&p, grants)
+	p.applyBatchPause()
 	if in.Tracking {
 		slots := amandaTrackingSlots(in.Design)
 		p.TrackedSlots = &slots
@@ -271,6 +282,11 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		p.BlockReason = "今日额度不足，请减少勾选数量。"
 	}
 	fields := []any{a.actor, in, expiry, p.Sender, p.DisplayName, p.ReplyTo, p.Company, p.PostalAddress, p.Footer, p.Enabled, p.DailyLimit, a.limitVersion, a.box.credential, a.box.limits, grants}
+	// Invalidate all pre-pause approvals, including those held by other
+	// browser tabs or already-claimed schedules. Never replay after release.
+	if a.resumedThrough > 0 {
+		fields = append(fields, "batch-resume", a.resumedThrough)
+	}
 	if in.Channel == directMail {
 		fields = append(fields, p.DirectMailFrom, p.DirectMailReady)
 	}
@@ -322,6 +338,8 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 	index := *c.Index
 	var msg outreachsmtp.Message
 	var r Receipt
+	var interval int
+	var next int64
 	err := s.transaction(ctx, db, actor, c.lookup(), func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		// The first submission needs a fresh preview. Later positions also
 		// require a contiguous accepted prefix bound to that exact preview.
@@ -349,7 +367,7 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		if c.expired(a.now) {
 			return errCampaignWindow
 		}
-		if !a.status.Enabled {
+		if !a.status.Enabled || a.status.BatchPaused {
 			return ErrPaused
 		}
 		accepted := make(map[string]string)
@@ -371,6 +389,12 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		}
 		if !p.Enabled || !hmac.Equal([]byte(p.Fingerprint), []byte(c.Fingerprint)) {
 			return ErrPreview
+		}
+		// Read the last finished attempt while holding both the policy and
+		// pacing locks. No reservation, token, or SMTP call on an early request.
+		interval, next = a.status.IntervalSeconds, a.status.NextSendAt
+		if next > a.now.Unix() {
+			return errBatchInterval
 		}
 		r = Receipt{Reference: amandaReference(p.Fingerprint, index), Mailbox: p.Sender, Name: a.box.name, Company: p.Company, PostalAddress: p.PostalAddress}
 		sourceID := a.sources[emails[index]]
@@ -418,6 +442,9 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		}
 		return recordOutbound(ctx, tx, actor, r.Reference, msg, now.Unix())
 	})
+	if errors.Is(err, errBatchInterval) {
+		return AmandaReceipt{NextSendAt: next, IntervalSeconds: interval}, err
+	}
 	if err != nil {
 		return empty, safe(err)
 	}
@@ -435,7 +462,8 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		return s.send(ctx, m)
 	}
 	done, _ := (service{send: send, now: s.now}).deliver(ctx, db, actor, r, msg)
-	return AmandaReceipt{Recipient: msg.To, Reference: done.Reference, State: done.State}, nil
+	return AmandaReceipt{Recipient: msg.To, Reference: done.Reference, State: done.State,
+		IntervalSeconds: interval, NextSendAt: ceilSecond(s.now()) + int64(interval)}, nil
 }
 
 func (s amandaService) transaction(ctx context.Context, db gdb.DB, actor int64, lookup AmandaLookup, fn func(context.Context, gdb.TX, amandaSnapshot) error) error {

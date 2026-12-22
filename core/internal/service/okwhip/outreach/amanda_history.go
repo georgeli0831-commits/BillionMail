@@ -51,6 +51,8 @@ func (a amandaSnapshot) loadConversations(ctx context.Context, tx gdb.TX, out *A
 		case "feedback":
 			where += ` AND EXISTS(SELECT 1 FROM okwhip_mail_feedback fdb JOIN okwhip_outreach_deliveries src ON src.reference=fdb.reference
  WHERE src.actor=t.actor AND src.mailbox=root.mailbox AND src.email=root.email AND fdb.line='outreach'
+ AND (fdb.kind IN ('complaint','unsubscribe') OR EXISTS(SELECT 1 FROM okwhip_amanda_messages sent
+ WHERE sent.actor=t.actor AND sent.thread_ref=t.thread_ref AND sent.direction='out' AND sent.delivery_ref=src.reference))
  AND fdb.kind IN ('hard_bounce','soft_bounce','policy_rejection','complaint','unsubscribe'))`
 		case "waiting":
 			where += " AND newest_in IS NULL"
@@ -76,11 +78,11 @@ func (a amandaSnapshot) loadConversations(ctx context.Context, tx gdb.TX, out *A
  LEFT JOIN okwhip_amanda_followups f ON f.actor=t.actor AND f.thread_ref=t.thread_ref WHERE `+where+`),
  recent AS (SELECT *,row_number() OVER(ORDER BY `+order+`) AS ordinal FROM matching ORDER BY `+order+` LIMIT 100 OFFSET ?),
  checked AS (SELECT r.*,root.mailbox,root.email,coalesce(root.evidence->>'delivery_address',root.email) AS recipient,
- feedback.kind,feedback.stamp feedback_at,`+syncPending+` sync_pending,CASE WHEN r.newest_in IS NULL THEN `+eligibleRoot+` ELSE false END AS eligible,
+ feedback.kind IS NOT NULL AS any_feedback,thread_result.kind,thread_result.stamp feedback_at,thread_result.reason,`+syncPending+` sync_pending,CASE WHEN r.newest_in IS NULL THEN `+eligibleRoot+` ELSE false END AS eligible,
  CASE WHEN r.newest_in IS NULL THEN `+companyReplied+` ELSE false END AS paused
  FROM recent r JOIN okwhip_outreach_deliveries root ON root.reference=r.thread_ref AND root.actor=r.actor
- LEFT JOIN links org ON org.email=root.email `+lastFeedback+`)
- SELECT m.*,r.unread,r.recipient,r.company_name,r.total,r.newest_in,r.eligible,r.paused,r.sync_pending,r.kind,r.feedback_at,
+ LEFT JOIN links org ON org.email=root.email `+lastFeedback+threadFeedback+`)
+ SELECT m.*,r.unread,r.recipient,r.company_name,r.total,r.newest_in,r.eligible,r.paused,r.sync_pending,r.any_feedback,r.kind,r.feedback_at,r.reason,
  r.due,r.plan_content,r.plan_status,r.plan_version
  FROM checked r
  JOIN LATERAL (SELECT x.*,d.state,count(*) over() available FROM okwhip_amanda_messages x
@@ -98,7 +100,7 @@ func (a amandaSnapshot) loadConversations(ctx context.Context, tx gdb.TX, out *A
 		if t == nil || t.ID != key {
 			out.Total = r["total"].Int()
 			out.Threads = append(out.Threads, AmandaThread{ID: key, Recipient: r["recipient"].String(), Company: r["company_name"].String(), BlockReason: a.status.BlockReason, Unread: r["unread"].Int(),
-				HasMore: r["available"].Int() > 50, Feedback: r["kind"].String(), FeedbackAt: r["feedback_at"].Int64()})
+				HasMore: r["available"].Int() > 50, Feedback: r["kind"].String(), BounceReason: r["reason"].String(), FeedbackAt: r["feedback_at"].Int64()})
 			t = &out.Threads[len(out.Threads)-1]
 			if before == 0 {
 				if err = a.applyPlan(ctx, tx, t, r); err != nil {
@@ -156,7 +158,7 @@ func (a amandaSnapshot) applyPlan(ctx context.Context, tx gdb.TX, t *AmandaThrea
 		pause = "正在核对收件进度和退订记录，请在同步完成后刷新。"
 	case r["paused"].Bool():
 		pause = "同一客户或同公司已有新回复，请先处理来信。"
-	case t.Feedback != "":
+	case t.Feedback != "" || r["any_feedback"].Bool():
 		pause = "已有退信或拒收反馈，请先核实。"
 	case !r["eligible"].Bool():
 		pause = "仅限已审核、已受理且尚未补件的原信。"

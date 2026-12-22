@@ -1,13 +1,14 @@
 <template>
-	<n-button type="primary" secondary :disabled="disabled" @click="show">谁打开 / 谁点击</n-button>
+	<n-button type="primary" secondary :disabled="disabled" @click="show()">谁打开 / 谁点击</n-button>
+	<n-button :disabled="disabled" @click="show(true)">退信明细</n-button>
 	<n-modal
 		v-model:show="open"
 		preset="card"
-		title="谁打开 / 谁点击"
+		title="发送记录 · 退信与互动"
 		:style="{ width: 'min(900px, calc(100vw - 16px))' }">
 		<section class="engagement" aria-label="Amanda 邮件互动">
 			<div class="line">
-				<span>按邮箱去重，时间为北京时间</span>
+				<span>按邮件核对退信，互动人数按邮箱去重。时间为北京时间。</span>
 				<n-button :loading="busy" @click="load">刷新记录</n-button>
 			</div>
 			<p v-if="error" role="alert">暂时查不到互动记录，请刷新重试。</p>
@@ -86,13 +87,34 @@
 						<n-input
 							v-model:value="query"
 							clearable
-							placeholder="搜邮箱、公司、标题或链接名"
+							placeholder="搜邮箱、公司、标题或链接"
 							:input-props="{ 'aria-label': '搜索互动记录' }" />
 						<select v-model="review" aria-label="按发送名单筛选">
 							<option :value="0">全部名单</option>
 							<option v-for="id in reviews" :key="id" :value="id">名单 #{{ id }}</option>
 						</select>
+						<select v-model="day" aria-label="按受理日期筛选">
+							<option value="">全部日期</option>
+							<option v-for="value in days" :key="value" :value="value">{{ value }}</option>
+						</select>
 					</div>
+					<section v-if="view === 'messages'" class="delivery" aria-label="投递情况">
+						<p>
+							已受理 {{ delivery.accepted }} 封，其中退信 {{ delivery.bounced }} 封，未见退信
+							{{ delivery.unknown }} 封。
+						</p>
+						<p class="muted">受理或未见退信都不能确认送达。阿里限制、策略拒收不代表邮箱无效。</p>
+						<div class="reasons" role="group" aria-label="按退信原因筛选">
+							<button
+								v-for="item in reasons"
+								:key="item.key"
+								type="button"
+								:aria-pressed="bounce === item.key"
+								@click="pickReason(item.key)">
+								{{ item.label }} {{ item.count }} 封
+							</button>
+						</div>
+					</section>
 					<div v-if="view === 'messages'" class="filters" role="group" aria-label="按互动情况筛选">
 						<button
 							v-for="item in summary"
@@ -116,7 +138,7 @@
 						</button>
 					</div>
 					<p v-if="view === 'groups'" class="muted">
-						按所选范围内每个邮箱最近一封邮件分组，条件可重叠。打开仅代表图片加载，重点跟进只看点击或回复。勾选后点「客户分组」保存名单，不会发信。
+						按所选范围内每个邮箱最近一封邮件分组，退信请在逐封记录中查看，条件可重叠。打开仅代表图片加载，重点跟进只看点击或回复。勾选后点「客户分组」保存名单，不会发信。
 					</p>
 					<p v-else-if="filter === 'priority'" class="muted">
 						只看有点击或回复的邮件，已排除停止跟进的客户。
@@ -126,11 +148,18 @@
 					</p>
 					<div class="line">
 						<strong v-if="view === 'messages'" role="status"
-							>{{ filters[filter] }} · {{ total }} 人 · {{ filtered.length }} 封</strong
+							>{{ bounce ? reasonName + ' · ' : '' }}{{ filters[filter] }} · {{ total }} 人 ·
+							{{ filtered.length }} 封</strong
 						>
 						<strong v-else role="status">{{ segments[segment] }} · {{ filtered.length }} 人</strong>
 						<n-button
-							v-if="review || query || versionScope || (view === 'messages' && filter !== 'all')"
+							v-if="
+								review ||
+								day ||
+								query ||
+								versionScope ||
+								(view === 'messages' && (filter !== 'all' || bounce))
+							"
 							text
 							type="primary"
 							@click="resetFilters"
@@ -162,16 +191,25 @@
 						</div>
 						<p dir="auto">{{ row.subject || '未记录标题' }}</p>
 						<div class="muted">
-							发送于 {{ date(row.sent_at)
+							受理于 {{ date(row.sent_at)
 							}}<span v-if="row.review_id"> · 名单 #{{ row.review_id }}</span>
 							<span v-if="row.channel">
 								· {{ row.channel === 'directmail' ? 'DirectMail' : 'Amanda' }}</span
 							>
 							<span v-if="row.variant"> · {{ row.variant }} 版</span>
 						</div>
+						<div v-if="row.bounce_reason" class="bounced">
+							<strong>已退信 · {{ bounceLabel(row) }}</strong>
+							<span v-if="row.bounced_at"> · 登记于 {{ date(row.bounced_at) }}</span>
+						</div>
+						<div v-else class="muted">未见退信</div>
 						<div class="signals">
 							<span v-if="row.suppressed">停止跟进</span>
-							<strong v-if="row.replied">已回复</strong>
+							<strong v-if="row.replied"
+								>{{ row.replies ? '已回复 ' + row.replies + ' 封' : '已回复'
+								}}<span v-if="row.replied_at"> · 最近 {{ date(row.replied_at) }}</span></strong
+							>
+							<span v-else>暂无回复</span>
 							<template v-if="row.tracked">
 								<span v-if="row.opens"
 									>打开信号 {{ row.opens }} 次<span v-if="row.last_open">
@@ -213,6 +251,9 @@ import { requestHealth } from '@/views/overview/mail-health'
 import GroupManager from '@/views/mail-groups/GroupManager.vue'
 import { beijing } from '../amanda-schedule'
 import {
+	bounceLabels,
+	bounceLabel,
+	deliverySummary,
 	campaignReports,
 	clicks,
 	filters,
@@ -273,12 +314,52 @@ const scoped = computed(() => {
 const reviews = computed(() =>
 	[...new Set(scoped.value.map(row => row.review_id).filter(Boolean))].sort((a, b) => b - a)
 )
-const searched = computed(() => searchRows(scoped.value, query.value, review.value))
+const day = ref('')
+const dateKey = (unix: number) => new Date((unix + 8 * 3600) * 1000).toISOString().slice(0, 10)
+const days = computed(() =>
+	[...new Set(scoped.value.map(row => dateKey(row.sent_at)))].sort().reverse()
+)
+const dated = computed(() =>
+	day.value ? scoped.value.filter(row => dateKey(row.sent_at) === day.value) : scoped.value
+)
+const addressed = computed(() => searchRows(dated.value, query.value, review.value))
+const delivery = computed(() => deliverySummary(addressed.value))
+type Reason = keyof typeof bounceLabels | '' | 'all_bounced' | 'no_bounce'
+const bounce = ref<Reason>('')
+const reasons = computed(() => {
+	const { accepted, bounced, unknown } = delivery.value
+	const reasonCounts = (Object.keys(bounceLabels) as (keyof typeof bounceLabels)[])
+		.map(key => ({
+			key,
+			label: bounceLabels[key],
+			count: addressed.value.filter(row => row.bounce_reason === key).length,
+		}))
+		.filter(item => item.count || bounce.value === item.key)
+	return [
+		{ key: '' as const, label: '全部', count: accepted },
+		{ key: 'all_bounced' as const, label: '已退信', count: bounced },
+		{ key: 'no_bounce' as const, label: '未见退信', count: unknown },
+		...reasonCounts,
+	]
+})
+const reasonName = computed(() => reasons.value.find(item => item.key === bounce.value)?.label)
+function pickReason(key: Reason) {
+	bounce.value = key
+	filter.value = 'all'
+}
+const searched = computed(() =>
+	addressed.value.filter(row => {
+		if (!bounce.value) return true
+		if (bounce.value === 'all_bounced') return !!row.bounce_reason
+		if (bounce.value === 'no_bounce') return !row.bounce_reason
+		return row.bounce_reason === bounce.value
+	})
+)
 const summary = computed(() => people(searched.value))
 const customers = computed(() => {
 	const rows = review.value
-		? scoped.value.filter(row => row.review_id === review.value)
-		: scoped.value
+		? dated.value.filter(row => row.review_id === review.value)
+		: dated.value
 	return searchRows(latestCustomers(rows), query.value, 0)
 })
 const segmentCounts = computed(() =>
@@ -321,6 +402,8 @@ watch(
 )
 
 function resetFilters() {
+	bounce.value = ''
+	day.value = ''
 	query.value = ''
 	review.value = 0
 	filter.value = 'all'
@@ -328,8 +411,9 @@ function resetFilters() {
 	limit.value = pageSize
 }
 let task: AbortController | undefined
-function show() {
+function show(onlyBounces = false) {
 	if (open.value || props.disabled || !user.isLogin || !user.login.token) return
+	bounce.value = onlyBounces ? 'all_bounced' : ''
 	open.value = true
 	void load()
 }
@@ -346,6 +430,7 @@ async function load() {
 		report.value = readEngagement(result)
 		if (!campaign.value) campaignId.value = campaigns.value[0]?.id ?? ''
 		if (!reviews.value.includes(review.value)) review.value = 0
+		if (!days.value.includes(day.value)) day.value = ''
 	} catch {
 		if (task === controller) {
 			error.value = true
@@ -380,6 +465,7 @@ watch(
 )
 watch(() => [user.login.token, user.isLogin], clear, { flush: 'sync' })
 onBeforeUnmount(clear)
+defineExpose({ show })
 </script>
 
 <style scoped>
@@ -406,9 +492,31 @@ onBeforeUnmount(clear)
 	margin: 12px 0;
 }
 .tools {
-	grid-template-columns: minmax(0, 1fr) 140px;
+	grid-template-columns: minmax(0, 1fr) 125px 142px;
+}
+.delivery {
+	border-block: 1px solid var(--color-border-1);
+	padding-block: 8px 12px;
+}
+.reasons {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.bounced {
+	color: var(--color-warning-active-1, #995019);
+	margin-top: 5px;
+}
+.reasons button {
+	min-height: 40px;
+}
+.reasons button[aria-pressed='true'] {
+	color: white;
+	background: #136243;
+	border-color: #136243;
 }
 select,
+.reasons button,
 .switcher button,
 .filters button {
 	min-width: 0;
