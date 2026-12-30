@@ -54,6 +54,7 @@ const failureLabels = {
 	ali_frequency: '阿里限制发信频率，请先核对发送间隔',
 	ali_spam: '阿里反垃圾系统拦截，请先核对邮件内容和发信方式',
 	invalid_address: '收件地址无效，已跳过',
+	recipient_rejected: '收件地址被拒收',
 	rejected: '邮件服务器拒收，请核对发信记录',
 	unknown: '发送结果不明，请先核对回执，勿重复发送',
 	configuration: '发件配置或内容检查未通过，请先核对',
@@ -81,6 +82,7 @@ export interface AmandaReceipt extends Delivery {
 export interface AmandaStatus {
 	interval_seconds?: number
 	next_send_at?: number
+	bounce_24h?: number
 	batch_paused?: boolean
 	pause_reason?: string
 	pause_version?: number
@@ -275,6 +277,34 @@ export function skipInvalid(row: AmandaReceipt) {
 		row.state === 'rejected' &&
 		row.failure_reason === 'invalid_address' &&
 		(!row.bounce_reason || row.bounce_reason === 'invalid_address')
+	)
+}
+
+// Only an accepted submission can have a non-blocking delivery notice.
+// Policy refusals and unclassified submission failures still stop the loop.
+export function ordinaryBounce(row: AmandaReceipt) {
+	return (
+		!row.channel &&
+		row.state === 'accepted' &&
+		(row.bounce_reason === 'invalid_address' ||
+			row.bounce_reason === 'invalid_domain' ||
+			row.bounce_reason === 'needs_review' ||
+			row.bounce_reason === 'hard_bounce' ||
+			row.bounce_reason === 'soft_bounce')
+	)
+}
+
+// A bare rejected state, a provider hold or a conflicting signal is not
+// evidence of a definitive, recipient-specific refusal.
+export function ordinaryRejection(row: AmandaReceipt) {
+	return (
+		!row.channel &&
+		row.state === 'rejected' &&
+		row.failure_reason === 'recipient_rejected' &&
+		!row.sent_at &&
+		!row.replied_at &&
+		!row.bounced_at &&
+		!row.bounce_reason
 	)
 }
 

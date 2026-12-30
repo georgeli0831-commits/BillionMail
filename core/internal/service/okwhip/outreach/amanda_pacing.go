@@ -25,27 +25,20 @@ func ceilSecond(t time.Time) int64 {
 	return t.Unix() + 1
 }
 
-// Evaluate from durable delivery/feedback records under the same policy and
-// pacing locks as reservations. A known Ali provider block stops the batch
-// immediately. Other failures require three different envelopes within 24h.
-// The window runs over the actual events, not "now": time or process restart
-// cannot clear a triggered pause. Never treat a provider block as a bad address.
-const amandaPauseQuery = `WITH failures AS (
- SELECT f.reference,MAX(f.id) AS latest,MIN(f.stamp) AS first_stamp,
-  BOOL_OR(f.kind='policy_rejection' AND f.reason='ali_frequency') AS frequency,
-  BOOL_OR(f.kind='policy_rejection' AND f.reason='ali_spam') AS spam
+// Count ordinary bounces once per envelope, independent of acknowledgements.
+// Only an unacknowledged provider block can pause pacing. Its version must
+// not change when another recipient bounces or the 24-hour count expires.
+const amandaPauseQuery = `SELECT
+ MAX(f.id) FILTER (WHERE f.kind='policy_rejection') AS version,
+ BOOL_OR(f.reason='ali_frequency') AS frequency,
+ BOOL_OR(f.reason='ali_spam') AS spam,
+ COUNT(DISTINCT f.reference) FILTER (WHERE f.kind IN ('hard_bounce','soft_bounce')) AS bounced
  FROM okwhip_mail_feedback f JOIN okwhip_outreach_deliveries d
  ON d.reference=f.reference AND d.mailbox=f.mailbox
- WHERE f.line='outreach' AND f.mailbox=? AND f.id>?
- AND f.kind IN ('hard_bounce','soft_bounce','policy_rejection')
- AND d.evidence->>'amanda_review_id' IS NOT NULL AND d.state IN ('accepted','rejected')
- GROUP BY f.reference
-), sampled AS (
- SELECT *,COUNT(*) OVER(ORDER BY first_stamp RANGE BETWEEN 86400 PRECEDING AND CURRENT ROW) AS failures_in_day
- FROM failures
-)
-SELECT MAX(latest) AS version,BOOL_OR(frequency) AS frequency,
- BOOL_OR(spam) AS spam,MAX(failures_in_day) AS peak FROM sampled`
+ WHERE f.line='outreach' AND f.mailbox=?
+ AND ((f.kind='policy_rejection' AND f.id>? AND f.reason IN ('ali_frequency','ali_spam'))
+   OR (f.kind IN ('hard_bounce','soft_bounce') AND f.stamp>? AND f.stamp<=?))
+ AND d.evidence->>'amanda_review_id' IS NOT NULL AND d.state IN ('accepted','rejected')`
 
 func (a *amandaSnapshot) loadPace(ctx context.Context, tx gdb.TX, last int64) error {
 	st := &a.status
@@ -60,10 +53,12 @@ func (a *amandaSnapshot) loadPace(ctx context.Context, tx gdb.TX, last int64) er
 	if last > 0 && last+int64(st.IntervalSeconds) > a.now.Unix() {
 		st.NextSendAt = last + int64(st.IntervalSeconds)
 	}
-	event, err := tx.Ctx(ctx).GetOne(amandaPauseQuery, st.Sender, a.resumedThrough)
+	event, err := tx.Ctx(ctx).GetOne(amandaPauseQuery, st.Sender, a.resumedThrough,
+		a.now.Add(-24*time.Hour).Unix(), a.now.Unix())
 	if err != nil {
 		return err
 	}
+	st.Bounce24h = event["bounced"].Int()
 	switch {
 	case event["frequency"].Bool() && event["spam"].Bool():
 		st.PauseReason = "阿里邮箱限制了发送频率，并拦截了部分邮件。请先核对退信和发送方式。"
@@ -71,8 +66,6 @@ func (a *amandaSnapshot) loadPace(ctx context.Context, tx gdb.TX, last int64) er
 		st.PauseReason = "阿里邮箱限制了发送频率。请先核对退信和发送间隔。"
 	case event["spam"].Bool():
 		st.PauseReason = "阿里邮箱反垃圾系统拦截了邮件。请先核对内容和发送方式。"
-	case event["peak"].Int() >= 3:
-		st.PauseReason = "24 小时内至少有 3 封邮件退回。请先核对地址和退信原因。"
 	}
 	st.BatchPaused = st.PauseReason != ""
 	if st.BatchPaused {

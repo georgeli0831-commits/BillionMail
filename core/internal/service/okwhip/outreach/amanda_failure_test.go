@@ -36,6 +36,7 @@ func TestAmandaFailurePostgres(t *testing.T) {
 		{outreachsmtp.ErrTransport, "transport", "rejected", "", false},
 		{outreachsmtp.ErrAuth, "auth_failed", "rejected", "auth_failed", false},
 		{outreachsmtp.ErrRejected, "rejected", "rejected", "", false},
+		{outreachsmtp.ErrRecipientRejected, "recipient_rejected", "rejected", "", false},
 		{outreachsmtp.ErrDisabled, "configuration", "rejected", "", false},
 		{outreachsmtp.ErrUnknown, "unknown", "unknown", "", false},
 		{outreachsmtp.ErrHardBounce, "invalid_address", "rejected", "hard_bounce", false},

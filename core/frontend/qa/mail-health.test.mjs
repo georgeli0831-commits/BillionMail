@@ -353,6 +353,29 @@ test('resume requires an explicit confirmation for the displayed hold; events se
 	assert.equal(page.dialog.value, null)
 })
 
+test('a bounce warning cannot open resume or hide an independent hold', async () => {
+	const warning = '硬退信率超过 2%，请核对收件地址。'
+	const mailbox = { ...row, line: 'outreach', mailbox: 'amanda@okwhiptrade.com', paused: '' }
+	const actions = []
+	const page = await mount(async action => {
+		actions.push(action)
+		return { ...status, rows: [{ ...mailbox, bounce_warning: warning }] }
+	})
+	await page.refresh()
+	const current = page.status.value.rows[0]
+	assert.equal(current.bounce_warning, warning)
+	page.openResume(current)
+	assert.equal(page.dialog.value, null)
+	await page.resume()
+	assert.deepEqual(actions, ['status'])
+	for (const bounce_warning of [warning, undefined, { broken: true }]) {
+		const auth = { ...mailbox, paused: 'SMTP 认证失败', bounce_warning }
+		const [checked] = health.readHealth({ ...status, rows: [auth] }).rows
+		assert.equal(checked.bounce_warning, typeof bounce_warning === 'string' ? warning : undefined)
+		assert.equal(page.authHold(checked), true)
+	}
+})
+
 test('only complete pause versions can be acknowledged, without rounding either ID', async () => {
 	let version
 	const calls = []

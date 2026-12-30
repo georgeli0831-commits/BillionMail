@@ -41,7 +41,7 @@
 						<th>7 日退信率</th>
 						<th>7 日退订率</th>
 						<th>7 日回复</th>
-						<th>暂停原因</th>
+						<th>暂停原因与提醒</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -58,7 +58,7 @@
 						<td data-label="7 日退信率">{{ percent(row.bounce_7d, row.sent_7d) }}</td>
 						<td data-label="7 日退订率">{{ percent(row.unsubscribe_7d, row.sent_7d) }}</td>
 						<td data-label="7 日回复">{{ row.replies_7d }}</td>
-						<td data-label="暂停原因">
+						<td data-label="暂停原因与提醒">
 							<div v-if="row.paused" class="actions" role="alert">
 								<span class="stopped">{{ row.paused }}</span>
 								<span v-if="!authHold(row) && !row.pause_version" class="hint">
@@ -72,7 +72,11 @@
 									>{{ authHold(row) ? '更新凭据' : '恢复' }}</n-button
 								>
 							</div>
-							<span v-else class="hint">无</span>
+							<span v-else-if="!row.bounce_warning" class="hint">无</span>
+							<p v-if="row.bounce_warning" class="bounce-notice" role="status">
+								<strong>退信率仅作提醒。</strong>
+								{{ row.bounce_warning }}
+							</p>
 						</td>
 					</tr>
 				</tbody>
@@ -772,6 +776,10 @@ p {
 }
 .warning {
 	color: v-bind('theme.warningColor');
+}
+.bounce-notice {
+	padding-inline-start: 8px;
+	border-inline-start: 3px solid v-bind('theme.warningColor');
 }
 .recent {
 	margin-bottom: 16px;

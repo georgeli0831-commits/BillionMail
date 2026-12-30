@@ -131,6 +131,7 @@ async function mount({
 			'../amanda-schedule': scheduling,
 			'./AmandaSchedules.vue': {},
 			'./AmandaPace.vue': {},
+			'./AmandaBounceNotice.vue': {},
 			'./AmandaEngagement.vue': {},
 			'./AmandaExperiment.vue': {},
 			'../batch-draft': batchDraft,
@@ -1779,6 +1780,148 @@ test('manual loop waits after each acceptance, rechecks a new pause before marki
 	}
 })
 
+test('ordinary bounce notices refresh during a reviewed batch without consuming extra requests or bypassing provider holds', async () => {
+	for (const reason of ['invalid_address', 'invalid_domain', 'needs_review', 'hard_bounce', 'soft_bounce']) {
+		assert.equal(helpers.ordinaryBounce({ ...receipt(recipients[0]), bounce_reason: reason }), true)
+	}
+	for (const reason of ['ali_frequency', 'ali_spam', 'policy_rejection', 'unknown']) {
+		assert.equal(helpers.ordinaryBounce({ ...receipt(recipients[0]), bounce_reason: reason }), false)
+	}
+	let time = Date.now()
+	const stamps = []
+	const counts = []
+	const status = { ...pacing, interval_seconds: 180, daily_limit: 100, bounce_24h: 1 }
+	const { page, calls, dispatches } = await mount({
+		status,
+		preview: input => prepare(input, { ...status, bounce_24h: 2 }),
+		clock: { now: () => time },
+		timer(callback, delay) {
+			if (!stamps.length || delay > 500) return setTimeout(callback, delay)
+			time += delay
+			queueMicrotask(callback)
+		},
+		dispatch(input) {
+			stamps.push(time)
+			counts.push(page.status.value.bounce_24h)
+			status.bounce_24h = 3
+			return {
+				...receipt(input.recipients[input.index], 'accepted', input.index + 1),
+				interval_seconds: 180,
+				next_send_at: Math.ceil(time / 1000) + 180,
+				bounce_reason: input.index === 0 ? 'hard_bounce' : 'ali_spam',
+			}
+		},
+	})
+	assert.equal(page.reason.value, '')
+	await page.send()
+	assert.equal(dispatches().length, 0)
+	await review(page)
+	await page.send()
+	assert.deepEqual(counts, [2, 3])
+	assert.ok(stamps[1] - stamps[0] >= 180_000)
+	assert.equal(calls.filter(c => c.action === 'amanda_status').length, 2)
+	assert.match(page.message.value, /反垃圾拦截.*未提交 1 封/)
+})
+
+test('only an unambiguous Amanda rejection may continue', () => {
+	const rejected = { ...receipt(recipients[0], 'rejected'), failure_reason: 'recipient_rejected' }
+	assert.equal(helpers.matchesReceipt(rejected, recipients[0]), true)
+	assert.match(helpers.receiptLabel(rejected), /收件地址被拒收/)
+	assert.equal(helpers.ordinaryRejection(rejected), true)
+	for (const bad of [
+		{ channel: 'directmail' }, { state: 'unknown' }, { failure_reason: 'transport' },
+		{ failure_reason: 'ali_frequency' }, { failure_reason: 'auth_failed' }, { bounce_reason: 'ali_spam' },
+		{ sent_at: 1 }, { replied_at: 1 }, { bounced_at: 1 },
+		{ bounce_reason: 'invalid_address' }, { failure_reason: undefined }, { failure_reason: 'rejected' },
+	]) assert.equal(helpers.ordinaryRejection({ ...rejected, ...bad }), false)
+})
+
+test('ordinary refusals have no batch cutoff, every submission has a prior mark, and lost results never retry', async () => {
+	const eligible = Array.from({ length: 102 }, (_, i) => 'fixture-' + i + '@example.invalid')
+	for (const lost of [false, true]) {
+		const summary = { review_ids: [8, 9, 10], updated_at: 1733333333 }
+		const draft = { recipients: eligible, subject: 'Request', body: 'Details', individual: false, copies: [] }
+		const record = { ...summary, version: 12, eligible, draft }
+		const server = new Map([['8,9,10', record]])
+		const status = { ...pacing, interval_seconds: 180, daily_limit: 102, remaining: 102, bounce_24h: 115 }
+		let time = Date.now()
+		const stamps = []
+		const premarked = []
+		const { page, dispatches, draftCalls, calls } = await mount({
+			server, status, withoutSelection: true, clock: { now: () => time },
+			timer(callback, delay) {
+				if (delay > 500 || !stamps.length) return setTimeout(callback, delay)
+				time += delay
+				queueMicrotask(callback)
+			},
+			dispatch(input) {
+				const i = input.index
+				premarked.push(record.attempted?.at(-1))
+				stamps.push(time)
+				if (i === 100 && lost) throw new Error('offline')
+				const rejected = i < 101
+				return {
+					...receipt(eligible[i], rejected ? 'rejected' : 'accepted', i + 1),
+					...(rejected ? { failure_reason: 'recipient_rejected' } : {}),
+					interval_seconds: 180, next_send_at: Math.ceil(time / 1000) + 180,
+				}
+			},
+		})
+		await page.openDraft(summary)
+		await review(page)
+		const statusReads = calls.filter(c => c.action === 'amanda_status').length
+		await page.send()
+		const submitted = lost ? 101 : 102
+		const attempted = eligible.slice(0, submitted)
+		assert.deepEqual(premarked, attempted)
+		assert.deepEqual(draftCalls.filter(c => c.action === 'mark').map(c => c.recipient), attempted)
+		assert.deepEqual(dispatches().map(c => c.input.recipients[c.input.index]), attempted)
+		assert.equal(calls.filter(c => c.action === 'amanda_status').length - statusReads, submitted - 1)
+		assert.ok(stamps.slice(1).every((stamp, i) => stamp - stamps[i] >= 180_000))
+		assert.equal(page.skippedCount.value, 0)
+		assert.equal(page.rejectedCount.value, lost ? 100 : 101)
+		if (lost) assert.match(page.message.value, /未能确认最后一封.*未提交 1 封/)
+		else assert.match(page.message.value, /已受理 1 封，已拒收 101 封，未提交 0 封/)
+		await page.refresh()
+		assert.equal(page.checkpoint.value.attempted, submitted)
+		assert.deepEqual([...page.checkpoint.value.remaining], eligible.slice(submitted))
+		await page.send()
+		assert.equal(dispatches().length, submitted)
+	}
+})
+
+test('rejection never skips pacing or overrides a hold, conflicting signals, or DirectMail', async () => {
+	for (const mode of ['no timing', 'policy', 'directmail', 'hold']) {
+		let time = Date.now()
+		const status = { ...pacing, ...directStatus, interval_seconds: 180 }
+		if (mode === 'no timing') delete status.interval_seconds
+		const { page, dispatches, draftCalls } = await mount({
+			status,
+			clock: { now: () => time },
+			timer(callback, delay) {
+				if (delay > 500) return setTimeout(callback, delay)
+				time += delay
+				queueMicrotask(callback)
+			},
+			dispatch(input) {
+				if (mode === 'hold') Object.assign(status, pausing)
+				return {
+					...receipt(input.recipients[input.index], 'rejected'),
+					failure_reason: 'recipient_rejected',
+					...(mode === 'policy' ? { bounce_reason: 'ali_spam' } : {}),
+					...(mode === 'no timing' ? {} : { next_send_at: Math.ceil(time / 1000) + 180 }),
+				}
+			},
+		})
+		page.direct.value = mode === 'directmail'
+		await review(page)
+		await page.send()
+		assert.equal(dispatches().length, 1)
+		assert.equal(draftCalls.filter(c => c.action === 'mark').length, 1)
+		assert.match(page.message.value, mode === 'hold' ? /限制发信频率/ : mode === 'no timing' ? /发送间隔/ : /拒收/)
+	}
+})
+
 test('only a confirmed invalid destination can be skipped, with full cooldown and a fresh guard before marking the next address', async () => {
 	for (const pause of [false, true]) {
 		let time = Date.now()
@@ -1854,6 +1997,8 @@ test('failures stay distinguishable after refresh, unsafe classifications never 
 		{ failure_reason: 'invalid_address', state: 'accepted' },
 		{ failure_reason: 'invalid_address', state: 'unknown' },
 		{ failure_reason: 'invalid_address', state: 'sending' },
+		{ failure_reason: 'recipient_rejected', state: 'accepted' },
+		{ failure_reason: 'recipient_rejected', state: 'unknown' },
 	]) assert.equal(helpers.matchesReceipt({ ...r, ...bad }, r.recipient), false)
 	assert.equal(helpers.skipInvalid({ ...r, failure_reason: 'invalid_address', bounce_reason: 'ali_spam' }), false)
 })

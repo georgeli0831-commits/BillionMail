@@ -90,6 +90,7 @@ type AmandaStatus struct {
 	IntervalSeconds   int             `json:"interval_seconds"`
 	NextSendAt        int64           `json:"next_send_at"`
 	BatchPaused       bool            `json:"batch_paused"`
+	Bounce24h         int             `json:"bounce_24h"`
 	PauseReason       string          `json:"pause_reason"`
 	PauseVersion      int64           `json:"pause_version"`
 	DirectMailReady   bool            `json:"directmail_ready,omitempty"`

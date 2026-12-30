@@ -152,17 +152,23 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 			return
 		}
 		delta := 1
-		if receipt.invalidAddress() {
+		if receipt.skippableFailure() {
 			delta = 0
 			j.skipped++
+			if !receipt.invalidAddress() {
+				j.refused++
+			}
 		} else if receipt.State != "accepted" {
 			stop(receipt.stopReason())
 			return
 		}
 		state := "running"
 		reason := ""
-		if j.skipped > 0 {
-			reason = "已跳过 " + strconv.Itoa(j.skipped) + " 个无效地址。"
+		if j.skipped > j.refused {
+			reason = "已跳过 " + strconv.Itoa(j.skipped-j.refused) + " 个无效地址。"
+		}
+		if j.refused > 0 {
+			reason += "服务器未受理 " + strconv.Itoa(j.refused) + " 封。"
 		}
 		if i+1 == j.Total {
 			state = "completed"

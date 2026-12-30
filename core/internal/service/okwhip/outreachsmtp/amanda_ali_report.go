@@ -20,11 +20,15 @@ const aliNoticeSender = "no-reply@mailsupport.aliyun.com"
 var (
 	aliFrequencyCode = regexp.MustCompile(`(?i)\bESO_FRECTRL\b`)
 	aliSpamCode      = regexp.MustCompile(`(?i)\bESO_LOCAL_SPAM\b`)
+	aliEchoedAddress = regexp.MustCompile(`[^\s<>():;,，；：\[\]]+@[^\s<>():;,，；：\[\]]+`)
 	aliOriginalCode  = regexp.MustCompile(`^[a-fA-F0-9]{32}$`)
 	aliReportFields  = []string{"To", "Received", "X-Aliyun-Bounce", "X-Aliyun-Bounce-Original-Mail", "X-Aliyun-Srvtype", "X-Aliyun-Sitetype", "X-Aliyun-Sitename"}
 )
 
 func aliPolicyCode(diagnostic string) string {
+	// SMTP and delivery notices can echo the recipient. Ignore markers in
+	// the address, while retaining real codes next to it (CODE:<address>).
+	diagnostic = aliEchoedAddress.ReplaceAllString(diagnostic, " ")
 	switch {
 	case aliFrequencyCode.MatchString(diagnostic):
 		return "ali_frequency"

@@ -25,6 +25,12 @@ func TestAmandaPrefixNeverGuesses(t *testing.T) {
 		func(r *AmandaReceipt) { r.State = "sending" },
 		func(r *AmandaReceipt) { r.SentAt = 1 },
 		func(r *AmandaReceipt) { r.FailureReason = ""; r.BounceReason = "invalid_address" },
+		func(r *AmandaReceipt) { r.RepliedAt = 1 },
+		func(r *AmandaReceipt) { r.FailureReason = "auth_failed" },
+		func(r *AmandaReceipt) { r.FailureReason = "rejected" },
+		func(r *AmandaReceipt) { r.FailureReason = "recipient_rejected"; r.Channel = directMail },
+		func(r *AmandaReceipt) { r.FailureReason = "recipient_rejected"; r.BounceReason = "ali_spam" },
+		func(r *AmandaReceipt) { r.FailureReason = "recipient_rejected"; r.BouncedAt = 1 },
 		func(r *AmandaReceipt) { r.FailureReason = "transport" },
 		func(r *AmandaReceipt) { r.FailureReason = "ali_frequency" },
 		func(r *AmandaReceipt) { r.FailureReason = "ali_spam" },
@@ -141,9 +147,7 @@ func TestAmandaResumeSkipPostgres(t *testing.T) {
 			ctx := context.Background()
 			t.Setenv(outreachsmtp.AmandaEnabledEnv, "true")
 			now := time.Date(2030, 1, 7, 10, 0, 0, 0, time.UTC)
-			// One invalid address reaches, but does not exceed, the health limit.
-			exec(`INSERT INTO okwhip_outreach_deliveries(reference,email,company_domain,mailbox,scheduled_at,next_at,state,sent_at,evidence,actor)
-			SELECT 'seed-'||n,'seed'||n||'@fixture.invalid','fixture.invalid',?,?,?,'accepted',?,'{}',7 FROM generate_series(1,50) AS n`, outreachsmtp.AmandaEmail, now.Unix()-86400, now.Unix()-86400, now.Unix()-86400)
+			// A first hard bounce exceeds 2% even with no seeded history.
 			exec("CREATE TABLE account (account_id bigint,status int)")
 			exec("CREATE TABLE role (role_id bigint,status int,role_name text)")
 			exec("CREATE TABLE account_role(account_id bigint,role_id bigint)")
@@ -151,6 +155,8 @@ func TestAmandaResumeSkipPostgres(t *testing.T) {
 			exec("INSERT INTO role VALUES(1,1,'admin')")
 			exec("INSERT INTO account_role VALUES(7,1)")
 			d := personalizedDraft()
+			d.Recipients = append(d.Recipients, "third@fixture.invalid")
+			d.Personalized = append(d.Personalized, AmandaPersonalized{Recipient: d.Recipients[2], Subject: "Follow-up", Body: "Requested product details."})
 			list, err := bulkmail.SubmitManualReview(ctx, db, 7, bulkmail.ManualReviewInput{Addresses: strings.Join(d.Recipients, "\n"), IdempotencyKey: uuid.NewString()})
 			if err != nil {
 				t.Fatal(err)
@@ -168,8 +174,11 @@ func TestAmandaResumeSkipPostgres(t *testing.T) {
 					}
 					calls++
 					last = now
-					if calls == 1 {
+					switch calls {
+					case 1:
 						return outreachsmtp.ErrHardBounce
+					case 2:
+						return outreachsmtp.ErrRecipientRejected
 					}
 					return nil
 				}}
@@ -185,7 +194,7 @@ func TestAmandaResumeSkipPostgres(t *testing.T) {
 				now = now.Add(time.Hour)
 				s.runScheduled(ctx, db, 7)
 				s.runScheduled(ctx, db, 7)
-				count("okwhip_amanda_schedules WHERE state='completed' AND accepted=total-1 AND reason LIKE '%跳过 1%'", 1)
+				count("okwhip_amanda_schedules WHERE state='completed' AND accepted=total-2 AND reason LIKE '%跳过 1%未受理 1%'", 1)
 			} else {
 				for i := range d.Recipients {
 					c := AmandaConfirm{AmandaDraft: d, Confirmed: true, Index: &i, Fingerprint: p.Fingerprint}
@@ -196,7 +205,7 @@ func TestAmandaResumeSkipPostgres(t *testing.T) {
 						now = now.Add(time.Minute)
 					}
 					r, err := s.dispatch(ctx, db, 7, c)
-					if err != nil || (i == 0 && !r.invalidAddress()) || (i > 0 && r.State != "accepted") {
+					if err != nil || (i == 0 && !r.invalidAddress()) || (i == 1 && !r.skippableFailure()) || (i > 1 && r.State != "accepted") {
 						t.Fatal(i, r, err)
 					}
 					if i > 0 {
@@ -208,7 +217,97 @@ func TestAmandaResumeSkipPostgres(t *testing.T) {
 				t.Fatal("unexpected attempts", calls)
 			}
 			count("okwhip_suppressions WHERE kind='email'", 1)
+			count("okwhip_outreach_deliveries WHERE state='rejected' AND evidence->>'failure_reason'='recipient_rejected'", 1)
 			count("okwhip_outreach_deliveries WHERE evidence->>'failure_reason'='invalid_address'", 1)
 		})
 	}
+}
+
+// A test-only allowance greater than 100 separates daily quota from error
+// counting. All SMTP attempts are in-memory and the clock is virtual.
+func TestAmandaRecipientFailuresDoNotAccumulatePostgres(t *testing.T) {
+	db, exec, count := amandaFixture(t)
+	t.Setenv(outreachsmtp.AmandaEnabledEnv, "true")
+	ctx := context.Background()
+	now := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
+	exec("INSERT INTO okwhip_amanda_limits(actor,stamp,daily_limit) VALUES (7,?,102)", now.Unix())
+	exec("INSERT INTO okwhip_amanda_pacing(actor,stamp,interval_seconds,resumed_through) VALUES (7,?,180,0)", now.Unix())
+	d := AmandaDraft{Subject: "Requested details", Body: "Requested information for the team.", BatchReviewed: true}
+	for first := 0; first < 102; first += 50 {
+		for i := first; i < min(first+50, 102); i++ {
+			d.Recipients = append(d.Recipients, fmt.Sprintf("test%03d@fixture.invalid", i))
+		}
+		list, err := bulkmail.SubmitManualReview(ctx, db, 7, bulkmail.ManualReviewInput{Addresses: strings.Join(d.Recipients[first:], "\n"), IdempotencyKey: uuid.NewString()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.ReviewIDs = append(d.ReviewIDs, list.ID)
+	}
+	d.ReviewID = d.ReviewIDs[0]
+	calls := 0
+	s := amandaService{now: func() time.Time { return now }, send: func(_ context.Context, m outreachsmtp.Message) error {
+		if calls >= len(d.Recipients) || m.To != d.Recipients[calls] {
+			t.Fatal("unexpected duplicate or skipped address")
+		}
+		calls++
+		switch {
+		case calls <= 3:
+			return outreachsmtp.ErrHardBounce
+		case calls <= 101:
+			return outreachsmtp.ErrRecipientRejected
+		}
+		return nil
+	}}
+	p, err := s.preview(ctx, db, 7, d)
+	if err != nil || !p.Enabled {
+		t.Fatal("preview", err, p.BlockReason)
+	}
+	for i := range d.Recipients {
+		c := AmandaConfirm{AmandaDraft: d, Index: &i, Confirmed: true, Fingerprint: p.Fingerprint}
+		r, err := s.dispatch(ctx, db, 7, c)
+		if err != nil || (i < 101 && !r.skippableFailure()) || (i == 101 && r.State != "accepted") {
+			t.Fatal("position", i, err, r.State)
+		}
+		now = now.Add(180 * time.Second)
+	}
+	status, err := s.status(ctx, db, 7, AmandaLookup{})
+	if err != nil || status.BatchPaused || status.Bounce24h != 3 || status.Remaining != 0 || calls != 102 {
+		t.Fatal("wrong pause, notice, quota or dispatch count", err, status.BatchPaused, status.Bounce24h, status.Remaining, calls)
+	}
+	count("okwhip_suppressions WHERE kind='email'", 3)
+	count("okwhip_outreach_deliveries WHERE state='accepted'", 1)
+	count("okwhip_outreach_deliveries WHERE state='rejected'", 101)
+}
+
+func TestAmandaDelayedBounceDuringWaitPostgres(t *testing.T) {
+	db, exec, count := amandaFixture(t)
+	t.Setenv(outreachsmtp.AmandaEnabledEnv, "true")
+	ctx := context.Background()
+	d := personalizedDraft()
+	now := time.Date(2030, 1, 7, 10, 0, 0, 0, time.UTC)
+	list, err := bulkmail.SubmitManualReview(ctx, db, 7, bulkmail.ManualReviewInput{Addresses: strings.Join(d.Recipients, "\n"), IdempotencyKey: uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ReviewID = list.ID
+	s := amandaService{now: func() time.Time { return now }, send: func(context.Context, outreachsmtp.Message) error { return nil }}
+	p, err := s.preview(ctx, db, 7, d)
+	if err != nil || !p.Enabled {
+		t.Fatal("preview", err, p.BlockReason)
+	}
+	i := 0
+	c := AmandaConfirm{AmandaDraft: d, Index: &i, Confirmed: true, Fingerprint: p.Fingerprint}
+	first, err := s.dispatch(ctx, db, 7, c)
+	if err != nil || first.State != "accepted" {
+		t.Fatal(err)
+	}
+	exec("INSERT INTO okwhip_mail_feedback(line,reference,mailbox,actor,stamp,kind,reason) VALUES('outreach',?,?,7,?,'soft_bounce','needs_review')", first.Reference, outreachsmtp.AmandaEmail, now.Unix()+10)
+	now = now.Add(time.Minute)
+	i++
+	next, err := s.dispatch(ctx, db, 7, c)
+	if err != nil || next.State != "accepted" || next.Recipient != d.Recipients[1] {
+		t.Fatal("late bounce stopped the next recipient", err)
+	}
+	count("okwhip_outreach_deliveries WHERE state='accepted'", 2)
+	count("okwhip_suppressions", 0)
 }

@@ -36,6 +36,7 @@ export interface HealthRow {
 	daily_limit: number
 	sent_7d: number
 	bounce_7d: number
+	bounce_warning?: string
 	unsubscribe_7d: number
 	replies_7d: number
 	paused: string
@@ -298,6 +299,7 @@ export function readHealth(data: Health): Health {
 			line,
 			mailbox,
 			paused,
+			bounce_warning: typeof row.bounce_warning === 'string' ? row.bounce_warning.trim() : undefined,
 			pause_version: validPauseVersion(row.pause_version) ? row.pause_version : undefined,
 			sent_today,
 			daily_limit,

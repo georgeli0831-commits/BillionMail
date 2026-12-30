@@ -177,6 +177,9 @@ func runMailSink(conn net.Conn, cert tls.Certificate, mode string, implicitTLS b
 			case "temporary":
 				_ = c.PrintfLine("451 4.1.1 try later")
 				continue
+			case "mailbox-full":
+				_ = c.PrintfLine("552 5.2.2 mailbox full")
+				continue
 			}
 			_ = c.PrintfLine("250 Ok")
 		case line == "DATA":
@@ -225,6 +228,7 @@ func TestAuthenticatedDeliveryOnly(t *testing.T) {
 		{"invalid-address", ErrHardBounce, true, true, false},
 		{"policy", ErrRejected, true, true, false},
 		{"temporary", ErrRejected, true, true, false},
+		{"mailbox-full", ErrRejected, true, true, false},
 		{"data-refused", ErrRejected, true, true, true},
 		{"no-receipt", ErrUnknown, true, true, true},
 		{"success", nil, true, true, true},

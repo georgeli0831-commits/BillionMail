@@ -67,7 +67,8 @@ func TestSignedEvents(t *testing.T) {
 	}
 }
 
-func TestMailPausesAndRecovery(t *testing.T) {
+func healthFixture(t *testing.T) (gdb.DB, func(string, ...any)) {
+	t.Helper()
 	if os.Getenv("BM1_TEST_POSTGRES") != "true" {
 		t.Skip("requires isolated PostgreSQL fixture")
 	}
@@ -84,17 +85,17 @@ func TestMailPausesAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close(ctx)
+	t.Cleanup(func() { admin.Close(ctx) })
 	cfg.Namespace = fmt.Sprintf("health_fixture_%d", time.Now().UnixNano())
 	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+cfg.Namespace); err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Exec(ctx, "DROP SCHEMA "+cfg.Namespace+" CASCADE")
+	t.Cleanup(func() { admin.Exec(ctx, "DROP SCHEMA "+cfg.Namespace+" CASCADE") })
 	db, err := gdb.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close(ctx)
+	t.Cleanup(func() { db.Close(ctx) })
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := db.Exec(ctx, q, args...); err != nil {
@@ -106,6 +107,13 @@ func TestMailPausesAndRecovery(t *testing.T) {
 			exec(q)
 		}
 	}
+	return db, exec
+}
+
+func TestMailPausesAndRecovery(t *testing.T) {
+	ctx := context.Background()
+	db, exec := healthFixture(t)
+	var err error
 	const sender = "demo@example.invalid"
 	const ws = "sam@okwhiptrade.com"
 	input := Mailbox{Email: ws, Name: "Sam Doe", Active: true, Limits: outreachpolicy.DefaultLimits(), Password: "fixtureOnly12345"}
