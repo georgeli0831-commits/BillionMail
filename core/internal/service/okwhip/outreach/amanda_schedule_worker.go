@@ -20,7 +20,7 @@ func (j scheduledJob) admit(ctx context.Context, tx gdb.TX, actor int64, c Amand
 	if index == 0 {
 		deadline = time.Unix(j.SendAt, 0).Add(scheduleGrace).Unix()
 	}
-	if j.ID < 1 || j.SendAt != c.SendAt || !validScheduleTime(time.Unix(j.created, 0), c.SendAt) ||
+	if j.ID < 1 || index != j.Accepted+j.skipped || j.SendAt != c.SendAt || !validScheduleTime(time.Unix(j.created, 0), c.SendAt) ||
 		j.hash != scheduleHash(c.Fingerprint) || now.Unix() < j.SendAt || now.Unix() >= deadline {
 		return 0, 0, ErrScheduleTime
 	}
@@ -30,7 +30,7 @@ func (j scheduledJob) admit(ctx context.Context, tx gdb.TX, actor int64, c Amand
 	}
 	row, err := tx.Ctx(ctx).GetOne(`SELECT id FROM okwhip_amanda_schedules
   WHERE actor=? AND id=? AND proof_hash=? AND send_at=? AND state='running' AND accepted=? FOR UPDATE`,
-		actor, j.ID, j.hash, j.SendAt, index)
+		actor, j.ID, j.hash, j.SendAt, j.Accepted)
 	if err != nil || row.IsEmpty() {
 		return 0, 0, ErrScheduleChanged
 	}
@@ -149,18 +149,26 @@ func (s amandaService) runScheduled(ctx context.Context, db gdb.DB, actor int64)
 			stop(reason)
 			return
 		}
-		if receipt.State != "accepted" {
-			stop("邮箱未确认受理，请核对回执，避免重复发送。")
+		delta := 1
+		if receipt.invalidAddress() {
+			delta = 0
+			j.skipped++
+		} else if receipt.State != "accepted" {
+			stop(receipt.stopReason())
 			return
 		}
 		state := "running"
+		reason := ""
+		if j.skipped > 0 {
+			reason = "已跳过 " + strconv.Itoa(j.skipped) + " 个无效地址。"
+		}
 		if i+1 == j.Total {
 			state = "completed"
 		}
-		if !s.updateSchedule(db, actor, j, state, "", 1) {
+		if !s.updateSchedule(db, actor, j, state, reason, delta) {
 			return
 		}
-		j.Accepted++
+		j.Accepted += delta
 		i++
 	}
 }

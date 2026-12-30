@@ -21,12 +21,14 @@ const (
 )
 
 var (
-	ErrDisabled   = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
-	ErrTransport  = errors.New("开发邮箱安全连接或投递失败")
-	ErrAuth       = errors.New("开发邮箱认证失败，已停止本次投递")
-	ErrRejected   = errors.New("开发邮件未获服务器受理")
-	ErrHardBounce = errors.New("收件地址已被服务器明确判定为无效，已加入全局禁发")
-	ErrUnknown    = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
+	ErrDisabled     = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
+	ErrTransport    = errors.New("开发邮箱安全连接或投递失败")
+	ErrAuth         = errors.New("开发邮箱认证失败，已停止本次投递")
+	ErrRejected     = errors.New("开发邮件未获服务器受理")
+	ErrAliFrequency = errors.New("阿里邮箱限制了发送频率，请先核对退信和发送间隔")
+	ErrAliSpam      = errors.New("阿里邮箱反垃圾系统拦截了邮件，请先核对内容和发送方式")
+	ErrHardBounce   = errors.New("收件地址已被服务器明确判定为无效，已加入全局禁发")
+	ErrUnknown      = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
 )
 
 func enabled() bool {
@@ -118,8 +120,15 @@ func verifiedSMTP(ctx context.Context, dial DialContext, target, server, email s
 		transport = secure
 	}
 	client, err := smtp.NewClient(transport, server)
-	if err != nil || client.Hello(Domain) != nil {
-		return ErrTransport
+	if err == nil {
+		err = client.Hello(Domain)
+	}
+	if err != nil {
+		// A cleartext greeting cannot supply provider policy evidence.
+		if !implicit {
+			return ErrTransport
+		}
+		return rejection(err, ErrTransport, false)
 	}
 	if !implicit {
 		if ok, _ := client.Extension("STARTTLS"); !ok || client.StartTLS(config) != nil {
@@ -147,7 +156,10 @@ func verifiedSMTP(ctx context.Context, dial DialContext, target, server, email s
 	default:
 		return ErrAuth
 	}
-	if client.Auth(auth) != nil {
+	if err = client.Auth(auth); err != nil {
+		if limited := aliSMTPPolicy(err); limited != nil {
+			return limited
+		}
 		return ErrAuth
 	}
 	clear(secret)
@@ -155,25 +167,25 @@ func verifiedSMTP(ctx context.Context, dial DialContext, target, server, email s
 }
 
 func submit(ctx context.Context, client *smtp.Client, msg Message, data []byte) error {
-	if ctx.Err() != nil || client.Mail(msg.Email) != nil {
+	if ctx.Err() != nil {
 		return ErrTransport
 	}
+	if err := client.Mail(msg.Email); err != nil {
+		return rejection(err, ErrTransport, false)
+	}
 	if err := client.Rcpt(msg.To); err != nil {
-		if invalidDestination(err) {
-			return ErrHardBounce
-		}
-		return rejection(err, ErrTransport)
+		return rejection(err, ErrTransport, true)
 	}
 	w, err := client.Data()
 	if err != nil {
-		return rejection(err, ErrTransport)
+		return rejection(err, ErrTransport, false)
 	}
 	if n, err := w.Write(data); err != nil || n != len(data) {
 		// Do not close DATA on a partial write, as that could submit it.
 		return ErrUnknown
 	}
 	if err = w.Close(); err != nil {
-		return rejection(err, ErrUnknown)
+		return rejection(err, ErrUnknown, false)
 	}
 	// DATA is accepted. A later disconnect must not cause a duplicate.
 	_ = client.Quit()
@@ -198,9 +210,39 @@ func invalidDestination(err error) bool {
 	return false
 }
 
-func rejection(err, fallback error) error {
+// Do not let a server-echoed address (e.g. ESO_FRECTRL@example.invalid)
+// turn an ordinary rejection into a policy event for the entire sender.
+func aliSMTPPolicy(err error) error {
+	var reply *textproto.Error
+	if !errors.As(err, &reply) || reply.Code < 400 || reply.Code >= 600 {
+		return nil
+	}
+	for _, token := range strings.Fields(reply.Msg) {
+		if strings.Contains(token, "@") {
+			continue
+		}
+		switch aliPolicyCode(token) {
+		case "ali_frequency":
+			return ErrAliFrequency
+		case "ali_spam":
+			return ErrAliSpam
+		}
+	}
+	return nil
+}
+
+// Return only fixed labels from a negative SMTP response. A policy block
+// takes precedence over an address code, even during RCPT. Never promote
+// an ambiguous disconnect after DATA to a definite rejection.
+func rejection(err, fallback error, rcpt bool) error {
 	var reply *textproto.Error
 	if errors.As(err, &reply) && reply.Code >= 400 && reply.Code < 600 {
+		if limited := aliSMTPPolicy(err); limited != nil {
+			return limited
+		}
+		if rcpt && invalidDestination(err) {
+			return ErrHardBounce
+		}
 		return ErrRejected
 	}
 	return fallback

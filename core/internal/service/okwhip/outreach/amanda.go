@@ -45,6 +45,7 @@ type AmandaPersonalized struct {
 }
 
 type AmandaDraft struct {
+	ResumeOnly    bool                 `json:"resume_only,omitempty"`
 	Channel       string               `json:"channel,omitempty"`
 	StopAt        int64                `json:"stop_at,omitempty"`
 	Variants      []string             `json:"variants,omitempty"`
@@ -69,6 +70,9 @@ type AmandaConfirm struct {
 
 type AmandaReceipt struct {
 	DeliverySignals
+	FailureReason   string `json:"failure_reason,omitempty"`
+	Channel         string `json:"channel,omitempty"`
+	Tracking        bool   `json:"tracking,omitempty"`
 	IntervalSeconds int    `json:"interval_seconds,omitempty"`
 	NextSendAt      int64  `json:"next_send_at,omitempty"`
 	SentAt          int64  `json:"sent_at,omitempty"`
@@ -105,6 +109,7 @@ type AmandaStatus struct {
 }
 
 type AmandaPreview struct {
+	ResumeOnly           bool                 `json:"resume_only,omitempty"`
 	MissingSubscriptions []int                `json:"missing_subscriptions,omitempty"`
 	Channel              string               `json:"channel,omitempty"`
 	StopAt               int64                `json:"stop_at,omitempty"`
@@ -257,7 +262,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 	}
 	seen := make(map[string]bool)
 	for _, r := range a.status.Receipts {
-		if !r.accepted() {
+		if in.ResumeOnly || !r.accepted() {
 			seen[r.Recipient] = true
 		}
 	}
@@ -278,7 +283,7 @@ func (a amandaSnapshot) reviewDraft(ctx context.Context, tx gdb.TX, in AmandaDra
 		}
 		grants[i] = grant
 	}
-	p := AmandaPreview{Tracking: in.Tracking, SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
+	p := AmandaPreview{ResumeOnly: in.ResumeOnly, Tracking: in.Tracking, SendAt: in.SendAt, Design: in.Design, AmandaStatus: a.status, ReviewIDs: in.ReviewIDs, ReviewID: in.ReviewID, Subject: in.Subject, Body: in.Body, Recipients: in.Recipients,
 		Personalized: in.Personalized, Footer: outreachsmtp.AmandaFooter("[个人退订链接，发送时生成]"), ExpiresAt: expiry}
 	in.campaignPreview(&p, grants)
 	p.applyBatchPause()
@@ -352,7 +357,7 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 	var next int64
 	err := s.transaction(ctx, db, actor, c.lookup(), func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		// The first submission needs a fresh preview. Later positions also
-		// require a contiguous accepted prefix bound to that exact preview.
+		// require a contiguous ledger prefix bound to that exact preview.
 		grace := time.Duration(0)
 		if index > 0 {
 			grace = amandaRun - amandaTTL
@@ -380,18 +385,9 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		if !a.status.Enabled || a.status.BatchPaused {
 			return ErrPaused
 		}
-		accepted := make(map[string]string)
-		for _, prev := range a.status.Receipts {
-			if prev.accepted() {
-				accepted[prev.Reference] = prev.Recipient
-			}
-		}
-		prefix := make([]string, index)
-		for i := range prefix {
-			prefix[i] = amandaReference(c.Fingerprint, i)
-			if accepted[prefix[i]] == "" || accepted[prefix[i]] != c.Recipients[i] {
-				return ErrPreview
-			}
+		prefix, skipped, err := checkedPrefix(a.status.Receipts, c.Fingerprint, c.Recipients[:index])
+		if err != nil || (job != nil && job.skipped != skipped) {
+			return ErrPreview
 		}
 		p, emails, _, err := a.reviewDraft(ctx, tx, c.AmandaDraft, prefix, expiry)
 		if err != nil {
@@ -412,6 +408,12 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 			return ErrSelection
 		}
 		evidenceFields := map[string]any{"amanda_review_id": sourceID, "delivery_address": p.Recipients[index], "position": index, "batch_reviewed": true, "confirmed": true, "batch_size": len(emails), "step": 1}
+		if c.Tracking {
+			evidenceFields["tracking"] = true
+		}
+		if c.ResumeOnly {
+			evidenceFields["resume_only"] = true
+		}
 		if c.Channel == directMail {
 			evidenceFields["channel"] = directMail
 			evidenceFields["wire_from"] = outreachsmtp.DirectMailFrom
@@ -471,8 +473,9 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		}
 		return s.send(ctx, m)
 	}
-	done, _ := (service{send: send, now: s.now}).deliver(ctx, db, actor, r, msg)
+	done, deliveryErr := (service{send: send, now: s.now}).deliver(ctx, db, actor, r, msg)
 	return AmandaReceipt{Recipient: msg.To, Reference: done.Reference, State: done.State,
+		FailureReason: failureReason(deliveryErr), Tracking: c.Tracking, Channel: c.Channel,
 		IntervalSeconds: interval, NextSendAt: ceilSecond(s.now()) + int64(interval)}, nil
 }
 

@@ -210,16 +210,61 @@ func reserveAttempt(ctx context.Context, db gdb.DB, tx gdb.TX, r Receipt, email,
 	return link.URL, nil
 }
 
+// The evidence and API must never include SMTP text, addresses, credentials
+// or unsubscribe tokens from the peer's response.
+func failureReason(err error) string {
+	switch safe(err) {
+	case nil:
+		return ""
+	case outreachsmtp.ErrTransport:
+		return "transport"
+	case outreachsmtp.ErrAuth:
+		return "auth_failed"
+	case outreachsmtp.ErrHardBounce:
+		return "invalid_address"
+	case outreachsmtp.ErrAliFrequency:
+		return "ali_frequency"
+	case outreachsmtp.ErrAliSpam:
+		return "ali_spam"
+	case outreachsmtp.ErrRejected:
+		return "rejected"
+	case outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage:
+		return "configuration"
+	case outreachsmtp.ErrUnknown, ErrUnavailable:
+		return "unknown"
+	default:
+		return "rejected"
+	}
+}
+
+// Old receipts have no diagnostic. Don't infer one from a previous attempt
+// or from feedback that arrived after acceptance.
+func storedFailure(state, reason string) string {
+	if state == "unknown" && reason == "unknown" {
+		return reason
+	}
+	if state == "rejected" {
+		switch reason {
+		case "transport", "auth_failed", "invalid_address", "ali_frequency", "ali_spam", "rejected", "configuration":
+			return reason
+		}
+	}
+	return ""
+}
+
 func finish(db gdb.DB, r Receipt, actor int64, now time.Time, sendErr error) error {
 	// A closed tab must not throw away a receipt or re-enable a failed mailbox.
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	return db.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		kind := ""
-		switch {
-		case errors.Is(sendErr, outreachsmtp.ErrHardBounce):
-			kind = "hard_bounce"
-		case errors.Is(sendErr, outreachsmtp.ErrAuth):
+		failure := failureReason(sendErr)
+		kind, reason := "", ""
+		switch failure {
+		case "invalid_address":
+			kind, reason = "hard_bounce", failure
+		case "ali_frequency", "ali_spam":
+			kind, reason = "policy_rejection", failure
+		case "auth_failed":
 			kind = "auth_failed"
 		}
 		acquire := suppression.AcquireTx
@@ -242,8 +287,10 @@ func finish(db gdb.DB, r Receipt, actor int64, now time.Time, sendErr error) err
 			sentAt = now.Unix()
 		}
 		row, err := tx.Ctx(ctx).GetOne(`UPDATE okwhip_outreach_deliveries
- SET state=?,sent_at=?,next_at=next_at+GREATEST(0,(CASE WHEN evidence->>'amanda_review_id' IS NOT NULL THEN ?::BIGINT ELSE ?::BIGINT END)-scheduled_at)
- WHERE reference=? AND state='sending' AND mailbox=? AND actor=? RETURNING email`, r.State, sentAt, ceilSecond(now), now.Unix(), r.Reference, r.Mailbox, actor)
+ SET state=?,sent_at=?,next_at=next_at+GREATEST(0,(CASE WHEN evidence->>'amanda_review_id' IS NOT NULL THEN ?::BIGINT ELSE ?::BIGINT END)-scheduled_at),
+ evidence=CASE WHEN ?::text<>'' AND evidence->>'amanda_review_id' IS NOT NULL
+ THEN jsonb_set(evidence,'{failure_reason}',to_jsonb(?::text)) ELSE evidence END
+ WHERE reference=? AND state='sending' AND mailbox=? AND actor=? RETURNING email`, r.State, sentAt, ceilSecond(now), now.Unix(), failure, failure, r.Reference, r.Mailbox, actor)
 		if err != nil || row.IsEmpty() {
 			return ErrUnavailable
 		}
@@ -253,8 +300,8 @@ func finish(db gdb.DB, r Receipt, actor int64, now time.Time, sendErr error) err
 			}
 		}
 		if kind != "" {
-			_, err = tx.Ctx(ctx).Exec(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor)
- VALUES('outreach',?,?,?,?,0) ON CONFLICT DO NOTHING`, r.Reference, kind, r.Mailbox, now.Unix())
+			_, err = tx.Ctx(ctx).Exec(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor,reason)
+ VALUES('outreach',?,?,?,?,0,?) ON CONFLICT DO NOTHING`, r.Reference, kind, r.Mailbox, now.Unix(), reason)
 			return err
 		}
 		return nil

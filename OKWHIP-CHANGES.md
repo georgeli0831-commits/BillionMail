@@ -1,5 +1,11 @@
 # Downstream change notices
 
+## 2026-12-30 — Amanda receipts and interrupted batches
+
+- Show fixed failure categories without storing raw SMTP replies. Previously ambiguous outcomes remain ambiguous.
+- Skip a recipient only after a definitive synchronous invalid-address response. All other failures stop submission. Sender health, opt-in, suppression, spacing, quota and confirmation checks still apply.
+- The owner can select only unattempted addresses from a shared draft and review a new preview. The server binds this choice to the review and rejects stale selections. Nothing resumes automatically.
+
 ## 2026-12-22 — Subscription campaigns and recipient-level comparisons
 
 - Added a [separate, opt-in DirectMail submission route](deploy/production/DIRECTMAIL.md). The owner reviews the actual From, Reply-To, selected recipients and final copy. A missing subscription blocks this route and can be removed from the selection without removing a contact. Failure never falls back to a different route.

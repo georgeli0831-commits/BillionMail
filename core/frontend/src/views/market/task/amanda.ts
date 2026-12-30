@@ -47,6 +47,17 @@ export const dispositions = {
 	sending: '正在核对',
 	unknown: '结果待核实',
 }
+// Never show raw SMTP replies or infer a cause for historical rejections.
+const failureLabels = {
+	transport: '邮件连接或传输失败，请检查网络和发件服务',
+	auth_failed: '邮箱登录失败，请核对发件设置',
+	ali_frequency: '阿里限制发信频率，请先核对发送间隔',
+	ali_spam: '阿里反垃圾系统拦截，请先核对邮件内容和发信方式',
+	invalid_address: '收件地址无效，已跳过',
+	rejected: '邮件服务器拒收，请核对发信记录',
+	unknown: '发送结果不明，请先核对回执，勿重复发送',
+	configuration: '发件配置或内容检查未通过，请先核对',
+}
 export function validSentTimes(times: number[] | undefined, count: number) {
 	return (
 		times === undefined ||
@@ -57,6 +68,9 @@ export function validSentTimes(times: number[] | undefined, count: number) {
 }
 
 export interface AmandaReceipt extends Delivery {
+	channel?: 'directmail'
+	failure_reason?: keyof typeof failureLabels
+	tracking?: boolean
 	interval_seconds?: number
 	next_send_at?: number
 	sent_at?: number
@@ -169,6 +183,7 @@ export function copiesMatch(
 	)
 }
 export interface AmandaInput extends AmandaLookup {
+	resume_only?: boolean
 	channel?: 'directmail'
 	stop_at?: number
 	variants?: string[]
@@ -229,9 +244,37 @@ export function matchesReceipt(row: AmandaReceipt, recipient: string) {
 		validDelivery(row) &&
 		typeof row.state === 'string' &&
 		Object.hasOwn(dispositions, row.state) &&
+		(row.channel === undefined || row.channel === 'directmail') &&
+		!(
+			row.failure_reason === 'invalid_address' &&
+			row.bounce_reason &&
+			row.bounce_reason !== 'invalid_address'
+		) &&
+		(row.tracking === undefined || typeof row.tracking === 'boolean') &&
+		(row.failure_reason === undefined ||
+			(typeof row.failure_reason === 'string' &&
+				Object.hasOwn(failureLabels, row.failure_reason) &&
+				(row.state === 'unknown'
+					? row.failure_reason === 'unknown'
+					: row.state === 'rejected' && row.failure_reason !== 'unknown'))) &&
 		(row.sent_at === undefined || validSentTimes([row.sent_at], 1)) &&
 		typeof row.reference === 'string' &&
 		/^ws-[a-f0-9]{32}$/.test(row.reference)
+	)
+}
+
+export function receiptLabel(row: AmandaReceipt) {
+	if (row.failure_reason) return failureLabels[row.failure_reason]
+	if (row.state === 'rejected') return '未受理，未记录具体原因'
+	if (row.state === 'unknown') return failureLabels.unknown
+	return dispositions[row.state]
+}
+
+export function skipInvalid(row: AmandaReceipt) {
+	return (
+		row.state === 'rejected' &&
+		row.failure_reason === 'invalid_address' &&
+		(!row.bounce_reason || row.bounce_reason === 'invalid_address')
 	)
 }
 
@@ -295,6 +338,8 @@ export function readPreview(
 	const allowed = new Set(eligible)
 	if (
 		input.batch_reviewed !== true ||
+		(input.resume_only !== undefined && input.resume_only !== true) ||
+		result.resume_only !== input.resume_only ||
 		result.send_at !== input.send_at ||
 		result.stop_at !== input.stop_at ||
 		(input.stop_at !== undefined &&
@@ -355,7 +400,10 @@ export function readPreview(
 		!validSentTimes(result.last_sent_at, input.recipients.length) ||
 		result.receipts.some(row => {
 			const index = input.recipients.indexOf(row.recipient)
-			return index >= 0 && (!canRepeat(row) || (result.last_sent_at?.[index] ?? 0) < row.sent_at)
+			return (
+				index >= 0 &&
+				(input.resume_only || !canRepeat(row) || (result.last_sent_at?.[index] ?? 0) < row.sent_at)
+			)
 		}) ||
 		typeof result.footer !== 'string' ||
 		!result.footer.trim() ||

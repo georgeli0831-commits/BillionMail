@@ -87,6 +87,7 @@ func safe(err error) error {
 		outreachpolicy.ErrBusiness, outreachpolicy.ErrCategory, outreachpolicy.ErrEvidence, outreachpolicy.ErrDomain, outreachpolicy.ErrSuppressed,
 		outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage,
 		outreachsmtp.ErrTransport, outreachsmtp.ErrAuth, outreachsmtp.ErrRejected, outreachsmtp.ErrUnknown, outreachsmtp.ErrHardBounce,
+		outreachsmtp.ErrAliFrequency, outreachsmtp.ErrAliSpam,
 	} {
 		if errors.Is(err, allowed) {
 			return allowed

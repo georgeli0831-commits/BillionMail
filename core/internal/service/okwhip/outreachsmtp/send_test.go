@@ -129,6 +129,10 @@ func runMailSink(conn net.Conn, cert tls.Certificate, mode string, implicitTLS b
 			_ = c.PrintfLine("235 accepted")
 		case strings.HasPrefix(line, "AUTH "):
 			r.auth = true
+			if mode == "ali-auth-limit" {
+				_ = c.PrintfLine("454 4.7.1 ESO_FRECTRL: sender limited")
+				continue
+			}
 			expected := base64.StdEncoding.EncodeToString([]byte("\x00" + testAccount + "\x00" + testPassword))
 			if !r.secure || mode == "auth-fail" || line != "AUTH PLAIN "+expected {
 				_ = c.PrintfLine("535 rejected %s", testPassword)
@@ -152,6 +156,18 @@ func runMailSink(conn net.Conn, cert tls.Certificate, mode string, implicitTLS b
 			case "rcpt-fail":
 				_ = c.PrintfLine("550 unknown test user")
 				continue
+			case "ali-frequency":
+				_ = c.PrintfLine("451 4.7.1 ESO_FRECTRL: %s", testPassword)
+				continue
+			case "ali-policy-over-address":
+				_ = c.PrintfLine("550 5.1.1 ESO_LOCAL_SPAM: %s", testAccount)
+				continue
+			case "ali-other":
+				_ = c.PrintfLine("550 5.7.1 ESO_LOCAL_SPAM_OTHER")
+				continue
+			case "ali-echo":
+				_ = c.PrintfLine("550 5.7.1 <ESO_FRECTRL@example.invalid> mailbox not permitted")
+				continue
 			case "invalid-address":
 				_ = c.PrintfLine("550 5.1.1 unknown test user")
 				continue
@@ -171,6 +187,10 @@ func runMailSink(conn net.Conn, cert tls.Certificate, mode string, implicitTLS b
 			}
 			if mode == "data-refused" {
 				_ = c.PrintfLine("550 5.1.1 rejected after data")
+				continue
+			}
+			if mode == "ali-after-data" {
+				_ = c.PrintfLine("554 ESO_LOCAL_SPAM: %s", testPassword)
 				continue
 			}
 			_ = c.PrintfLine("250 Accepted")

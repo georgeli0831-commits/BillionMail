@@ -52,6 +52,7 @@ function prepare(input, extra = {}) {
 
 async function mount({
 	status = {},
+	globalStatus,
 	preview,
 	dispatch,
 	schedule,
@@ -90,7 +91,10 @@ async function mount({
 			return {version:row.version,review_ids,updated_at:row.updated_at}
 		}
 		calls.push({ action, input: JSON.parse(JSON.stringify(input)) })
-		if (action === 'amanda_status') return { ...settings, ...status }
+		if (action === 'amanda_status') {
+			if (!input.review_id && globalStatus) return { ...settings, ...globalStatus }
+			return { ...settings, ...status }
+		}
 		if (action === 'amanda_limit') return limit(input)
 		if (action === 'amanda_schedule') return schedule(input)
 		if (action === 'amanda_preview') return preview ? preview(input) : prepare(input, status)
@@ -1716,4 +1720,253 @@ test('manual loop waits after each acceptance, rechecks a new pause before marki
 		assert.equal(session.draftCalls.filter(call => call.action==='mark').length,stamps.length)
 		if(mode === 'pause') assert.match(session.page.message.value,/限制发信频率/)
 	}
+})
+
+test('only a confirmed invalid destination can be skipped, with full cooldown and a fresh guard before marking the next address', async () => {
+	for (const pause of [false, true]) {
+		let time = Date.now()
+		const stamps = []
+		const status = { ...pacing, interval_seconds: 180 }
+		const { page, calls, draftCalls } = await mount({
+			status,
+			clock: { now: () => time },
+			timer(callback, delay) {
+				if (!stamps.length || delay > 500) return setTimeout(callback, delay)
+				time += delay
+				queueMicrotask(callback)
+			},
+			dispatch(input) {
+				stamps.push(time)
+				if (input.index === 1 && pause) Object.assign(status, pausing)
+				const email = input.recipients[input.index]
+				return input.index === 1
+					? { ...receipt(email, 'rejected', 2), interval_seconds: 180, failure_reason: 'invalid_address' }
+					: receipt(email, 'accepted', input.index + 1)
+			},
+		})
+		await review(page)
+		await page.send()
+		assert.equal(stamps.length, pause ? 2 : 3)
+		assert.equal(page.skippedCount.value, 1)
+		assert.equal(page.acceptedCount.value, pause ? 1 : 2)
+		assert.equal(calls.filter(c => c.action === 'amanda_status').length, 3)
+		assert.equal(draftCalls.filter(c => c.action === 'mark').length, stamps.length)
+		assert.ok(time >= stamps[0] + 360_000)
+		if (pause) assert.match(page.message.value, /限制发信频率/)
+		else assert.match(page.message.value, /已受理 2 封，已跳过无效地址 1 个，未提交 0 封/)
+	}
+})
+
+test('failures stay distinguishable after refresh, unsafe classifications never continue', async () => {
+	for (const [reason, label] of [
+		['ali_frequency', /限制发信频率/],
+		['ali_spam', /反垃圾/],
+		['transport', /连接或传输失败/],
+		['auth_failed', /登录失败/],
+		['configuration', /配置或内容/],
+		['unknown', /结果不明/],
+		['rejected', /拒收/],
+		[undefined, /未记录具体原因/],
+	]) {
+		const row = {
+			...receipt(recipients[0], reason === 'unknown' ? 'unknown' : 'rejected'),
+			failure_reason: reason,
+		}
+		const status = { receipts: [] }
+		const { page, dispatches } = await mount({
+			status,
+			dispatch() {
+				status.receipts.push(row)
+				return row
+			},
+		})
+		await review(page)
+		await page.send()
+		assert.equal(dispatches().length, 1)
+		assert.match(page.message.value, label)
+		await page.refresh()
+		assert.match(page.blocked.value.get(row.recipient), label)
+		assert.equal(dispatches().length, 1)
+	}
+	const r = receipt(recipients[0], 'rejected')
+	for (const bad of [
+		{ tracking: 'true' },
+		{ channel: 'other' },
+		{ failure_reason: 'provider text' },
+		{ failure_reason: 'invalid_address', state: 'accepted' },
+		{ failure_reason: 'invalid_address', state: 'unknown' },
+		{ failure_reason: 'invalid_address', state: 'sending' },
+	]) assert.equal(helpers.matchesReceipt({ ...r, ...bad }, r.recipient), false)
+	assert.equal(helpers.skipInvalid({ ...r, failure_reason: 'invalid_address', bounce_reason: 'ali_spam' }), false)
+})
+
+test('saved 100-person draft with 9 acceptances and 1 rejection reopens safely on another device, resume never repeats the 10', async () => {
+	const eligible = Array.from({ length: 100 }, (_, n) => 'item-' + n + '@example.invalid')
+	const copies = eligible.map((recipient, i) => ({ recipient, subject: 'Subject ' + i, body: 'Letter ' + i }))
+	const draft = {
+		recipients: eligible, subject: 'Enquiry', body: 'Reply', design: layout, individual: true, copies,
+	}
+	const summary = { review_ids: [8, 9], updated_at: 1733333333 }
+	const server = new Map([['8,9', { ...summary, version: 12, eligible, attempted: [eligible[9]], draft }]])
+	const status = {
+		tracking_available: true, daily_limit: 100, remaining: 90,
+		receipts: eligible.slice(0, 10).map((email, i) => ({
+			...receipt(email, i === 9 ? 'rejected' : 'accepted', i + 1),
+			tracking: true,
+			...(i === 9 ? {} : { sent_at: 1733333000 + i }),
+			...(i === 2 ? { bounce_reason: 'invalid_address' } : {}),
+		})),
+	}
+	let time = Date.now()
+	const stamps = []
+	const { page, dispatches } = await mount({
+		server, status, withoutSelection: true,
+		globalStatus: { ...pacing, interval_seconds: 180 },
+		clock: { now: () => time },
+		timer(callback, delay) {
+			if (delay > 500 || !stamps.length) return setTimeout(callback, delay)
+			time += delay
+			queueMicrotask(callback)
+		},
+		preview(input) {
+			const expires_at = Math.floor(time / 1000) + 600
+			return prepare(input, {
+				...status, interval_seconds: 180, expires_at, fingerprint: expires_at + '.' + 'a'.repeat(64),
+			})
+		},
+		dispatch(input) {
+			stamps.push(time)
+			const row = {
+				...receipt(input.recipients[input.index], 'accepted', 10 + stamps.length),
+				tracking: true, interval_seconds: 180, sent_at: Math.floor(time / 1000),
+			}
+			status.receipts.push(row)
+			return row
+		},
+	})
+	await page.openDraft(summary)
+	for (let i = 0; i < 2; i++) {
+		await page.refresh()
+		assert.deepEqual([...page.selected.value], eligible.slice(10))
+		assert.equal(page.checkpoint.value.attempted, 10)
+		assert.equal(page.tracking.value, false)
+	}
+	await page.selectUnsubmitted()
+	assert.equal(page.tracking.value, true)
+	assert.equal(page.input.value.resume_only, true)
+	assert.deepEqual([...page.available.value], eligible.slice(10))
+	assert.equal(page.batchReviewed.value, false)
+	assert.equal(page.approved.value, false)
+	await page.send()
+	assert.equal(dispatches().length, 0)
+	await review(page)
+	assert.equal(page.prepared.value.personalized[0].body, 'Letter 10')
+	assert.equal(page.prepared.value.design.blocks[3].href, layout.blocks[3].href)
+	await page.send()
+	assert.equal(stamps.length, 80)
+	assert.match(page.message.value, /发送时限/)
+	assert.deepEqual([...page.checkpoint.value.remaining], eligible.slice(90))
+	await page.selectUnsubmitted()
+	assert.equal(page.input.value.tracking, true)
+	await page.send()
+	assert.equal(stamps.length, 80)
+	await review(page)
+	await page.send()
+	assert.ok(stamps.slice(1).every((stamp, i) => stamp - stamps[i] >= 180_000))
+	const sent = dispatches().map(({ input }) => input.recipients[input.index])
+	assert.deepEqual(sent, eligible.slice(10))
+	assert.ok(dispatches().every(({ input }) => input.resume_only && input.tracking && input.confirmed))
+	assert.equal(page.checkpoint.value.remaining.length, 0)
+})
+
+test('resume reconciles the stopped tab before selecting and never expands the original selection', async () => {
+	const status = { receipts: [] }
+	const server = new Map()
+	const { page, dispatches } = await mount({
+		status, server,
+		dispatch(input) {
+			const row = { ...receipt(input.recipients[input.index], 'rejected'), failure_reason: 'transport' }
+			status.receipts.push(row)
+			return row
+		},
+	})
+	page.selected.value = [recipients[2], recipients[0]]
+	await review(page)
+	await page.send()
+	assert.equal(page.needsRefresh.value, true)
+	await page.selectUnsubmitted()
+	assert.equal(page.needsRefresh.value, false)
+	assert.equal(page.input.value.resume_only, true)
+	assert.deepEqual([...page.selected.value], [recipients[0]])
+	assert.deepEqual([...page.withinLimit.value], [recipients[0]])
+	assert.equal(page.batchReviewed.value, false)
+	await page.send()
+	assert.equal(dispatches().length, 1)
+	await page.refresh()
+	server.get('8').draft.recipients = [...recipients]
+	await page.refresh()
+	assert.equal(page.input.value.resume_only, true)
+	assert.deepEqual([...page.selected.value], [recipients[0]])
+	assert.deepEqual([...page.withinLimit.value], [recipients[0]])
+	page.leaveResume()
+	assert.equal('resume_only' in page.input.value, false)
+	assert.ok(page.available.value.includes(recipients[1]))
+})
+
+test('new attempts between interruption and refresh require a new selection, and cannot reappear in the preview', async () => {
+	const status = { receipts: [] }
+	const { page, dispatches } = await mount({ status, dispatch: () => receipt(recipients[0], 'unknown') })
+	await review(page)
+	await page.send()
+	const seen = { ...receipt(recipients[1]), sent_at: 1733333000 }
+	status.receipts.push(seen)
+	await page.selectUnsubmitted()
+	assert.match(page.message.value, /重新核对续发人数/)
+	assert.equal(page.resumeOnly.value, false)
+	await page.selectUnsubmitted()
+	assert.deepEqual([...page.selected.value], [recipients[2]])
+	assert.equal(dispatches().length, 1)
+	const input = { ...page.input.value, batch_reviewed: true }
+	for (const extra of [
+		{ resume_only: undefined },
+		{ resume_only: false },
+		{ receipts: [{ ...seen, recipient: recipients[2] }], last_sent_at: [seen.sent_at] },
+	]) {
+		assert.throws(() => helpers.readPreview(prepare(input, extra), input, recipients, settings, Date.now()/1000))
+	}
+})
+
+test('DirectMail resume is signed into a scheduled draft without changing channel', async () => {
+	const status = { ...directStatus, receipts: [] }
+	const { page, calls, dispatches } = await mount({
+		status,
+		dispatch(input) {
+			const row = { ...receipt(input.recipients[input.index], 'rejected'), channel: 'directmail' }
+			status.receipts.push(row)
+			return row
+		},
+		schedule({draft}) {
+			return {
+				id: 3, items: [{
+					id: 3, subject: draft.subject, send_at: draft.send_at, total: 2,
+					channel: draft.channel, accepted: 0, state: 'pending', reason: '',
+				}],
+			}
+		},
+	})
+	page.direct.value = true
+	await review(page)
+	await page.send()
+	await page.refresh()
+	page.direct.value = false
+	await page.selectUnsubmitted()
+	assert.equal(page.direct.value, true)
+	page.timing.value = tomorrow()
+	await review(page)
+	await page.schedule()
+	const payload = calls.find(c => c.action === 'amanda_schedule').input.draft
+	assert.equal(payload.resume_only, true)
+	assert.equal(payload.channel, 'directmail')
+	assert.deepEqual(payload.recipients, recipients.slice(1))
+	assert.equal(dispatches().length, 1)
 })
