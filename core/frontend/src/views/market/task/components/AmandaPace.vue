@@ -1,6 +1,6 @@
 <template>
 	<section class="pace" aria-label="批量发送保护">
-		<div class="pace-line">
+		<div v-if="status.interval_seconds" class="pace-line">
 			<strong>发送间隔 · 至少 {{ status.interval_seconds }} 秒 / 封</strong>
 			<n-button
 				v-if="status.can_set_limit"
@@ -11,6 +11,7 @@
 			</n-button>
 		</div>
 		<p v-if="saving" role="status">正在核对发送设置…</p>
+		<AmandaBounceNotice :count="status.bounce_24h" :direct="direct" />
 		<div v-if="status.batch_paused" class="pause" role="status">
 			<strong>批量发送已暂停</strong>
 			<p>{{ status.pause_reason || '请先核对退信和邮件服务商的限制。' }}</p>
@@ -67,8 +68,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { parseInterval, type AmandaStatus, type PaceChange } from '../amanda'
+import AmandaBounceNotice from './AmandaBounceNotice.vue'
 
-const props = defineProps<{ status: AmandaStatus; disabled: boolean; saving: boolean }>()
+const props = defineProps<{
+	status: AmandaStatus
+	direct: boolean
+	disabled: boolean
+	saving: boolean
+}>()
 const emit = defineEmits<{ change: [change: PaceChange] }>()
 const mode = ref<'interval' | 'resume' | ''>('')
 const text = ref('')

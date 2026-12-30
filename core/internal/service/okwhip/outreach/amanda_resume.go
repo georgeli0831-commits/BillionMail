@@ -19,7 +19,7 @@ func (st AmandaStatus) manualWindow(proof string, index int, now time.Time) (int
 		if r.Reference == first {
 			started = r.startedAt
 		}
-		if r.Reference == previous && (r.accepted() || r.invalidAddress()) {
+		if r.Reference == previous && (r.accepted() || r.skippableFailure()) {
 			finished = r.finishedAt
 		}
 	}
@@ -35,11 +35,23 @@ func (st AmandaStatus) manualWindow(proof string, index int, now time.Time) (int
 	return expiry, deadline, err
 }
 
-// Only the server's definitive, synchronous invalid-recipient verdict may
-// advance an unaccepted position. Never infer this from a generic rejection,
-// late bounce, or missing HTTP response.
+// Only a definitive invalid-recipient verdict suppresses an address.
 func (r AmandaReceipt) invalidAddress() bool {
 	return r.State == "rejected" && r.FailureReason == "invalid_address" && r.Reference != "" && r.SentAt == 0
+}
+
+// Never advance on an ambiguous rejection, a provider block or a lost
+// response. Only recipient-specific failures can be skipped. The ledger
+// must say so too when we validate the prefix before the next envelope.
+func (r AmandaReceipt) skippableFailure() bool {
+	if r.RepliedAt != 0 {
+		return false
+	}
+	if r.invalidAddress() {
+		return r.BounceReason == "invalid_address" || (r.BounceReason == "" && r.BouncedAt == 0)
+	}
+	return r.Channel == "" && r.State == "rejected" && r.FailureReason == "recipient_rejected" &&
+		r.Reference != "" && r.SentAt == 0 && r.BouncedAt == 0 && r.BounceReason == ""
 }
 
 // Rebuild every earlier position from the immutable proof and the matching
@@ -57,7 +69,7 @@ func checkedPrefix(receipts []AmandaReceipt, proof string, recipients []string) 
 		if !ok || r.Recipient != addr {
 			return nil, 0, ErrPreview
 		}
-		if r.invalidAddress() {
+		if r.skippableFailure() {
 			skipped++
 		} else if !r.accepted() {
 			return nil, 0, ErrPreview

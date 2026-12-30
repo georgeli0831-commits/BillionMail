@@ -169,8 +169,9 @@
 				</n-card>
 			</template>
 			<AmandaPace
-				v-if="status?.interval_seconds && !prepared"
+				v-if="status && (status.interval_seconds || status.bounce_24h) && !prepared"
 				:status="status"
+				:direct="direct"
 				:disabled="locked"
 				:saving="stage === 'pace'"
 				@change="changePace" />
@@ -677,11 +678,13 @@
 						>预计超过所选截止时间，未提交的邮件会停止。请调整时间或分批审核。</strong
 					>
 				</p>
+				<AmandaBounceNotice :count="status?.bounce_24h" :direct="direct" />
 				<p v-if="stage === 'scheduling'" role="status">正在保存定时发送，请稍候…</p>
 				<n-flex v-else-if="stage === 'sending'" class="mt-16px" align="center">
 					<span v-if="waiting" role="status"
 						>已受理 {{ acceptedCount }} 封，<template v-if="skippedCount"
 							>已跳过无效地址 {{ skippedCount }} 个，</template
+						><template v-if="rejectedCount">已拒收 {{ rejectedCount }} 封，</template
 						>共 {{ prepared.recipients.length }} 封。约
 						{{ waiting }} 秒后核对下一封，请保持本页打开。</span
 					>
@@ -755,6 +758,9 @@
 					<li v-for="row in attempts" :key="row.recipient">
 						{{ row.recipient }} ·
 						{{ row.result ? receiptLabel(row.result) : row.pending ? '正在提交' : '结果待核实' }}
+						<strong v-if="row.result && ordinaryBounce(row.result)">
+							· 已退信 · {{ bounceLabel(row.result) }}
+						</strong>
 						{{ row.result?.reference }}
 					</li>
 				</ul>
@@ -841,6 +847,7 @@
 <script setup lang="ts">
 import AmandaWriter from './AmandaWriter.vue'
 import AmandaPace from './AmandaPace.vue'
+import AmandaBounceNotice from './AmandaBounceNotice.vue'
 import AmandaSchedules from './AmandaSchedules.vue'
 import AmandaEngagement from './AmandaEngagement.vue'
 import {
@@ -885,6 +892,8 @@ import {
 	type AmandaReceipt,
 	type PaceChange,
 	bounceLabel,
+	ordinaryRejection,
+	ordinaryBounce,
 	parseInterval,
 	type AmandaPreview,
 	batchCapacity,
@@ -1261,6 +1270,7 @@ const refreshedAttempts = ref(false)
 const sendingPosition = ref(0)
 const acceptedCount = ref(0)
 const skippedCount = ref(0)
+const rejectedCount = ref(0)
 const resumeOnly = ref(false)
 const checkpoint = ref<{
 	remaining: string[]
@@ -2156,6 +2166,8 @@ async function preview() {
 		const value = await request('amanda_preview', snapshot)
 		if (version !== revision || props.disabled || !ready.value || snapshot !== input.value) return
 		prepared.value = readPreview(value, snapshot, eligible.value, status.value!, Date.now() / 1000)
+		if (status.value && prepared.value.bounce_24h !== undefined)
+			status.value.bounce_24h = prepared.value.bounce_24h
 		void nextTick(() => reviewStart.value?.focus({ preventScroll: false }))
 	} catch (error) {
 		if (version === revision)
@@ -2245,6 +2257,9 @@ async function waitForNext(receipt: AmandaReceipt, version: number) {
 		// Check for pauses before marking a new attempt. Server enforces the same
 		// gate at dispatch, including when the user has another open device.
 		const next = readStatus(await request('amanda_status', { review_id: 0 }), [])
+		// Keep the reviewed draft and its receipts intact during the global guard check.
+		if (version === revision && status.value && next.bounce_24h !== undefined)
+			status.value.bounce_24h = next.bounce_24h
 		if (next.batch_paused) return next.pause_reason || '批量发送已暂停。'
 		if (
 			!next.enabled ||
@@ -2288,6 +2303,7 @@ async function send() {
 	message.value = ''
 	acceptedCount.value = 0
 	skippedCount.value = 0
+	rejectedCount.value = 0
 	let interruption = ''
 	for (const [index, recipient] of snapshot.recipients.entries()) {
 		if (index > 0) {
@@ -2339,23 +2355,25 @@ async function send() {
 			if (version !== revision) return
 			if (!matchesReceipt(receipt, recipient)) throw new Error()
 			row.value.result = receipt
-			if (skipInvalid(receipt)) {
-				skippedCount.value++
-				// A skipped address still consumes an attempt. Never skip the normal
-				// cooldown or status check after a malformed/legacy response.
-				if (!receipt.interval_seconds && !prepared.value?.interval_seconds) {
-					interruption = '暂时无法核实发送间隔，已停止本批。'
-					break
-				}
-				continue
-			}
-			if (receipt.state !== 'accepted') {
+			if (skipInvalid(receipt)) skippedCount.value++
+			else if (!snapshot.channel && ordinaryRejection(receipt)) rejectedCount.value++
+			else if (receipt.state !== 'accepted') {
 				interruption = receiptLabel(receipt) + '。'
 				break
+			} else {
+				acceptedCount.value++
+				if (receipt.bounce_reason && (snapshot.channel || !ordinaryBounce(receipt))) {
+					interruption = '已收到退信，' + bounceLabel(receipt) + '。'
+					break
+				}
 			}
-			acceptedCount.value++
-			if (receipt.bounce_reason) {
-				interruption = '已收到退信，' + bounceLabel(receipt) + '。'
+			// Even a rejected submission must observe the cooldown and status guard.
+			if (
+				(receipt.state === 'rejected' || receipt.bounce_reason) &&
+				!receipt.interval_seconds &&
+				!prepared.value?.interval_seconds
+			) {
+				interruption = '暂时无法核实发送间隔，已停止本批。'
 				break
 			}
 		} catch {
@@ -2380,7 +2398,9 @@ async function send() {
 		interruption +
 		(direct.value ? 'DirectMail 已受理 ' : '阿里邮箱已受理 ') +
 		acceptedCount.value +
-		(skippedCount.value ? ' 封，已跳过无效地址 ' + skippedCount.value + ' 个，' : ' 封，') +
+		' 封，' +
+		(skippedCount.value ? '已跳过无效地址 ' + skippedCount.value + ' 个，' : '') +
+		(rejectedCount.value ? '已拒收 ' + rejectedCount.value + ' 封，' : '') +
 		'未提交 ' +
 		rest +
 		' 封。不会自动重发或续发，请刷新额度和回执。'

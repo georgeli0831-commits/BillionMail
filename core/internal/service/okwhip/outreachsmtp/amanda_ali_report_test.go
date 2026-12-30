@@ -84,6 +84,10 @@ func TestAmandaAliClassifications(t *testing.T) {
 	for _, tc := range []struct{ code, reason, kind, detail string }{
 		{"554 ESO_FRECTRL: limit", "收件人不存在", "policy_rejection", "ali_frequency"},
 		{"554 ESO_LOCAL_SPAM: spam", "发送限制", "policy_rejection", "ali_spam"},
+		{"554 <ESO_FRECTRL@example.invalid>", "拒绝接收", "soft_bounce", "needs_review"},
+		{"550 5.1.1 <buyer+ESO_LOCAL_SPAM@example.invalid>", "收件人地址不存在", "hard_bounce", "invalid_address"},
+		{"554 ESO_LOCAL_SPAM:<ESO_FRECTRL@example.invalid>", "发送限制", "policy_rejection", "ali_spam"},
+		{"554 ESO_LOCAL_SPAM@example.invalid，ESO_FRECTRL", "发送限制", "policy_rejection", "ali_frequency"},
 		{"550 5.1.1 User unknown", "收件人地址不存在", "hard_bounce", "invalid_address"},
 		{"552 mailbox not found", "收件人不存在", "hard_bounce", "invalid_address"},
 		{"Domain does not exist", "收件方域名不存在", "hard_bounce", "invalid_domain"},

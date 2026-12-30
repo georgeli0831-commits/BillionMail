@@ -226,14 +226,16 @@ func failureReason(err error) string {
 		return "ali_frequency"
 	case outreachsmtp.ErrAliSpam:
 		return "ali_spam"
+	case outreachsmtp.ErrRecipientRejected:
+		return "recipient_rejected"
 	case outreachsmtp.ErrRejected:
 		return "rejected"
-	case outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage:
+	case outreachsmtp.ErrDisabled, outreachsmtp.ErrCredential, outreachsmtp.ErrIdentity, outreachsmtp.ErrMessage, errCampaignWindow:
 		return "configuration"
 	case outreachsmtp.ErrUnknown, ErrUnavailable:
 		return "unknown"
 	default:
-		return "rejected"
+		return "unknown"
 	}
 }
 
@@ -245,7 +247,7 @@ func storedFailure(state, reason string) string {
 	}
 	if state == "rejected" {
 		switch reason {
-		case "transport", "auth_failed", "invalid_address", "ali_frequency", "ali_spam", "rejected", "configuration":
+		case "transport", "auth_failed", "invalid_address", "ali_frequency", "ali_spam", "rejected", "recipient_rejected", "configuration":
 			return reason
 		}
 	}

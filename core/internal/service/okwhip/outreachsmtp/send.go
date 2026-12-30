@@ -9,6 +9,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -21,14 +22,15 @@ const (
 )
 
 var (
-	ErrDisabled     = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
-	ErrTransport    = errors.New("开发邮箱安全连接或投递失败")
-	ErrAuth         = errors.New("开发邮箱认证失败，已停止本次投递")
-	ErrRejected     = errors.New("开发邮件未获服务器受理")
-	ErrAliFrequency = errors.New("阿里邮箱限制了发送频率，请先核对退信和发送间隔")
-	ErrAliSpam      = errors.New("阿里邮箱反垃圾系统拦截了邮件，请先核对内容和发送方式")
-	ErrHardBounce   = errors.New("收件地址已被服务器明确判定为无效，已加入全局禁发")
-	ErrUnknown      = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
+	ErrDisabled          = errors.New("开发邮箱通道未启用或缺少代理及退订保护")
+	ErrTransport         = errors.New("开发邮箱安全连接或投递失败")
+	ErrAuth              = errors.New("开发邮箱认证失败，已停止本次投递")
+	ErrRejected          = errors.New("开发邮件未获服务器受理")
+	ErrRecipientRejected = errors.New("阿里邮箱未受理此收件人的邮件")
+	ErrAliFrequency      = errors.New("阿里邮箱限制了发送频率，请先核对退信和发送间隔")
+	ErrAliSpam           = errors.New("阿里邮箱反垃圾系统拦截了邮件，请先核对内容和发送方式")
+	ErrHardBounce        = errors.New("收件地址已被服务器明确判定为无效，已加入全局禁发")
+	ErrUnknown           = errors.New("开发邮件受理状态不明，请核对后再处理，勿自动重发")
 )
 
 func enabled() bool {
@@ -174,6 +176,9 @@ func submit(ctx context.Context, client *smtp.Client, msg Message, data []byte) 
 		return rejection(err, ErrTransport, false)
 	}
 	if err := client.Rcpt(msg.To); err != nil {
+		if ProviderOf(msg.Credential) == ProviderAliyun {
+			return aliRecipientRejection(err)
+		}
 		return rejection(err, ErrTransport, true)
 	}
 	w, err := client.Data()
@@ -190,6 +195,69 @@ func submit(ctx context.Context, client *smtp.Client, msg Message, data []byte) 
 	// DATA is accepted. A later disconnect must not cause a duplicate.
 	_ = client.Quit()
 	return nil
+}
+
+var (
+	aliSenderIssue = regexp.MustCompile(`(?i)\b(?:eso_\w+|sender|sending|auth(?:entication)?|relay|spam|policy|account|` +
+		`blacklist(?:ed)?|blocklist(?:ed)?|rate[ -]?limit\w*|too many|(?:daily|send) (?:limit|quota))\b|发件|频率|限流|反垃圾|认证|账号`)
+	aliMailboxIssue = regexp.MustCompile(`(?i)\b(?:(?:mailbox|recipient) (?:is )?(?:full|over quota|quota exceeded|temporarily unavailable|not found|disabled)|` +
+		`(?:invalid|unknown) recipient|no such (?:user|mailbox)|user unknown|bad destination mailbox address syntax)\b|邮箱已满|收件(?:人|地址)(?:不存在|无效|暂时不可用)`)
+	aliPersonalRefusal = regexp.MustCompile(`(?i)\b(?:(?:refused|rejected|blocked) by (?:the )?recipient|` +
+		`recipient (?:has )?(?:refused|rejected|declined) (?:the |this )?(?:message|mail))\b|收件(?:人|方)拒(?:收|绝)`)
+)
+
+// Only a negative RCPT response can establish an individual refusal.
+// Preserve policy and authentication failures even if a conflicting status
+// mentions the destination. Never suppress on free-form text alone.
+func aliRecipientRejection(err error) error {
+	result := rejection(err, ErrTransport, true)
+	if result != ErrRejected && result != ErrHardBounce {
+		return result
+	}
+	var reply *textproto.Error
+	if !errors.As(err, &reply) {
+		return result
+	}
+	switch reply.Code {
+	case 530, 534, 535, 538:
+		return ErrAuth
+	case 450, 451, 452, 501, 550, 551, 552, 553, 554:
+	default:
+		return ErrRejected
+	}
+	// Do not interpret an echoed address as part of the diagnostic.
+	fields := strings.Fields(aliEchoedAddress.ReplaceAllString(reply.Msg, " "))
+	text := strings.Join(fields, " ")
+	if len(fields) == 0 || aliSenderIssue.MatchString(text) {
+		return ErrRejected
+	}
+	if result == ErrHardBounce {
+		return result
+	}
+	status := fields[0]
+	if enhancedStatus.MatchString(status) {
+		if int(status[0]-'0') != reply.Code/100 {
+			return ErrRejected
+		}
+		switch status {
+		case "4.1.1", "4.1.2", "4.1.3", "4.1.4", "4.1.6", "5.1.3", "5.1.4",
+			"4.2.1", "4.2.2", "5.2.1", "5.2.2":
+			return ErrRecipientRejected
+		case "4.0.0", "5.0.0", "4.1.0", "5.1.0", "4.2.0", "5.2.0":
+			// Generic status codes require explicit recipient evidence below.
+		case "5.7.1", "4.7.1":
+			if aliPersonalRefusal.MatchString(text) {
+				return ErrRecipientRejected
+			}
+			return ErrRejected
+		default:
+			return ErrRejected
+		}
+	}
+	if aliMailboxIssue.MatchString(text) || aliPersonalRefusal.MatchString(text) {
+		return ErrRecipientRejected
+	}
+	return ErrRejected
 }
 
 // Only explicit permanent destination failures at RCPT are address evidence.
@@ -210,23 +278,16 @@ func invalidDestination(err error) bool {
 	return false
 }
 
-// Do not let a server-echoed address (e.g. ESO_FRECTRL@example.invalid)
-// turn an ordinary rejection into a policy event for the entire sender.
 func aliSMTPPolicy(err error) error {
 	var reply *textproto.Error
 	if !errors.As(err, &reply) || reply.Code < 400 || reply.Code >= 600 {
 		return nil
 	}
-	for _, token := range strings.Fields(reply.Msg) {
-		if strings.Contains(token, "@") {
-			continue
-		}
-		switch aliPolicyCode(token) {
-		case "ali_frequency":
-			return ErrAliFrequency
-		case "ali_spam":
-			return ErrAliSpam
-		}
+	switch aliPolicyCode(reply.Msg) {
+	case "ali_frequency":
+		return ErrAliFrequency
+	case "ali_spam":
+		return ErrAliSpam
 	}
 	return nil
 }

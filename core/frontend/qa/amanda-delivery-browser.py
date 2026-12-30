@@ -50,7 +50,7 @@ class Fixture(base['Fixture']):
         if action == 'status':
             assert inp in [dict(review_id=0), dict(review_id=1, review_ids=[1])]
             return dict(super().mail(action, dict(review_id=0)), interval_seconds=self.interval, next_send_at=0,
-                        pause_version=17 if self.paused else 0, batch_paused=self.paused,
+                        pause_version=17 if self.paused else 0, batch_paused=self.paused, bounce_24h=7,
                         pause_reason='阿里邮箱限制了发送频率。' if self.paused else '')
         if action == 'batch_draft' and inp['action'] == 'get':
             data = self.batch_result(inp)
@@ -116,6 +116,8 @@ def exercise(browser, width, height, folder, dist):
     try:
         page.goto(origin + '/market?mode=amanda')
         expect(page.locator('.pace')).to_contain_text('批量发送已暂停')
+        expect(page.locator('.pace')).to_contain_text('近 24 小时有 7 封普通退信')
+        expect(page.locator('.bounce-notice[role=status]')).to_contain_text('记录回执后按原间隔继续下一封')
         page.locator('.pace').scroll_into_view_if_needed()
         snap('paused', page.locator('.pace'))
         button('退信明细').click()
@@ -170,6 +172,9 @@ def exercise(browser, width, height, folder, dist):
         page.locator('.pace-dialog .n-checkbox').click()
         button('确认解除暂停').click()
         expect(page.locator('.pause')).to_be_hidden()
+        expect(page.locator('.pace')).to_contain_text('近 24 小时有 7 封普通退信，仅作提醒')
+        expect(page.locator('.pace')).not_to_contain_text('批量发送已暂停')
+        expect(button('解除暂停')).to_have_count(0)
         expect(page.locator('.amanda')).to_contain_text('本次暂停已解除')
         assert len(server.changes) == 2 and server.interval == 120
         page.locator('.quick-groups:visible').get_by_text('展会客户',exact=True).click()

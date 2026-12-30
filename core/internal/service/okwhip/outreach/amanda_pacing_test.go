@@ -141,13 +141,18 @@ func TestAmandaPacePostgres(t *testing.T) {
 	for j := 1; j <= 3; j++ {
 		exec(`INSERT INTO okwhip_mail_feedback(line,reference,mailbox,actor,stamp,kind)
  VALUES('outreach','sample-'||?::text,?,7,?,'soft_bounce')`, j, outreachsmtp.AmandaEmail, now.Unix())
-		if status().BatchPaused != (j == 3) {
-			t.Fatal("incorrect failure threshold", j)
+		if got := status(); !got.Enabled || got.BatchPaused || got.PauseVersion != 0 || got.Bounce24h != j {
+			t.Fatal("ordinary bounces must only update the warning", j, got)
 		}
 	}
-	now = now.Add(2 * 24 * time.Hour)
-	if !status().BatchPaused {
-		t.Fatal("hold elapsed without review")
+	// Duplicate feedback kinds for the same envelope are one failure.
+	exec("INSERT INTO okwhip_mail_feedback(line,reference,mailbox,actor,stamp,kind) VALUES('outreach','sample-2',?,7,?,'hard_bounce')", outreachsmtp.AmandaEmail, now.Unix())
+	if got := status(); got.Bounce24h != 3 || got.BatchPaused || !got.Enabled {
+		t.Fatal("duplicate warning or sender paused", got)
+	}
+	now = now.Add(24 * time.Hour)
+	if got := status(); got.Bounce24h != 0 || got.BatchPaused || !got.Enabled {
+		t.Fatal("expired warning or unexpected pause", got)
 	}
 	count("okwhip_suppressions", 0)
 	count("okwhip_amanda_limits", 0)

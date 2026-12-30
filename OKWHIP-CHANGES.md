@@ -1,5 +1,11 @@
 # Downstream change notices
 
+## 2026-12-30 — Amanda recipient failures
+
+- Show ordinary bounces as a rolling notice. An individual recipient failure no longer pauses the mailbox or trips a cumulative task limit. The last 50 attempts can still produce a hard-bounce warning.
+- Continue immediate and scheduled batches after a confirmed AliMail recipient refusal or invalid address. Each attempt counts against quota and observes the same interval. Only permanent address failures add a suppression.
+- Keep provider holds, complaints, opt-outs, unknown outcomes and owner confirmation in force. Distinguish echoed addresses from provider codes and recognize a specific AliMail notice that follows a generic delivery report.
+
 ## 2026-12-30 — Keep active Amanda batches running
 
 - Removed the fixed four-hour cutoff for active immediate and scheduled batches. The owner can still specify a scheduled cutoff.

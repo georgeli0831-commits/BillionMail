@@ -134,11 +134,18 @@ func (a amandaSnapshot) storeInboxFeedback(ctx context.Context, tx gdb.TX, v out
 	email = strings.ToLower(email)
 	// Only AliMail's own notices carry a UID here. Their original wire From
 	// must never be used to attribute a failure to a DirectMail delivery.
+	// An unclassified DSN can arrive before Ali's specific policy report.
+	// Give that upgrade a fresh event id above any prior acknowledgement.
+	// Replays or less specific reports must not advance the pause version.
 	r, err := tx.Ctx(ctx).GetOne(`INSERT INTO okwhip_mail_feedback(line,reference,kind,mailbox,stamp,actor,reason)
  SELECT 'outreach',reference,?,mailbox,?,actor,? FROM okwhip_outreach_deliveries
  WHERE actor=? AND mailbox=? AND reference=? AND email=? AND state='accepted'
  AND (? OR coalesce(evidence->>'channel','amanda')<>'directmail')
- ON CONFLICT(line,reference,kind) DO NOTHING RETURNING id`, kind, a.now.Unix(), v.Reason, a.actor, a.status.Sender, ref, email, v.UID == 0)
+ ON CONFLICT(line,reference,kind) DO UPDATE SET
+ id=EXCLUDED.id, stamp=EXCLUDED.stamp, reason=EXCLUDED.reason
+ WHERE EXCLUDED.kind='policy_rejection' AND EXCLUDED.reason IN ('ali_frequency','ali_spam')
+ AND okwhip_mail_feedback.reason='' AND okwhip_mail_feedback.mailbox=EXCLUDED.mailbox
+ AND okwhip_mail_feedback.actor=EXCLUDED.actor RETURNING id`, kind, a.now.Unix(), v.Reason, a.actor, a.status.Sender, ref, email, v.UID == 0)
 	if err != nil || r.IsEmpty() || (kind != "hard_bounce" && kind != "unsubscribe") {
 		return err
 	}

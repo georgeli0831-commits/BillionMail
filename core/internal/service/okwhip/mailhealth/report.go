@@ -37,6 +37,7 @@ type Row struct {
 	Unsubscribe7d int    `json:"unsubscribe_7d"`
 	Replies7d     int    `json:"replies_7d"`
 	Paused        string `json:"paused"`
+	BounceWarning string `json:"bounce_warning,omitempty"`
 	// Only administrator status responses include the acknowledgement
 	// version. The read-only summary never exposes event identifiers.
 	PauseVersion string `json:"pause_version,omitempty"`
@@ -66,8 +67,12 @@ type Box struct {
 	activated int64
 }
 
+func (b Box) isAmandaAliyun() bool {
+	return b.Provider == outreachsmtp.ProviderAliyun && !b.Active && b.Name == "Amanda" && b.Email == outreachsmtp.AmandaEmail
+}
+
 func (b Box) limit(now time.Time) int {
-	if b.Provider == outreachsmtp.ProviderAliyun && !b.Active && b.Name == "Amanda" && b.Email == outreachsmtp.AmandaEmail && outreachsmtp.AmandaEnabled() {
+	if b.isAmandaAliyun() && outreachsmtp.AmandaEnabled() {
 		if b.custom > 0 {
 			return b.custom
 		}
@@ -197,10 +202,14 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 		return Report{}, err
 	}
 	total := get(Outreach, "")
+	var amanda *Row
 	for _, b := range configured {
-		limit := b.limit(now)
-		get(Outreach, b.Email).DailyLimit = limit
-		total.DailyLimit += limit
+		row := get(Outreach, b.Email)
+		row.DailyLimit = b.limit(now)
+		total.DailyLimit += row.DailyLimit
+		if b.isAmandaAliyun() {
+			amanda = row
+		}
 	}
 	for _, s := range stats {
 		row := get(s["line"].String(), s["mailbox"].String())
@@ -217,6 +226,7 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 			}
 			return id > 0 || audit > 0
 		}
+		sample, failures := s["sample"].Int(), s["failures"].Int()
 		switch {
 		case row.Mailbox == "" && pending(complaintPause, s["complaint"].Int64(), 0):
 			row.Paused = complaintPause
@@ -224,9 +234,15 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 		case row.Mailbox == "" && 100*s["opted"].Int() > 3*row.SentToday && pending(optOutPause, s["opt"].Int64(), s["audit"].Int64()):
 			row.Paused = optOutPause
 			row.feedbackID, row.auditID = s["opt"].Int64(), s["audit"].Int64()
-		case row.Mailbox != "" && 100*s["failures"].Int() > 2*s["sample"].Int() && pending(bouncePause, s["latest_hard"].Int64(), 0):
-			row.Paused = bouncePause
-			row.feedbackID = s["latest_hard"].Int64()
+		case row.Mailbox != "" && 100*failures > 2*sample:
+			// Amanda's notice tracks the current window independently of
+			// UTC midnight and any past manual acknowledgement.
+			if row == amanda {
+				row.BounceWarning = fmt.Sprintf("最近 %d 封中有 %d 封硬退信，硬退信率超过 2%%，请核对收件地址。", sample, failures)
+			} else if pending(bouncePause, s["latest_hard"].Int64(), 0) {
+				row.Paused = bouncePause
+				row.feedbackID = s["latest_hard"].Int64()
+			}
 		}
 	}
 	failed, err := tx.Ctx(ctx).GetAll(`SELECT DISTINCT f.mailbox FROM okwhip_mail_feedback f
