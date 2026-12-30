@@ -77,8 +77,7 @@ export function resolveStop(
 			: timing.day
 	const end = resolveTime({ ...timing, day, time })
 	if (!end.at) return { error: end.error }
-	if (end.at <= start.at || end.at - start.at > 14400)
-		return { error: '截止时刻应在开始后的 4 小时内。' }
+	if (end.at <= start.at) return { error: '截止时刻需晚于发送时刻。' }
 	return { at: end.at }
 }
 
@@ -117,7 +116,7 @@ export function readSchedules(value: { items: ScheduledItem[]; id?: number }) {
 				(row.stop_at !== undefined &&
 					(!Number.isSafeInteger(row.stop_at) ||
 						row.stop_at <= row.send_at ||
-						row.stop_at - row.send_at > 14400)) ||
+						row.stop_at > 253402300799)) ||
 				typeof row.subject !== 'string' ||
 				typeof row.reason !== 'string' ||
 				typeof row.state !== 'string' ||

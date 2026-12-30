@@ -1,5 +1,40 @@
 package outreach
 
+import "time"
+
+const activeIdleTimeout = time.Hour
+
+// Keep the original signed expiry. A continuation is valid only if this same
+// approval started while fresh and the immediately preceding envelope recently
+// finished. Neither unrelated traffic nor re-opening a page renews the window.
+// dispatchOne still verifies the whole prefix and recomputes the signed review.
+func (st AmandaStatus) manualWindow(proof string, index int, now time.Time) (int64, int64, error) {
+	if index == 0 {
+		expiry, err := checkExpiry(proof, now, amandaTTL)
+		return expiry, expiry, err
+	}
+	first, previous := amandaReference(proof, 0), amandaReference(proof, index-1)
+	var started, finished int64
+	for _, r := range st.Receipts {
+		if r.Reference == first {
+			started = r.startedAt
+		}
+		if r.Reference == previous && (r.accepted() || r.invalidAddress()) {
+			finished = r.finishedAt
+		}
+	}
+	if started <= 0 || finished < started || finished > ceilSecond(now) {
+		return 0, 0, ErrPreview
+	}
+	// The mandatory pacing wait is never charged to the inactivity timeout.
+	deadline := finished + int64(st.IntervalSeconds) + int64(activeIdleTimeout/time.Second)
+	if now.Unix() >= deadline {
+		return 0, 0, ErrPreview
+	}
+	expiry, err := checkExpiry(proof, time.Unix(started, 0), amandaTTL)
+	return expiry, deadline, err
+}
+
 // Only the server's definitive, synchronous invalid-recipient verdict may
 // advance an unaccepted position. Never infer this from a generic rejection,
 // late bounce, or missing HTTP response.

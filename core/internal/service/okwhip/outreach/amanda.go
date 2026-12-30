@@ -21,7 +21,6 @@ import (
 
 const (
 	amandaTTL            = 10 * time.Minute
-	amandaRun            = 4 * time.Hour
 	maxPersonalizedBytes = 768 << 10
 )
 
@@ -70,15 +69,17 @@ type AmandaConfirm struct {
 
 type AmandaReceipt struct {
 	DeliverySignals
-	FailureReason   string `json:"failure_reason,omitempty"`
-	Channel         string `json:"channel,omitempty"`
-	Tracking        bool   `json:"tracking,omitempty"`
-	IntervalSeconds int    `json:"interval_seconds,omitempty"`
-	NextSendAt      int64  `json:"next_send_at,omitempty"`
-	SentAt          int64  `json:"sent_at,omitempty"`
-	Recipient       string `json:"recipient"`
-	Reference       string `json:"reference"`
-	State           string `json:"state"`
+	// Ledger times for checking an active run. Never take these from a client.
+	startedAt, finishedAt int64
+	FailureReason         string `json:"failure_reason,omitempty"`
+	Channel               string `json:"channel,omitempty"`
+	Tracking              bool   `json:"tracking,omitempty"`
+	IntervalSeconds       int    `json:"interval_seconds,omitempty"`
+	NextSendAt            int64  `json:"next_send_at,omitempty"`
+	SentAt                int64  `json:"sent_at,omitempty"`
+	Recipient             string `json:"recipient"`
+	Reference             string `json:"reference"`
+	State                 string `json:"state"`
 }
 
 func (r AmandaReceipt) accepted() bool {
@@ -358,18 +359,13 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 	err := s.transaction(ctx, db, actor, c.lookup(), func(ctx context.Context, tx gdb.TX, a amandaSnapshot) error {
 		// The first submission needs a fresh preview. Later positions also
 		// require a contiguous ledger prefix bound to that exact preview.
-		grace := time.Duration(0)
-		if index > 0 {
-			grace = amandaRun - amandaTTL
-		}
 		var expiry, deadline int64
 		var err error
 		if job == nil {
 			if c.SendAt != 0 {
 				return ErrPreview
 			}
-			expiry, err = checkExpiry(c.Fingerprint, a.now.Add(-grace), amandaTTL+grace)
-			deadline = expiry + int64(grace/time.Second)
+			expiry, deadline, err = a.status.manualWindow(c.Fingerprint, index, a.now)
 		} else {
 			if !activeInboxOwner(ctx, db, actor) {
 				return ErrPermission
@@ -430,7 +426,7 @@ func (s amandaService) dispatchOne(ctx context.Context, db gdb.DB, actor int64, 
 		if c.expired(now) {
 			return errCampaignWindow
 		}
-		if now.Unix() < c.SendAt || now.Unix() >= deadline || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
+		if now.Unix() < c.SendAt || (deadline != 0 && now.Unix() >= deadline) || now.Add(40*time.Second).Truncate(24*time.Hour) != a.now.Truncate(24*time.Hour) {
 			return ErrPreview
 		}
 		email := emails[index]

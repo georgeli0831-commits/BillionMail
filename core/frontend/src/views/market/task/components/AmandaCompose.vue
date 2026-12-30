@@ -305,8 +305,9 @@
 							</div>
 						</div>
 						<small
-							>到点后按名单逐封发送。请提前至少 1 分钟确认，可选未来 30 天。额度每天北京时间 08:00
-							更新，定时不预占额度。超过预定时间 15 分钟仍未开始，该批将停止。</small
+							>不填截止时刻就不设截止时间，早于发送时刻按次日计算。到点后按名单逐封发送。请提前至少
+							1 分钟确认，可选未来 30 天。额度每天北京时间 08:00 更新，定时不预占额度。超过预定时间
+							15 分钟仍未开始，该批将停止。</small
 						>
 					</template>
 				</fieldset>
@@ -587,8 +588,9 @@
 				</section>
 				<p v-else-if="stage !== 'sending'" class="text-secondary">
 					首次发送须在预览后 10 分钟内确认，截止
-					{{ new Date(prepared.expires_at * 1000).toLocaleTimeString() }}。本批从预览起最多连续发送
-					4 小时。
+					{{
+						new Date(prepared.expires_at * 1000).toLocaleTimeString()
+					}}。请保持本页打开。到可发送时间后若中断满 1 小时，需重新审核余件。
 				</p>
 				<section
 					v-if="reviewCopy"
@@ -671,7 +673,9 @@
 				<p v-if="prepared.interval_seconds && prepared.recipients.length > 1" class="mt-12px">
 					每封至少间隔 {{ prepared.interval_seconds }} 秒。仅等待间隔约需
 					{{ Math.ceil(minimumSeconds / 60) }} 分钟。
-					<strong v-if="exceedsWindow">可能超过发送时限，未提交的邮件会停止。建议分批审核。</strong>
+					<strong v-if="exceedsWindow"
+						>预计超过所选截止时间，未提交的邮件会停止。请调整时间或分批审核。</strong
+					>
 				</p>
 				<p v-if="stage === 'scheduling'" role="status">正在保存定时发送，请稍候…</p>
 				<n-flex v-else-if="stage === 'sending'" class="mt-16px" align="center">
@@ -1473,12 +1477,8 @@ const minimumSeconds = computed(
 )
 const exceedsWindow = computed(() => {
 	const batch = prepared.value
-	if (!batch) return false
-	const from = batch.send_at || now.value
-	const until = batch.send_at
-		? batch.stop_at || batch.send_at + 14400
-		: batch.expires_at + continuationSeconds
-	return Math.max(from, batch.next_send_at || 0) + minimumSeconds.value >= until
+	if (!batch?.send_at || !batch.stop_at) return false
+	return Math.max(batch.send_at, batch.next_send_at || 0) + minimumSeconds.value >= batch.stop_at
 })
 const slotTime = computed<{ at?: number; error?: string }>(() =>
 	timing.value.scheduled ? resolveTime(timing.value) : {}
@@ -1772,9 +1772,9 @@ onUnmounted(() => {
 const intervalNotice = '发送间隔已更新。未发送邮件。'
 const resumedNotice = '本次暂停已解除。原批次不会续发，请重新审核。'
 const savedNotice = '每日上限已更新。未发送邮件。'
-// The initial approval expires after ten minutes. Previously accepted items
-// allow the exact same ordered batch to continue until four hours from preview.
-const continuationSeconds = 4 * 3600 - 10 * 60
+// The first dispatch uses the signed approval expiry. Each subsequent deadline
+// is relative to the server's next permitted time, never the client's clock.
+const resumeGraceSeconds = 60 * 60
 const canSetLimit = computed(
 	() => status.value?.can_set_limit === true && status.value.custom_limit !== undefined
 )
@@ -2279,6 +2279,7 @@ async function send() {
 	const version = ++revision
 	const snapshot = input.value
 	const { fingerprint, expires_at } = prepared.value!
+	let deadline = expires_at
 	stage.value = 'sending'
 	stopping.value = false
 	confirming.value = false
@@ -2290,7 +2291,17 @@ async function send() {
 	let interruption = ''
 	for (const [index, recipient] of snapshot.recipients.entries()) {
 		if (index > 0) {
-			interruption = await waitForNext(attempts.value[index - 1].result!, version)
+			const previous = attempts.value[index - 1].result!
+			if (
+				!previous.next_send_at &&
+				(previous.interval_seconds || prepared.value?.interval_seconds)
+			) {
+				interruption = '暂时无法核实下一封可发送时间，请重新审核余件。'
+				break
+			}
+			deadline = previous.next_send_at ? previous.next_send_at + resumeGraceSeconds : expires_at
+			if (deadline * 1000 <= Date.now()) break
+			interruption = await waitForNext(previous, version)
 			if (version !== revision) return
 			if (interruption) break
 		}
@@ -2300,7 +2311,7 @@ async function send() {
 			props.disabled ||
 			!ready.value ||
 			snapshot !== input.value ||
-			(expires_at + (index === 0 ? 0 : continuationSeconds)) * 1000 <= Date.now()
+			deadline * 1000 <= Date.now()
 		)
 			break
 		if (!editor || !status.value?.can_set_limit) break
@@ -2313,7 +2324,7 @@ async function send() {
 			props.disabled ||
 			!ready.value ||
 			snapshot !== input.value ||
-			(expires_at + (index === 0 ? 0 : continuationSeconds)) * 1000 <= Date.now()
+			deadline * 1000 <= Date.now()
 		)
 			break
 		const row = ref<Attempt>({ recipient, pending: true })
@@ -2361,8 +2372,8 @@ async function send() {
 	const count = attempts.value.length
 	const rest = snapshot.recipients.length - count
 	if (rest && !interruption) {
-		const deadline = expires_at + (count ? continuationSeconds : 0)
-		if (deadline * 1000 <= Date.now()) interruption = '已到本批发送时限，请重新审核余件。'
+		if (deadline * 1000 <= Date.now())
+			interruption = count ? '发送中断超时，请重新审核余件。' : '首次确认已过期，请重新审核。'
 		else if (stopping.value) interruption = '已按要求停止发送。'
 	}
 	message.value =

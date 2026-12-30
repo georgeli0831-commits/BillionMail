@@ -37,9 +37,8 @@ func TestAmandaPrefixNeverGuesses(t *testing.T) {
 	}
 }
 
-// Two sheets, one interruption, a fresh approval for untouched recipients,
-// and a second interruption at the normal four-hour proof deadline. Only
-// the recording sink sees the generated .invalid fixture addresses.
+// Two sheets, one interruption, then one approval for all untouched
+// recipients across more than four hours. No real SMTP or wall-clock delay.
 func TestAmandaResumeHundredPostgres(t *testing.T) {
 	db, exec, count := amandaFixture(t)
 	ctx := context.Background()
@@ -119,24 +118,15 @@ func TestAmandaResumeHundredPostgres(t *testing.T) {
 	if _, err := dispatch(mutated, 0); err == nil || n != 10 {
 		t.Fatal("changed mode accepted")
 	}
+	start := now
 	for i := 0; i < 90; i++ {
-		if i == 80 {
-			if _, err := dispatch(c, i); err == nil || n != 90 {
-				t.Fatal("expired approval accepted")
-			}
-			c = approval(rest(90))
-		}
-		pos := i
-		if i >= 80 {
-			pos -= 80
-		}
-		r, err := dispatch(c, pos)
+		r, err := dispatch(c, i)
 		if err != nil || r.State != "accepted" || !r.Tracking {
 			t.Fatalf("resume at %d: %+v %v", i, r, err)
 		}
 		now = now.Add(181 * time.Second)
 	}
-	if n != 100 || len(attempts) != 100 {
+	if now.Sub(start) <= 4*time.Hour || n != 100 || len(attempts) != 100 {
 		t.Fatal("incorrect unique attempt count", n, len(attempts))
 	}
 	count("okwhip_outreach_deliveries WHERE state='accepted'", 99)

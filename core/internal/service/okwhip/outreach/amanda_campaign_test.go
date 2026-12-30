@@ -46,13 +46,13 @@ func TestAmandaCampaignRules(t *testing.T) {
 	if d.validCampaign() {
 		t.Fatal("empty window")
 	}
-	d.StopAt += 14400
+	d.StopAt += 9 * 3600
 	if !d.validCampaign() || d.expired(time.Unix(d.StopAt-1, 0)) || !d.expired(time.Unix(d.StopAt, 0)) {
 		t.Fatal("deadline")
 	}
-	d.StopAt++
+	d.StopAt = 253402300800
 	if d.validCampaign() {
-		t.Fatal("overlong window")
+		t.Fatal("invalid calendar date")
 	}
 }
 

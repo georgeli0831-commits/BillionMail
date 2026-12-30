@@ -16,12 +16,14 @@ const scheduleGrace = 15 * time.Minute
 // against the live snapshot in dispatchOne, never re-sign changed content.
 func (j scheduledJob) admit(ctx context.Context, tx gdb.TX, actor int64, c AmandaConfirm, now time.Time) (int64, int64, error) {
 	index := *c.Index
-	deadline := time.Unix(j.SendAt, 0).Add(amandaRun).Unix()
+	// A continuously running job ends at its owner's optional cutoff, not
+	// after a fixed number of hours. A late start still fails closed.
+	deadline := c.StopAt
 	if index == 0 {
 		deadline = time.Unix(j.SendAt, 0).Add(scheduleGrace).Unix()
 	}
 	if j.ID < 1 || index != j.Accepted+j.skipped || j.SendAt != c.SendAt || !validScheduleTime(time.Unix(j.created, 0), c.SendAt) ||
-		j.hash != scheduleHash(c.Fingerprint) || now.Unix() < j.SendAt || now.Unix() >= deadline {
+		j.hash != scheduleHash(c.Fingerprint) || now.Unix() < j.SendAt || (deadline != 0 && now.Unix() >= deadline) {
 		return 0, 0, ErrScheduleTime
 	}
 	expiry, err := checkExpiry(c.Fingerprint, time.Unix(j.created, 0), amandaTTL)
