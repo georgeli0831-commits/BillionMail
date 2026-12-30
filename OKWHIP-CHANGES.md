@@ -1,5 +1,10 @@
 # Downstream change notices
 
+## 2026-12-30 — Keep active Amanda batches running
+
+- Removed the fixed four-hour cutoff for active immediate and scheduled batches. The owner can still specify a scheduled cutoff.
+- The first manual submission still requires confirmation within ten minutes of preview. Each later position needs the original ordered receipts and a fresh check of the whole approval. An hour of inactivity after the previous envelope's pacing wait requires a new review. The sender limit, consent, suppression, daily quota and pause controls stay in force.
+
 ## 2026-12-30 — Amanda receipts and interrupted batches
 
 - Show fixed failure categories without storing raw SMTP replies. Previously ambiguous outcomes remain ambiguous.

@@ -346,7 +346,7 @@ export function readPreview(
 			(!input.send_at ||
 				!Number.isSafeInteger(input.stop_at) ||
 				input.stop_at <= input.send_at ||
-				input.stop_at - input.send_at > 14400)) ||
+				input.stop_at > 253402300799)) ||
 		result.channel !== input.channel ||
 		(result.missing_subscriptions !== undefined &&
 			(result.enabled ||

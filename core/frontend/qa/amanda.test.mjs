@@ -799,25 +799,50 @@ test('owner changes to any list, invalid ids or a partial, reordered preview inv
 	assert.equal(helpers.parseBatchCount('1000', 1000), 1000)
 })
 
-test('only an already started sequence can continue past ten minutes and stops at the batch deadline', async () => {
-	let elapsed = 0
-	const { page, dispatches } = await mount({
-		clock: { now: () => Date.now() + elapsed },
+test('first approval lasts ten minutes, then each receipt grants one hour from the next server-permitted time', async () => {
+	const start = Math.floor(Date.now() / 1000)
+	let time = start * 1000
+	const stamps = []
+	const { page, dispatches, draftCalls } = await mount({
+		status: { ...pacing, interval_seconds: 180 },
+		clock: { now: () => time },
+		timer(callback, delay) {
+			if (!stamps.length || delay > 500) return setTimeout(callback, delay)
+			// Simulate sleeping through the interval. First wake one second before
+			// the server-based deadline, then exactly at the new one.
+			time += (245 + (stamps.length === 1 ? 3599 : 3600)) * 1000
+			queueMicrotask(callback)
+		},
 		dispatch(input) {
-			elapsed = input.index === 0 ? 660_000 : 14_401_000
-			return receipt(input.recipients[input.index], 'accepted', input.index + 1)
+			stamps.push(time)
+			return {
+				...receipt(input.recipients[input.index], 'accepted', input.index + 1),
+				interval_seconds: 180,
+				next_send_at: time / 1000 + 245,
+			}
 		},
 	})
 	await review(page)
 	await page.send()
 	assert.equal(dispatches().length, 2)
+	assert.equal(draftCalls.filter(c => c.action === 'mark').length, 2)
+	assert.match(page.message.value, /发送中断超时/)
 	assert.match(page.message.value, /未提交 1 封/)
+	let elapsed = 0
 	const later = await mount({ clock: { now: () => Date.now() + elapsed } })
-	elapsed = 0
 	await review(later.page)
 	elapsed = 601_000
 	await later.page.send()
 	assert.equal(later.dispatches().length, 0)
+})
+
+test('a paced receipt without a next permitted time never extends approval or marks another address', async () => {
+	const { page, dispatches, draftCalls } = await mount({ status: { ...pacing } })
+	await review(page)
+	await page.send()
+	assert.equal(dispatches().length, 1)
+	assert.equal(draftCalls.filter(c => c.action === 'mark').length, 1)
+	assert.match(page.message.value, /无法核实下一封可发送时间/)
 })
 
 test('Mac loses acknowledgement on the third message. A tablet restores only unsent copies and requires fresh approval', async () => {
@@ -1344,9 +1369,13 @@ test('only a valid schedule list can display a pending cancellation control', ()
 		reason: '',
 	}
 	assert.deepEqual(scheduling.readSchedules({ items: [row] }), [row])
+	const extended = { ...row, stop_at: row.send_at + 8 * 3600 }
+	assert.deepEqual(scheduling.readSchedules({ items: [extended] }), [extended])
 	for (const items of [
 		[row, row],
 		[{ ...row, accepted: 2 }],
+		[{ ...row, stop_at: row.send_at }],
+		[{ ...row, stop_at: 253402300800 }],
 		[{ ...row, id: 0 }],
 		[{ ...row, state: 'unknown' }],
 		null,
@@ -1603,14 +1632,42 @@ test('review binds the actual sending identity, recipient variants and exact dea
 	assert.equal(dispatches().length, 0)
 })
 
-test('deadline supports local midnight and rejects DST gaps, folds and excess windows', () => {
+test('deadline supports local midnight and long windows, rejecting DST gaps, folds and equal times', () => {
 	const timing = { ...tomorrow(), time: '23:45' }
 	assert.equal(scheduling.resolveStop(timing, '00:15').at - scheduling.resolveTime(timing).at, 1800)
-	assert.ok(scheduling.resolveStop(timing, '03:46').error)
+	assert.equal(scheduling.resolveStop(timing, '03:46').at - scheduling.resolveTime(timing).at, 14460)
 	assert.ok(scheduling.resolveStop(timing, '23:45').error)
 	const ny = { ...timing, time:'00:30', zone:'America/New_York' }
 	assert.match(scheduling.resolveStop({ ...ny, day:'2026-03-08' }, '02:30').error, /夏令时/)
 	assert.match(scheduling.resolveStop({ ...ny, day:'2026-11-01' }, '01:30').error, /夏令时/)
+})
+
+test('scheduled batches without a cutoff have no time cap, explicit cutoffs warn only when needed', async () => {
+	for (const [stopTime, seconds, warning] of [['', 0, false], ['04:30', 25200, false], ['02:00', 16200, true]]) {
+		const mounted = await mount({
+			status: { ...pacing, interval_seconds: 180, remaining: 100, daily_limit: 100 },
+			schedule: ({ draft }) => ({
+				id: 9,
+				items: [{
+					id: 9, subject: draft.subject, send_at: draft.send_at, stop_at: draft.stop_at,
+					total: 100, accepted: 0, state: 'pending', reason: '',
+				}],
+			}),
+		})
+		const { page, calls, dispatches } = mounted
+		await loadLists(mounted, 100)
+		page.timing.value = tomorrow()
+		page.stopTime.value = stopTime
+		await review(page)
+		assert.equal(page.minimumSeconds.value, 99 * 180)
+		assert.equal(page.exceedsWindow.value, warning)
+		const input = calls.find(c => c.action === 'amanda_preview').input
+		if (seconds) assert.equal(input.stop_at - input.send_at, seconds)
+		else assert.equal('stop_at' in input, false)
+		await page.schedule()
+		assert.deepEqual(calls.find(c => c.action === 'amanda_schedule').input.draft, input)
+		assert.equal(dispatches().length, 0)
+	}
 })
 
 test('DirectMail safely reselects subscribers, resets approval and refuses invalid positions', async () => {
@@ -1739,9 +1796,10 @@ test('only a confirmed invalid destination can be skipped, with full cooldown an
 				stamps.push(time)
 				if (input.index === 1 && pause) Object.assign(status, pausing)
 				const email = input.recipients[input.index]
-				return input.index === 1
-					? { ...receipt(email, 'rejected', 2), interval_seconds: 180, failure_reason: 'invalid_address' }
+				const row = input.index === 1
+					? { ...receipt(email, 'rejected', 2), failure_reason: 'invalid_address' }
 					: receipt(email, 'accepted', input.index + 1)
+				return { ...row, interval_seconds: 180, next_send_at: Math.ceil(time / 1000) + 180 }
 			},
 		})
 		await review(page)
@@ -1819,7 +1877,7 @@ test('saved 100-person draft with 9 acceptances and 1 rejection reopens safely o
 	}
 	let time = Date.now()
 	const stamps = []
-	const { page, dispatches } = await mount({
+	const { page, dispatches, calls } = await mount({
 		server, status, withoutSelection: true,
 		globalStatus: { ...pacing, interval_seconds: 180 },
 		clock: { now: () => time },
@@ -1839,6 +1897,7 @@ test('saved 100-person draft with 9 acceptances and 1 rejection reopens safely o
 			const row = {
 				...receipt(input.recipients[input.index], 'accepted', 10 + stamps.length),
 				tracking: true, interval_seconds: 180, sent_at: Math.floor(time / 1000),
+				next_send_at: Math.ceil(time / 1000) + 180,
 			}
 			status.receipts.push(row)
 			return row
@@ -1862,16 +1921,11 @@ test('saved 100-person draft with 9 acceptances and 1 rejection reopens safely o
 	await review(page)
 	assert.equal(page.prepared.value.personalized[0].body, 'Letter 10')
 	assert.equal(page.prepared.value.design.blocks[3].href, layout.blocks[3].href)
+	assert.equal(page.exceedsWindow.value, false)
 	await page.send()
-	assert.equal(stamps.length, 80)
-	assert.match(page.message.value, /发送时限/)
-	assert.deepEqual([...page.checkpoint.value.remaining], eligible.slice(90))
-	await page.selectUnsubmitted()
-	assert.equal(page.input.value.tracking, true)
-	await page.send()
-	assert.equal(stamps.length, 80)
-	await review(page)
-	await page.send()
+	assert.equal(stamps.length, 90)
+	assert.ok(stamps.at(-1) - stamps[0] >= 267 * 60_000)
+	assert.equal(calls.filter(c => c.action === 'amanda_preview').length, 1)
 	assert.ok(stamps.slice(1).every((stamp, i) => stamp - stamps[i] >= 180_000))
 	const sent = dispatches().map(({ input }) => input.recipients[input.index])
 	assert.deepEqual(sent, eligible.slice(10))

@@ -10,7 +10,7 @@ import (
 
 const directMail = "directmail"
 
-var errCampaignWindow = errors.New("发送截止时间必须晚于开始时间，最长 4 小时。已到截止时间的批次请重新审核")
+var errCampaignWindow = errors.New("发送截止时间必须晚于开始时间。已到截止时间的批次请重新审核")
 
 // Version labels are signed alongside the final per-recipient copy. Refuse
 // gaps, unbalanced assignments and more than one variant per recipient.
@@ -18,7 +18,7 @@ func (d AmandaDraft) validCampaign() bool {
 	if d.Channel != "" && d.Channel != directMail {
 		return false
 	}
-	if d.StopAt != 0 && (d.SendAt <= 0 || d.StopAt <= d.SendAt || d.StopAt-d.SendAt > int64(amandaRun/time.Second)) {
+	if d.StopAt != 0 && (d.SendAt <= 0 || d.StopAt <= d.SendAt || d.StopAt > 253402300799) {
 		return false
 	}
 	if d.Variants == nil {
