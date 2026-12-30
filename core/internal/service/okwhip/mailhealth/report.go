@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	Resend         = "resend"
-	Outreach       = "outreach"
-	complaintPause = "收到投诉，需人工恢复"
-	bouncePause    = "最近最多 50 封硬退信率超过 2%"
-	optOutPause    = "今日退订率超过 3%"
-	authPause      = "SMTP 认证失败，请更新凭据并重新启用"
+	Resend            = "resend"
+	Outreach          = "outreach"
+	complaintPause    = "收到投诉，需人工恢复"
+	bouncePause       = "最近最多 50 封硬退信率超过 2%"
+	optOutPause       = "今日退订率超过 3%"
+	amandaOptOutPause = "今日退订率超过 50%"
+	authPause         = "SMTP 认证失败，请更新凭据并重新启用"
 )
 
 var ErrHeld = errors.New("mail delivery paused")
@@ -145,6 +146,19 @@ SELECT line,COALESCE(mailbox,'') AS mailbox, COUNT(*) FILTER(WHERE sent_at>=? AN
 
 type key struct{ line, mailbox string }
 
+// The numerator can include today's withdrawals on older messages. In Amanda
+// mode there is no rate until the channel has an accepted delivery today.
+func dailyOptOutReason(amandaMode bool, opted, accepted int) string {
+	if amandaMode {
+		if accepted > 0 && opted > accepted/2 {
+			return amandaOptOutPause
+		}
+	} else if 100*opted > 3*accepted {
+		return optOutPause
+	}
+	return ""
+}
+
 // U3 can be installed before U2. Never create U2 tables on a read, and
 // never ignore an incomplete migration or a missing enabled U2 ledger.
 func u2Installed(ctx context.Context, tx gdb.TX) (bool, error) {
@@ -211,6 +225,9 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 			amanda = row
 		}
 	}
+	// Amanda and Workspace are mutually exclusive sending modes. Keep the
+	// existing per-channel UTC counters and require the exact AliMail identity.
+	amandaMode := amanda != nil && outreachsmtp.AmandaEnabled()
 	for _, s := range stats {
 		row := get(s["line"].String(), s["mailbox"].String())
 		row.SentToday = s["today"].Int()
@@ -227,13 +244,20 @@ func summaryTx(ctx context.Context, tx gdb.TX, now time.Time) (Report, error) {
 			return id > 0 || audit > 0
 		}
 		sample, failures := s["sample"].Int(), s["failures"].Int()
+		var optReason string
+		if row.Mailbox == "" {
+			optReason = dailyOptOutReason(row.Line == Outreach && amandaMode, s["opted"].Int(), row.SentToday)
+		}
+		optID, auditID := s["opt"].Int64(), s["audit"].Int64()
 		switch {
 		case row.Mailbox == "" && pending(complaintPause, s["complaint"].Int64(), 0):
 			row.Paused = complaintPause
 			row.feedbackID = s["complaint"].Int64()
-		case row.Mailbox == "" && 100*s["opted"].Int() > 3*row.SentToday && pending(optOutPause, s["opt"].Int64(), s["audit"].Int64()):
-			row.Paused = optOutPause
-			row.feedbackID, row.auditID = s["opt"].Int64(), s["audit"].Int64()
+		// Also honor acknowledgements from before the Amanda threshold change.
+		case optReason != "" && pending(optOutPause, optID, auditID) &&
+			(optReason == optOutPause || pending(optReason, optID, auditID)):
+			row.Paused = optReason
+			row.feedbackID, row.auditID = optID, auditID
 		case row.Mailbox != "" && 100*failures > 2*sample:
 			// Amanda's notice tracks the current window independently of
 			// UTC midnight and any past manual acknowledgement.

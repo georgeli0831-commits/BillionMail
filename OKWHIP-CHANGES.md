@@ -1,5 +1,10 @@
 # Downstream change notices
 
+## 2026-12-30 — Amanda daily unsubscribe threshold
+
+- In Amanda mode, pause the outreach channel only when today's unsubscribe count exceeds half its accepted deliveries. There is no rate until the first acceptance. Individual opt-outs continue to suppress the recipient immediately.
+- Preserve UTC reporting, complaint holds, acknowledged events, sending limits and the original threshold for Resend and non-Amanda modes.
+
 ## 2026-12-30 — Amanda recipient failures
 
 - Show ordinary bounces as a rolling notice. An individual recipient failure no longer pauses the mailbox or trips a cumulative task limit. The last 50 attempts can still produce a hard-bounce warning.
