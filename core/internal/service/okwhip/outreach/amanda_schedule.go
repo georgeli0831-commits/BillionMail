@@ -49,6 +49,7 @@ type scheduledCopy struct {
 }
 type scheduledJob struct {
 	AmandaScheduleItem
+	skipped int // Only the active worker can advance. Interrupted jobs never restart.
 	created int64
 	hash    string
 	copy    scheduledCopy

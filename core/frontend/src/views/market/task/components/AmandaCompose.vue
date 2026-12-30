@@ -69,7 +69,7 @@
 			<fieldset
 				v-if="status?.directmail_from && !prepared && !otherCampaign && activeId"
 				class="timing"
-				:disabled="locked">
+				:disabled="locked || resumeOnly">
 				<legend>发信方式</legend>
 				<div class="modes">
 					<label><input v-model="direct" type="radio" :value="false" />Amanda 商务邮件</label>
@@ -203,6 +203,36 @@
 			role="status"
 			>{{ message }}</n-alert
 		>
+		<section
+			v-if="checkpoint && !prepared && activeId && !otherCampaign && status?.can_set_limit"
+			class="resume-panel"
+			aria-label="继续未提交的邮件">
+			<strong
+				>本名单已尝试 {{ checkpoint.attempted }} 人 · 未提交
+				{{ checkpoint.remaining.length }} 人</strong
+			>
+			<p>已受理、退信、未受理和结果待核实的地址都不补发。</p>
+			<template v-if="checkpoint.remaining.length && !resumeOnly">
+				<p v-if="checkpoint.tracked && design && status.tracking_available">
+					点击续发将沿用打开和点击记录。可在审核前关闭。
+				</p>
+				<p v-else-if="checkpoint.tracked">
+					当前无法恢复打开和点击记录，请先核对图文模板和追踪设置。
+				</p>
+				<p>沿用 {{ checkpoint.direct ? 'DirectMail' : 'Amanda' }}，核对并确认后才会发送。</p>
+				<n-button
+					type="primary"
+					:disabled="disabled || working || (draftProblem && !needsRefresh)"
+					@click="selectUnsubmitted">
+					仅续发未提交的 {{ checkpoint.remaining.length }} 人
+				</n-button>
+			</template>
+			<template v-else-if="resumeOnly">
+				<p>续发模式已开启，只能从未提交的名单中勾选。请核对收件人和邮件内容。</p>
+				<p v-if="checkpoint.tracked && !tracking">本次未开启打开和点击记录，请核对下方选项。</p>
+				<n-button :disabled="locked" @click="leaveResume">退出续发模式</n-button>
+			</template>
+		</section>
 		<slot
 			name="recipients"
 			:reopened="!!reopened"
@@ -290,7 +320,7 @@
 				<p v-if="repeatCount" role="status" class="repeat-note">
 					已选中 {{ repeatCount }} 位发过邮件的客户。上次发送时间按北京时间显示。
 				</p>
-				<p v-if="refreshedAttempts" class="text-secondary mt-8px" role="status">
+				<p v-if="refreshedAttempts && !resumeOnly" class="text-secondary mt-8px" role="status">
 					已保留未提交的勾选。刚发过的邮箱需要再次勾选，结果待核实的邮箱暂不可选。
 				</p>
 				<n-flex class="mt-12px" align="center">
@@ -508,6 +538,9 @@
 						(prepared.review_ids ?? [prepared.review_id]).join('、#')
 					}}
 				</p>
+				<p v-if="prepared.resume_only" role="status">
+					本次仅续发未提交的收件人，不重发已尝试的地址。
+				</p>
 				<n-alert v-if="reason" type="warning" role="status" class="mb-12px">{{ reason }}</n-alert>
 				<div v-if="prepared.missing_subscriptions?.length" class="mb-12px">
 					<details class="my-8px">
@@ -643,7 +676,9 @@
 				<p v-if="stage === 'scheduling'" role="status">正在保存定时发送，请稍候…</p>
 				<n-flex v-else-if="stage === 'sending'" class="mt-16px" align="center">
 					<span v-if="waiting" role="status"
-						>已受理 {{ sendingPosition }} 封，共 {{ prepared.recipients.length }} 封。约
+						>已受理 {{ acceptedCount }} 封，<template v-if="skippedCount"
+							>已跳过无效地址 {{ skippedCount }} 个，</template
+						>共 {{ prepared.recipients.length }} 封。约
 						{{ waiting }} 秒后核对下一封，请保持本页打开。</span
 					>
 					<span v-else role="status"
@@ -705,19 +740,17 @@
 				<ul aria-live="polite">
 					<li v-for="row in identity.receipts" :key="row.reference">
 						<bdi>{{ row.recipient }}</bdi> ·
-						<strong v-if="row.bounce_reason">已退信 · {{ bounceLabel(row) }}</strong>
+						<strong v-if="row.failure_reason">{{ receiptLabel(row) }}</strong>
+						<strong v-else-if="row.bounce_reason">已退信 · {{ bounceLabel(row) }}</strong>
 						<template v-else
-							>{{ dispositions[row.state]
-							}}{{ row.state === 'accepted' ? '，未见退信' : '' }}</template
+							>{{ receiptLabel(row) }}{{ row.state === 'accepted' ? '，未见退信' : '' }}</template
 						>
 						<span v-if="row.replied_at"> · 已回复</span>
 						· {{ row.reference }}
 					</li>
 					<li v-for="row in attempts" :key="row.recipient">
 						{{ row.recipient }} ·
-						{{
-							row.result ? dispositions[row.result.state] : row.pending ? '正在提交' : '结果待核实'
-						}}
+						{{ row.result ? receiptLabel(row.result) : row.pending ? '正在提交' : '结果待核实' }}
 						{{ row.result?.reference }}
 					</li>
 				</ul>
@@ -853,7 +886,8 @@ import {
 	batchCapacity,
 	canRepeat,
 	fitsDesignRequest,
-	dispositions,
+	receiptLabel,
+	skipInvalid,
 	hold,
 	matchesReceipt,
 	maxBatchSize,
@@ -1221,14 +1255,99 @@ type Attempt = { recipient: string; pending: boolean; result?: AmandaReceipt }
 const attempts = ref<Attempt[]>([])
 const refreshedAttempts = ref(false)
 const sendingPosition = ref(0)
+const acceptedCount = ref(0)
+const skippedCount = ref(0)
+const resumeOnly = ref(false)
+const checkpoint = ref<{
+	remaining: string[]
+	attempted: number
+	tracked: boolean
+	direct: boolean
+}>()
 // A broken HTTP response does not prove the provider never saw the message.
 const unresolved = ref(new Set<string>())
+
+// Only the saved selection is eligible, never the whole imported sheet. Freeze the
+// offer between reviews so a new receipt cannot move the current send's cursor.
+function updateCheckpoint(selection: string[], snapshot?: AmandaInput) {
+	const receipts = status.value?.receipts ?? []
+	const seen = new Set([
+		...unresolved.value,
+		...receipts.map(row => row.recipient),
+		...attempts.value.map(row => row.recipient),
+	])
+	// A quota/receipt refresh must not silently unlock an explicit resume or let
+	// another device expand the selection beyond the scope the owner chose.
+	if (resumeOnly.value && !snapshot) {
+		const previous = checkpoint.value
+		if (!previous || !seen.size) throw new Error('Missing resume checkpoint')
+		const scope = new Set(previous.remaining)
+		checkpoint.value = {
+			...previous,
+			attempted: seen.size,
+			remaining: selection.filter(email => scope.has(email) && !seen.has(email)),
+		}
+		return
+	}
+	const last = receipts.at(-1)
+	checkpoint.value = seen.size
+		? {
+				remaining: selection.filter(email => !seen.has(email)),
+				attempted: seen.size,
+				tracked: snapshot ? !!snapshot.tracking : !!last?.tracking,
+				direct: (snapshot ?? last)?.channel === 'directmail',
+			}
+		: undefined
+}
+
+async function selectUnsubmitted() {
+	const plan = checkpoint.value
+	if (!plan?.remaining.length || props.disabled || working.value || resumeOnly.value) return
+	// A stopped page must reconcile marks and receipts first. Never apply a
+	// stale button to a different list or a changed scope after an async read.
+	const key = JSON.stringify(lookup.value)
+	if (needsRefresh.value) await refresh()
+	if (
+		locked.value ||
+		draftProblem.value ||
+		!status.value?.can_set_limit ||
+		!checkpoint.value ||
+		key !== JSON.stringify(lookup.value)
+	)
+		return
+	if (JSON.stringify(plan) !== JSON.stringify(checkpoint.value)) {
+		message.value = '回执或名单有变化，请重新核对续发人数。'
+		return
+	}
+	if (plan.direct && !status.value.directmail_ready) {
+		message.value = '原批次使用 DirectMail。请先检查发信设置，不会改用 Amanda 发送。'
+		return
+	}
+	countText.value = ''
+	resumeOnly.value = true
+	direct.value = plan.direct
+	selected.value = [...plan.remaining]
+	tracking.value = plan.tracked && !!design.value && !!status.value.tracking_available
+	message.value = ''
+}
+
+function leaveResume() {
+	if (locked.value) return
+	resumeOnly.value = false
+	tracking.value = false
+}
+
 const blocked = computed(() => {
 	const map = new Map<string, string>()
+	if (resumeOnly.value) {
+		const permitted = new Set(checkpoint.value?.remaining)
+		for (const email of eligible.value)
+			if (!permitted.has(email)) map.set(email, '不在本次续发范围')
+	}
 	for (const email of unresolved.value) map.set(email, '请核实回执')
 	for (const row of status.value?.receipts ?? [])
 		if (!canRepeat(row))
-			map.set(row.recipient, row.state === 'accepted' ? '请核实回执' : dispositions[row.state])
+			map.set(row.recipient, row.state === 'accepted' ? '请核实回执' : receiptLabel(row))
 	return map
 })
 // Draft evidence follows eligible order. The final preview follows the
@@ -1419,6 +1538,7 @@ const working = computed(() => stage.value !== 'idle' || !!prepared.value || sav
 const locked = computed(() => props.disabled || working.value || needsRefresh.value)
 const input = computed<AmandaInput>(() => ({
 	...lookup.value,
+	...(resumeOnly.value ? { resume_only: true } : {}),
 	...(slotTime.value.at ? { send_at: slotTime.value.at } : {}),
 	...(stopSlot.value.at ? { stop_at: stopSlot.value.at } : {}),
 	...(direct.value ? { channel: 'directmail' as const } : {}),
@@ -1489,6 +1609,7 @@ watch(
 		personal,
 		finalCopies,
 		timing,
+		resumeOnly,
 		tracking,
 		direct,
 		experiment,
@@ -1793,6 +1914,8 @@ function edit() {
 }
 function reset() {
 	waiting.value = 0
+	checkpoint.value = undefined
+	resumeOnly.value = false
 	experiment.value = undefined
 	experimentPending.value = false
 	stopTime.value = ''
@@ -1939,6 +2062,7 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 			value.can_set_limit === true &&
 			(!editor ||
 				needsRefresh.value ||
+				checkpoint.value ||
 				unresolved.value.size > 0 ||
 				(reopened.value && !editor.dirty))
 		if (restore) {
@@ -1971,7 +2095,7 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 				overrides.value = Object.fromEntries(
 					d.copies
 						.filter(c => {
-							if (blocked.value.has(c.recipient)) return false
+							if (!resumeOnly.value && blocked.value.has(c.recipient)) return false
 							// Re-link only copies exactly reproducible from this list.
 							// Keep per-person edits and snapshots with missing or changed profiles intact.
 							const copy = makeCopy(c.recipient, personFor(c.recipient))
@@ -1980,13 +2104,11 @@ async function loadStatus(initial = false, firstStatus?: AmandaStatus) {
 						.map(c => [c.recipient, c])
 				)
 				fieldMode.value = d.individual
-				// Refresh after a partial send starts with untouched recipients.
-				// Prior successes stay selectable for a deliberate repeat.
-				const justAttempted = new Set(attempts.value.map(item => item.recipient))
-				refreshedAttempts.value = justAttempted.size > 0
-				selected.value = d.recipients.filter(
-					email => !blocked.value.has(email) && !justAttempted.has(email)
-				)
+				// Reopening or refreshing repeatedly must never preselect a prior attempt.
+				// Prior successes stay selectable for a deliberate repeat outside resume mode.
+				updateCheckpoint(d.recipients)
+				refreshedAttempts.value = !!checkpoint.value
+				selected.value = [...(checkpoint.value?.remaining ?? d.recipients)]
 			}
 		} else {
 			if (reopened.value && !editor) throw new Error()
@@ -2163,7 +2285,8 @@ async function send() {
 	approved.value = false
 	attempts.value = []
 	message.value = ''
-	let accepted = 0
+	acceptedCount.value = 0
+	skippedCount.value = 0
 	let interruption = ''
 	for (const [index, recipient] of snapshot.recipients.entries()) {
 		if (index > 0) {
@@ -2205,27 +2328,51 @@ async function send() {
 			if (version !== revision) return
 			if (!matchesReceipt(receipt, recipient)) throw new Error()
 			row.value.result = receipt
-			if (receipt.state !== 'accepted' || receipt.bounce_reason) break
-			accepted++
+			if (skipInvalid(receipt)) {
+				skippedCount.value++
+				// A skipped address still consumes an attempt. Never skip the normal
+				// cooldown or status check after a malformed/legacy response.
+				if (!receipt.interval_seconds && !prepared.value?.interval_seconds) {
+					interruption = '暂时无法核实发送间隔，已停止本批。'
+					break
+				}
+				continue
+			}
+			if (receipt.state !== 'accepted') {
+				interruption = receiptLabel(receipt) + '。'
+				break
+			}
+			acceptedCount.value++
+			if (receipt.bounce_reason) {
+				interruption = '已收到退信，' + bounceLabel(receipt) + '。'
+				break
+			}
 		} catch {
 			if (version !== revision) return
+			interruption = '未能确认最后一封的结果，请核对回执，勿重复发送。'
 			break
 		} finally {
 			row.value.pending = false
 		}
 	}
 	for (const row of attempts.value) unresolved.value.add(row.recipient)
+	updateCheckpoint(snapshot.recipients, snapshot)
+	resumeOnly.value = false
 	const count = attempts.value.length
 	const rest = snapshot.recipients.length - count
+	if (rest && !interruption) {
+		const deadline = expires_at + (count ? continuationSeconds : 0)
+		if (deadline * 1000 <= Date.now()) interruption = '已到本批发送时限，请重新审核余件。'
+		else if (stopping.value) interruption = '已按要求停止发送。'
+	}
 	message.value =
 		interruption +
 		(direct.value ? 'DirectMail 已受理 ' : '阿里邮箱已受理 ') +
-		accepted +
-		' 封，未提交 ' +
+		acceptedCount.value +
+		(skippedCount.value ? ' 封，已跳过无效地址 ' + skippedCount.value + ' 个，' : ' 封，') +
+		'未提交 ' +
 		rest +
-		' 封。' +
-		(accepted < count ? '请核实最后一封的结果。' : '') +
-		'不会自动重发或续发，请刷新额度和回执。'
+		' 封。不会自动重发或续发，请刷新额度和回执。'
 	needsRefresh.value = true
 	stage.value = 'idle'
 	edit()
@@ -2234,6 +2381,22 @@ async function send() {
 </script>
 
 <style scoped>
+.resume-panel {
+	margin-block: 12px;
+	padding: 14px;
+	border: 1px solid var(--color-border-1, #d1dfd3);
+	border-radius: 8px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+.resume-panel p {
+	margin: 4px 0;
+}
+.resume-panel button {
+	margin-top: 8px;
+	max-width: 100%;
+	min-height: 40px;
+}
 .tracking-option {
 	margin: 12px 0;
 	padding: 12px;

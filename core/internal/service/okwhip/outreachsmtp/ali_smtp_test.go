@@ -25,6 +25,12 @@ func TestAliMailImplicitTLS(t *testing.T) {
 		{"auth-fail", false, ErrAuth, true, false, false},
 		{"no-receipt", false, ErrUnknown, true, true, true},
 		{"invalid-address", false, ErrHardBounce, true, true, false},
+		{"ali-frequency", false, ErrAliFrequency, true, true, false},
+		{"ali-auth-limit", false, ErrAliFrequency, true, false, false},
+		{"ali-policy-over-address", false, ErrAliSpam, true, true, false},
+		{"ali-after-data", false, ErrAliSpam, true, true, true},
+		{"ali-other", false, ErrRejected, true, true, false},
+		{"ali-echo", false, ErrRejected, true, true, false},
 		{"success", false, nil, true, true, true},
 		{"no-plain", false, nil, true, true, true},
 	} {

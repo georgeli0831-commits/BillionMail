@@ -35,6 +35,9 @@
 				<div class="muted">
 					{{ inZone(item.send_at, beijing) }} · 共 {{ item.total }} 封，已受理
 					{{ item.accepted }} 封
+					<span v-if="item.state === 'completed' && item.accepted < item.total">
+						· 已跳过 {{ item.total - item.accepted }} 封
+					</span>
 				</div>
 				<p v-if="item.reason">{{ item.reason }}</p>
 				<template v-if="cancelId === item.id && item.state === 'pending'">

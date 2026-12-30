@@ -59,7 +59,19 @@ func (a *amandaSnapshot) loadSelections(ctx context.Context, tx gdb.TX, in Amand
 		args = append(args, strconv.FormatInt(id, 10))
 	}
 	marks := strings.Repeat("?,", len(ids)-1) + "?"
+	// Older reviewed batches did not snapshot tracking in evidence. Only
+	// the original reference's issued open token proves tracking was enabled.
+	legacy := "FALSE"
+	installed, err := tx.Ctx(ctx).GetOne("SELECT to_regclass('okwhip_amanda_tracking') IS NOT NULL AS ready")
+	if err != nil {
+		return err
+	}
+	if installed["ready"].Bool() {
+		legacy = "EXISTS (SELECT 1 FROM okwhip_amanda_tracking t WHERE t.reference=root.reference AND t.slot=-1)"
+	}
 	rows, err := tx.Ctx(ctx).GetAll(`SELECT root.reference,root.state,root.sent_at,root.evidence->>'delivery_address' AS recipient,
+ root.evidence->>'failure_reason' AS failure_reason, COALESCE(root.evidence->'tracking'='true'::jsonb, `+legacy+`) AS tracked,
+ CASE WHEN root.evidence->>'channel'='directmail' THEN 'directmail' ELSE '' END AS channel,
  delivery.reason, delivery.bounced_at, response.replied_at
  FROM okwhip_outreach_deliveries root `+deliveryJoins+`
  WHERE root.mailbox=? AND root.actor=? AND root.evidence->>'amanda_review_id' IN (`+marks+`) ORDER BY root.id`, args...)
@@ -67,7 +79,12 @@ func (a *amandaSnapshot) loadSelections(ctx context.Context, tx gdb.TX, in Amand
 		return err
 	}
 	for _, r := range rows {
-		a.status.Receipts = append(a.status.Receipts, AmandaReceipt{DeliverySignals: readSignals(r), SentAt: r["sent_at"].Int64(), Recipient: r["recipient"].String(), State: r["state"].String(), Reference: r["reference"].String()})
+		state := r["state"].String()
+		a.status.Receipts = append(a.status.Receipts, AmandaReceipt{
+			DeliverySignals: readSignals(r), SentAt: r["sent_at"].Int64(), Recipient: r["recipient"].String(),
+			State: state, Reference: r["reference"].String(), Tracking: r["tracked"].Bool(),
+			FailureReason: storedFailure(state, r["failure_reason"].String()), Channel: r["channel"].String(),
+		})
 	}
 	return nil
 }

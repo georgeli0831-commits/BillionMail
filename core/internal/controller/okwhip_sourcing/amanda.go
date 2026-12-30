@@ -65,6 +65,7 @@ func (c *ControllerV1) MailAmandaSchedule(ctx context.Context, _ *v1.MailAmandaS
 // Keep fields explicit for strictjson. No sender, credentials, owner,
 // alternate provider, HTML, footer, or delivery status comes from the browser.
 type amandaConfirmRequest struct {
+	ResumeOnly    bool                          `json:"resume_only,omitempty"`
 	Channel       string                        `json:"channel,omitempty"`
 	Variants      []string                      `json:"variants,omitempty"`
 	Tracking      bool                          `json:"tracking,omitempty"`
@@ -84,7 +85,7 @@ type amandaConfirmRequest struct {
 func (c *ControllerV1) MailAmandaDispatch(ctx context.Context, _ *v1.MailAmandaDispatchReq) (*v1.Response, error) {
 	return healthAdmin(ctx, func(ctx context.Context, db gdb.DB, actor int64, in amandaConfirmRequest) (outreach.AmandaReceipt, error) {
 		return outreach.DispatchAmanda(ctx, db, actor, outreach.AmandaConfirm{
-			AmandaDraft: outreach.AmandaDraft{Channel: in.Channel, Variants: in.Variants, Tracking: in.Tracking, Design: in.Design, Personalized: in.Personalized, ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
+			AmandaDraft: outreach.AmandaDraft{ResumeOnly: in.ResumeOnly, Channel: in.Channel, Variants: in.Variants, Tracking: in.Tracking, Design: in.Design, Personalized: in.Personalized, ReviewID: in.ReviewID, Recipients: in.Recipients, Subject: in.Subject, Body: in.Body, BatchReviewed: in.BatchReviewed, ReviewIDs: in.ReviewIDs},
 			Confirmed:   in.Confirmed, Fingerprint: in.Fingerprint, Index: in.Index,
 		})
 	})
