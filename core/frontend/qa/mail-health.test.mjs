@@ -774,3 +774,50 @@ test('Amanda retries safe reads once and never replays writes or send attempts',
 		await failed('amanda_status', undefined, 1, code)
 	}
 })
+
+test('each paced status read makes one fetch, classifying only temporary transport failures', async () => {
+	const source = await readFile(new URL('../src/views/overview/mail-health.ts', import.meta.url), 'utf8')
+	const js = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	}).outputText
+	const api = {}
+	let calls = 0
+	let problem
+	runInNewContext(js, {
+		exports: api,
+		TypeError,
+		setTimeout: fn => fn(),
+		fetch: async () => {
+			calls++
+			if (problem === 'offline') throw new TypeError('Network failure')
+			if (typeof problem === 'number') return { ok: false, status: problem }
+			return {
+				ok: true, status: 200,
+				json: async () => {
+					if (problem === 'interrupted body') throw new TypeError('Connection lost')
+					if (problem === 'not JSON') throw new SyntaxError('Bad response')
+					return { success: false, code: 1006 }
+				},
+			}
+		},
+	})
+	const signal = new AbortController().signal
+	const temporary = ['offline', 'interrupted body', 408, 500, 502, 503, 504, 520, 521, 522, 523, 524]
+	for (problem of [...temporary, 400, 401, 403, 404, 429, 'not JSON', 'refused']) {
+		calls = 0
+		await assert.rejects(
+			api.requestHealth('amanda_status', { review_id: 0 }, 'fixture', signal, 'paced-status'),
+			err => (err instanceof api.StatusReadUnavailable) === temporary.includes(problem)
+		)
+		assert.equal(calls, 1, String(problem))
+	}
+	problem = 503
+	for (const action of ['amanda_dispatch', 'amanda_batch_draft', 'amanda_schedule']) {
+		calls = 0
+		await assert.rejects(
+			api.requestHealth(action, { action: 'mark' }, 'fixture', signal, 'paced-status'),
+			err => !(err instanceof api.StatusReadUnavailable)
+		)
+		assert.equal(calls, 1, action)
+	}
+})

@@ -1,5 +1,10 @@
 # Downstream change notices
 
+## 2026-12-31 — Recover temporary Amanda status check failures
+
+- Between recipients of an approved immediate batch, retry a timed-out or temporarily unavailable status read after 5, 15 and 30 seconds. Show the retry countdown and respect a stop request and the original approval deadline.
+- Keep fresh quota, account and provider checks before the next recipient. Never replay a draft mark, a dispatch or a scheduling request. If the checks cannot complete, leave all unsubmitted recipients for manual review.
+
 ## 2026-12-30 — Amanda daily unsubscribe threshold
 
 - In Amanda mode, pause the outreach channel only when today's unsubscribe count exceeds half its accepted deliveries. There is no rate until the first acceptance. Individual opt-outs continue to suppress the recipient immediately.
