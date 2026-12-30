@@ -66,7 +66,7 @@ async function mount({
 } = {}) {
 	const calls = []
 	const draftCalls = []
-	const requestHealth = async (action, input, token, signal) => {
+	const requestHealth = async (action, input, token, signal, policy) => {
 		assert.equal(token, 'fixture')
 		assert.equal(signal.aborted, false)
 		if (action === 'amanda_batch_draft') {
@@ -92,6 +92,8 @@ async function mount({
 		}
 		calls.push({ action, input: JSON.parse(JSON.stringify(input)) })
 		if (action === 'amanda_status') {
+			if (!input.review_id && typeof globalStatus === 'function')
+				return { ...settings, ...(await globalStatus(signal, policy)) }
 			if (!input.review_id && globalStatus) return { ...settings, ...globalStatus }
 			return { ...settings, ...status }
 		}
@@ -2168,4 +2170,93 @@ test('DirectMail resume is signed into a scheduled draft without changing channe
 	assert.equal(payload.channel, 'directmail')
 	assert.deepEqual(payload.recipients, recipients.slice(1))
 	assert.equal(dispatches().length, 1)
+})
+
+// Inter-envelope failures must never replay a recipient mark or a dispatch.
+async function runPacedScenario(mode) {
+	let time = Math.floor(Date.now() / 1000) * 1000
+	const start = time
+	const reads = []
+	let session
+	let expire
+	const status = { ...pacing, interval_seconds: 180 }
+	session = await mount({
+		status,
+		clock: { now: () => time },
+		timer(callback, delay) {
+			if (!session?.dispatches().length || delay > 500) {
+				if (delay === 20000) expire = callback
+				return setTimeout(callback, delay)
+			}
+			time += delay
+			if (reads.length && session.page.retryNumber.value) {
+				if (mode === 'stop') session.page.stopping.value = true
+				if (mode === 'leave') session.unmount()
+				if (mode === 'expired') time += 3600000
+			}
+			queueMicrotask(callback)
+		},
+		globalStatus(signal, policy) {
+			reads.push({ seconds: (time - start) / 1000, policy })
+			if (mode === 'forbidden') throw new health.NoAccess(403)
+			if (mode === 'malformed') return { ...status, interval_seconds: -1 }
+			if (mode === 'timeout' && reads.length === 1) {
+				time += 20000
+				expire()
+				signal.throwIfAborted()
+			}
+			if (mode === 'exhausted' || reads.length <= (mode === 'recover' ? 3 : 1))
+				throw new health.StatusReadUnavailable()
+			if (mode === 'pause') return pausing
+			if (mode === 'quota') return { ...status, remaining: 0 }
+			return status
+		},
+		dispatch(input) {
+			return {
+				...receipt(input.recipients[input.index], 'accepted', input.index + 1),
+				interval_seconds: 180,
+				next_send_at: time / 1000 + 180,
+			}
+		},
+	})
+	await review(session.page)
+	await session.page.send()
+	const sent = session.dispatches().map(call => call.input.index)
+	const marks = session.draftCalls.filter(call => call.action === 'mark').map(call => call.recipient)
+	assert.deepEqual(marks, sent.map(i => recipients[i]), mode)
+	return { reads, sent, page: session.page }
+}
+
+test('paced status recovery delays only reads and preserves each 180-second interval', async () => {
+	for (const [mode, expected] of [
+		['recover', [180, 185, 200, 230, 410]],
+		['timeout', [180, 205, 385]],
+	]) {
+		const { reads, sent, page } = await runPacedScenario(mode)
+		assert.deepEqual(reads.map(read => read.seconds), expected, mode)
+		assert.ok(reads.every(read => read.policy === 'paced-status'))
+		assert.deepEqual(sent, [0, 1, 2])
+		assert.equal(page.retryNumber.value, 0)
+	}
+})
+
+test('a failed or cancelled status check leaves the next address untouched', async () => {
+	for (const [mode, n, wording] of [
+		['exhausted', 4, /重试 3 次/],
+		['stop', 1, /已按要求停止/],
+		['expired', 1, /发送中断超时/],
+		['leave', 1],
+		['forbidden', 1, /当前账号/],
+		['malformed', 1, /无法核实/],
+		['pause', 2, /限制发信频率/],
+		['quota', 2, /额度/],
+	]) {
+		const { reads, sent, page } = await runPacedScenario(mode)
+		assert.deepEqual(sent, [0], mode)
+		assert.equal(reads.length, n, mode)
+		if (wording) {
+			assert.match(page.message.value, wording, mode)
+			assert.match(page.message.value, /未提交 2 封/, mode)
+		}
+	}
 })

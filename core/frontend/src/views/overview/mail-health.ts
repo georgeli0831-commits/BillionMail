@@ -71,6 +71,8 @@ export class NoAccess extends Error {
 		super()
 	}
 }
+// Only a transient failure of the read between recipients. Never used for a write.
+export class StatusReadUnavailable extends Error {}
 export class ReviewRefused extends Error {
 	constructor(
 		message: string,
@@ -107,7 +109,8 @@ export async function requestHealth(
 		| 'amanda_dispatch',
 	payload: object,
 	token: string,
-	signal: AbortSignal
+	signal: AbortSignal,
+	policy?: 'paced-status'
 ) {
 	if (!token) throw new NoAccess()
 	const outreach = action === 'outreach_preview' || action === 'outreach_dispatch'
@@ -136,14 +139,17 @@ export async function requestHealth(
 	// Only these startup reads are idempotent. In particular never replay
 	// saving, marking, configuring, synchronizing, previewing or sending.
 	const op = (payload as { action?: string })?.action
+	// The sending loop owns the retry budget and cancellation for this check.
+	const paced = action === 'amanda_status' && policy === 'paced-status'
 	const canRetry =
-		action === 'amanda_status' ||
+		(action === 'amanda_status' && !paced) ||
 		(action === 'amanda_groups' && op === 'shortcuts') ||
 		((action === 'amanda_compose_draft' || action === 'amanda_batch_draft') && op === 'get')
 	let response: Response | undefined
 	try {
 		response = await perform()
 	} catch (error) {
+		if (paced && !signal.aborted && error instanceof TypeError) throw new StatusReadUnavailable()
 		if (!canRetry || signal.aborted || !(error instanceof TypeError)) throw error
 	}
 	if (canRetry && (!response || [502, 503, 504].includes(response.status))) {
@@ -153,8 +159,16 @@ export async function requestHealth(
 	}
 	if (!response) throw new Error()
 	if ([401, 403, 404].includes(response.status)) throw new NoAccess(response.status)
+	if (paced && [408, 500, 502, 503, 504, 520, 521, 522, 523, 524].includes(response.status))
+		throw new StatusReadUnavailable()
 	if (!response.ok) throw new Error()
-	const envelope = await response.json()
+	let envelope
+	try {
+		envelope = await response.json()
+	} catch (error) {
+		if (paced && !signal.aborted && error instanceof TypeError) throw new StatusReadUnavailable()
+		throw error
+	}
 	if ([401, 403, 404].includes(envelope?.code)) throw new NoAccess(envelope.code)
 	if ((outreach || action.startsWith('amanda_')) && envelope?.code === 1006)
 		throw new ReviewRefused(typeof envelope.msg === 'string' ? envelope.msg : '', envelope.data)
@@ -299,7 +313,8 @@ export function readHealth(data: Health): Health {
 			line,
 			mailbox,
 			paused,
-			bounce_warning: typeof row.bounce_warning === 'string' ? row.bounce_warning.trim() : undefined,
+			bounce_warning:
+				typeof row.bounce_warning === 'string' ? row.bounce_warning.trim() : undefined,
 			pause_version: validPauseVersion(row.pause_version) ? row.pause_version : undefined,
 			sent_today,
 			daily_limit,

@@ -681,13 +681,22 @@
 				<AmandaBounceNotice :count="status?.bounce_24h" :direct="direct" />
 				<p v-if="stage === 'scheduling'" role="status">正在保存定时发送，请稍候…</p>
 				<n-flex v-else-if="stage === 'sending'" class="mt-16px" align="center">
-					<span v-if="waiting" role="status"
+					<span v-if="retryNumber" role="status">
+						已受理 {{ acceptedCount }} 封。正在重新核对发送设置（第 {{ retryNumber }} /
+						{{ retryDelays.length }} 次）<template v-if="waiting"
+							>，还需等待 {{ waiting }} 秒</template
+						>。请保持本页打开，已提交的邮件不会重发。
+					</span>
+					<span v-else-if="waiting" role="status"
 						>已受理 {{ acceptedCount }} 封，<template v-if="skippedCount"
 							>已跳过无效地址 {{ skippedCount }} 个，</template
-						><template v-if="rejectedCount">已拒收 {{ rejectedCount }} 封，</template
-						>共 {{ prepared.recipients.length }} 封。约
+						><template v-if="rejectedCount">已拒收 {{ rejectedCount }} 封，</template>共
+						{{ prepared.recipients.length }} 封。约
 						{{ waiting }} 秒后核对下一封，请保持本页打开。</span
 					>
+					<span v-else-if="checkingNext" role="status">
+						已受理 {{ acceptedCount }} 封，正在核对下一封的发送设置。
+					</span>
 					<span v-else role="status"
 						>正在提交第 {{ sendingPosition }} 封，共
 						{{ prepared.recipients.length }} 封。请保持本页打开。</span
@@ -878,7 +887,12 @@ import { matchHistory, sentLabel, type HistoryEntry } from '../send-history'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useUserStore } from '@/store'
-import { NoAccess, requestHealth, ReviewRefused } from '@/views/overview/mail-health'
+import {
+	NoAccess,
+	requestHealth,
+	ReviewRefused,
+	StatusReadUnavailable,
+} from '@/views/overview/mail-health'
 import {
 	type AmandaInput,
 	type ContactInfo,
@@ -1477,6 +1491,9 @@ watch(message, value => {
 })
 const now = ref(Date.now() / 1000)
 const waiting = ref(0)
+const checkingNext = ref(false)
+const retryNumber = ref(0)
+const retryDelays = [5, 15, 30]
 const initialWait = computed(() =>
 	prepared.value && !prepared.value.send_at
 		? Math.max(0, (prepared.value.next_send_at ?? 0) - Math.floor(now.value))
@@ -1924,6 +1941,8 @@ function edit() {
 }
 function reset() {
 	waiting.value = 0
+	checkingNext.value = false
+	retryNumber.value = 0
 	checkpoint.value = undefined
 	resumeOnly.value = false
 	experiment.value = undefined
@@ -1968,16 +1987,28 @@ async function request(
 		| 'amanda_preview'
 		| 'amanda_schedule'
 		| 'amanda_dispatch',
-	payload: object
+	payload: object,
+	policy?: 'paced-status'
 ) {
 	if (!user.isLogin || !user.login.token) throw new NoAccess()
 	const task = new AbortController()
 	controller = task
-	const timer = window.setTimeout(() => task.abort(), action === 'amanda_dispatch' ? 60000 : 20000)
+	let timedOut = false
+	const timer = window.setTimeout(
+		() => {
+			timedOut = true
+			task.abort()
+		},
+		action === 'amanda_dispatch' ? 60000 : 20000
+	)
 	try {
-		const data = await requestHealth(action, payload, user.login.token, task.signal)
+		const data = await requestHealth(action, payload, user.login.token, task.signal, policy)
 		task.signal.throwIfAborted()
 		return data
+	} catch (error) {
+		if (timedOut && action === 'amanda_status' && policy === 'paced-status')
+			throw new StatusReadUnavailable()
+		throw error
 	} finally {
 		window.clearTimeout(timer)
 		if (controller === task) controller = undefined
@@ -2242,21 +2273,49 @@ async function schedule() {
 		)
 	}
 }
-async function waitForNext(receipt: AmandaReceipt, version: number) {
+async function waitForNext(
+	receipt: AmandaReceipt,
+	version: number,
+	deadline: number,
+	snapshot: AmandaInput
+) {
 	const interval = receipt.interval_seconds ?? prepared.value?.interval_seconds
 	if (!interval) return ''
-	const due = Math.max(Date.now() + interval * 1000, (receipt.next_send_at ?? 0) * 1000)
+	let due = Math.max(Date.now() + interval * 1000, (receipt.next_send_at ?? 0) * 1000)
+	const active = () =>
+		version === revision &&
+		!stopping.value &&
+		!props.disabled &&
+		ready.value &&
+		snapshot === input.value &&
+		Date.now() < deadline * 1000
 	try {
-		while (version === revision && !stopping.value && !props.disabled && ready.value) {
-			const left = due - Date.now()
-			if (left <= 0) break
-			waiting.value = Math.ceil(left / 1000)
-			await new Promise(resolve => window.setTimeout(resolve, Math.min(500, left)))
+		// Never mark a recipient or submit mail inside this loop. Every retry
+		// reads current holds and quota within the original approval deadline.
+		let next: AmandaStatus
+		for (let attempt = 0; ; attempt++) {
+			while (active()) {
+				const left = due - Date.now()
+				if (left <= 0) break
+				waiting.value = Math.ceil(left / 1000)
+				await new Promise(resolve => window.setTimeout(resolve, Math.min(500, left)))
+			}
+			if (!active()) return ''
+			waiting.value = 0
+			checkingNext.value = true
+			try {
+				next = readStatus(await request('amanda_status', { review_id: 0 }, 'paced-status'), [])
+				break
+			} catch (error) {
+				if (!active()) return ''
+				if (!(error instanceof StatusReadUnavailable)) throw error
+				if (attempt >= retryDelays.length)
+					return '已重试 ' + attempt + ' 次，仍无法核实发送设置。已停止本批。'
+				retryNumber.value = attempt + 1
+				due = Date.now() + retryDelays[attempt] * 1000
+			}
 		}
-		if (version !== revision || stopping.value || props.disabled || !ready.value) return ''
-		// Check for pauses before marking a new attempt. Server enforces the same
-		// gate at dispatch, including when the user has another open device.
-		const next = readStatus(await request('amanda_status', { review_id: 0 }), [])
+		if (!active()) return ''
 		// Keep the reviewed draft and its receipts intact during the global guard check.
 		if (version === revision && status.value && next.bounce_24h !== undefined)
 			status.value.bounce_24h = next.bounce_24h
@@ -2275,10 +2334,14 @@ async function waitForNext(receipt: AmandaReceipt, version: number) {
 		)
 			return '发送设置有变化，请刷新后重新审核。'
 		return ''
-	} catch {
-		return '暂时无法核实最新发送设置，已停止本批。'
+	} catch (error) {
+		return describe(error, '暂时无法核实最新发送设置，已停止本批。')
 	} finally {
-		if (version === revision) waiting.value = 0
+		if (version === revision) {
+			waiting.value = 0
+			checkingNext.value = false
+			retryNumber.value = 0
+		}
 	}
 }
 async function send() {
@@ -2317,7 +2380,7 @@ async function send() {
 			}
 			deadline = previous.next_send_at ? previous.next_send_at + resumeGraceSeconds : expires_at
 			if (deadline * 1000 <= Date.now()) break
-			interruption = await waitForNext(previous, version)
+			interruption = await waitForNext(previous, version, deadline, snapshot)
 			if (version !== revision) return
 			if (interruption) break
 		}
